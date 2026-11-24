@@ -1,6 +1,40 @@
 # Phase 1 checkpoint — 2026-11-10
 
-## Resume update — 2026-11-20 (latest)
+## Resume update — 2026-11-24 (latest)
+
+- **Hosted acceptance.** The Heroku login returned HTTP 200. Its MFA page and
+  MFA/auth JavaScript matched this checkout byte for byte. The configured
+  database and Auth URLs identify the same Supabase project. A read-only check
+  using the project CA confirmed the database role can read the session factor.
+  Public signup is disabled. After the full local suite passed, the owner
+  approved and we applied hosted migrations 002–004 in one transaction. A
+  separate connection confirmed both support tables exist and the `anon` and
+  `authenticated` roles have zero grants on public tables or sequences and no
+  workspace helper access. The application retained its required grants and
+  both support tables have row-level security. The public Data API denied
+  requests for workspace, support-grant and audit tables. Hosted synthetic
+  operator enrollment, lost-factor and support drills remain open.
+- **Recovery rehearsal.** Restored a synthetic PostgreSQL 16.14 dump through an
+  AES-256-GCM encrypted archive into a fresh disposable database. All 39 table
+  counts, 92 foreign keys, 37 policies, and nine file hashes matched. The four
+  restored MiniLM files passed the model verifier. The restored workspace
+  privileges passed the application-role and Data API role checks. Restore and
+  verification took 0.28 seconds and the recovered point was 0.48 seconds old at
+  verification. These measurements cover a small, same-host rehearsal using a
+  temporary key. Separate-host recovery, independent key retrieval, identity
+  recovery, and owner-approved recovery targets remain open.
+- **Deployment.** The owner confirmed the home server is still being set up.
+  Private Linux deployment and offline acceptance remain pending.
+- **Quality.** The complete local PostgreSQL-backed suite passed 256 tests with
+  zero failures or skips. ESLint passed and jscpd passed at 2.45% duplication.
+  OSV-Scanner found no known vulnerabilities in 434 npm and nine Python
+  packages locally. The scheduled GitHub run failed before starting jobs on
+  both attempts. Both OSV callers now declare the permissions required by the
+  pinned reusable workflows. GitHub verification of the change is pending.
+  The redacted local Gitleaks finding was identified as the browser-facing
+  Supabase publishable key.
+
+## Resume update — 2026-11-20
 
 The hosted Supabase Auth work now includes an operator-supervised setup and
 recovery flow. Privileged requests require AAL2, signed TOTP authentication,

@@ -1,5 +1,18 @@
 # Security and quality baseline — 2026-11-10
 
+## Update — 2026-11-24
+
+OSV-Scanner 2.7.0 reported no known vulnerabilities in 434 npm and nine Python
+packages. The scheduled GitHub scan had a startup failure on two attempts. The
+pinned reusable scanner workflows declare job permissions the callers had not
+granted. The caller jobs now declare those permissions. GitHub execution of the
+change remains pending.
+
+The previously redacted finding in local `backend/.env` was verified as the
+publishable Supabase key used by the browser login. Its value was kept private
+in the assessment. Supabase authorization and Data API restrictions remain
+covered by the Phase 1 hosted acceptance checks.
+
 ## Update — 2026-11-20
 
 The full backend suite passed 256 tests with no skips against the disposable
