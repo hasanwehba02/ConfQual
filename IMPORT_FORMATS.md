@@ -5,7 +5,7 @@ ConfQual supports the EasyChair XLSX layout described here. Verification covers 
 ## Upload constraints and processing
 
 - Admins and chairs can send one `.xlsx` file of up to 25 MiB as `excelFile` to `POST /api/analytics/process-conference`. The route also checks for one of two MIME types, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` or `application/vnd.ms-excel`.
-- The upload drawer previews Submissions and Authors before saving. It suggests mappings for recognized headers and lets chairs select columns by position. Preview allows up to 128 columns per inspected sheet and shows up to three cell samples per column and five excluded-row examples per sheet. The final author summary also accounts for matches and duplicates found in the database.
+- The upload drawer previews Submissions and Authors before saving. It suggests mappings for recognized headers and opens the column controls when the workbook needs changes. Preview allows up to 128 columns per inspected sheet and shows up to three samples for each chosen column and five excluded-row examples per sheet. Author rows can pass workbook checks and still fail matching during import. The final summary reports those skips and counts duplicate links.
 - The confirmation request sends `conferenceName`, optional `conferenceShortName` and `conferenceYear`, and the validated `mapping`. If preview found populated rows to exclude, the chair must acknowledge them. Other recognized sheets use the standard import rules.
 - Chairs and admins can name and save a validated mapping from the preview. For a later upload, choose the mapping and select **Apply and preview**. Names are unique within a workspace. Changes to the mapped worksheet names, header text, or column positions require a fresh mapping. Each upload gets its own row preview and exclusion acknowledgement.
 - Workbook writes run in one PostgreSQL transaction. A failed import rolls them back. An existing paper in the same edition is matched by submission ID, and the import updates its decision category. An existing paper–author link is counted as a duplicate and left as stored.
@@ -47,6 +47,8 @@ Recognized sheet names are `Authors`, `authors`, `Author`, `author`, and `Author
 | Web page | `Web page` | none |
 
 Recognized headers select the column. If a header is absent or renamed, keep the data in its fallback position. Keep each submission's author rows together and in author order. A submission number and person number are required to create a link. The submission must match an imported paper, and the person must resolve to a participant in the edition. A checkmark (`✔`), `yes`, or a spreadsheet Boolean true marks the author as corresponding.
+
+Use the same person number for the same person across the workbook. Guided preview flags author rows when the same number identifies a different person in Program committee. Correct the workbook and preview it again to keep those links, or explicitly confirm importing without the excluded rows.
 
 The upload screen and completed import-status response show checked rows, new and duplicate links, and skip counts by reason. Submission skip counts appear in server logs.
 

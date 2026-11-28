@@ -18,6 +18,9 @@ The first P2-02 workflow and workspace-scoped reusable mappings are implemented 
 
 - 49 targeted backend tests passed with zero failures or skips on the disposable database. A Playwright smoke check exercised saving, applying on a later upload, and exclusion acknowledgement. ESLint and `git diff --check` passed.
 - On 2026-11-28, migration 005 was applied to hosted Supabase. A separate connection confirmed forced row-level security, the workspace policy, the application's read and insert grants, and no table access for `anon` or `authenticated`.
+- The owner completed a signed-in import on Heroku. The same synthetic workbook reproduced the result locally. All 78 unmatched author rows shared person numbers with different people in Program committee. A control import with fresh numbers for those authors created all 239 paper–author links with zero skips.
+- Guided preview now excludes cross-sheet person number conflicts and requires acknowledgement before import. The original workbook previewed and imported with 161 author links and 78 identified conflicts. The corrected control previewed and imported all 239 links with zero exclusions. All 50 targeted backend tests passed with zero failures or skips.
+- The upload drawer now keeps column controls collapsed on a clean preview and opens them when workbook issues need attention. A local Playwright check at 390 pixels verified the clean preview, saving and applying a mapping, correcting missing mappings, acknowledging exclusions, and committing an import.
 
 ## Resume here
 

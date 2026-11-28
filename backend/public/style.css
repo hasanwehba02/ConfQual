@@ -636,6 +636,80 @@ th, .metric-value, .brand {
     flex: 1;
 }
 
+#import-preview {
+    margin-top: 1.25rem;
+}
+
+.import-preview-summary {
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-subtle);
+    font-variant-numeric: tabular-nums;
+}
+
+#import-preview-heading {
+    margin: 0 0 0.375rem;
+}
+
+.import-preview-summary p,
+#import-mapping-status {
+    margin: 0.25rem 0 0;
+}
+
+.import-preview-warning,
+#import-preview-error {
+    color: var(--danger);
+}
+
+#excluded-rows-confirmation {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-top: 0.875rem;
+}
+
+#import-mapping-details {
+    margin-top: 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+#import-mapping-details summary {
+    padding: 0.625rem 0;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.import-mapping-group {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.625rem 0;
+}
+
+.import-mapping-group .form-select {
+    width: 100%;
+    min-width: 0;
+}
+
+.import-mapping-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+}
+
+.import-mapping-sample {
+    margin: 0;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.import-preview-actions {
+    position: sticky;
+    bottom: -1.5rem;
+    padding: 0.75rem 0 1.5rem;
+    background: var(--bg-main);
+}
+
 /* Drop Zone */
 .drop-zone {
     border: 2px dashed #cbd5e1;

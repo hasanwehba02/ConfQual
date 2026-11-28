@@ -259,6 +259,48 @@ test('import preview maps non-standard ID columns before an asynchronous import'
                 { external_submission_id: 702, external_person_id: 93, first_name: 'Edsger', last_name: 'Dijkstra' }
             ]);
         });
+
+        await t.test('conflicting committee person numbers require acknowledgement and skip only the affected authors', async () => {
+            const fixture = new ExcelJS.Workbook();
+            fixture.addWorksheet('Submissions').addRows([['#', 'Title'], [1, 'Identity conflict test']]);
+            fixture.addWorksheet('Program committee').addRows([
+                ['#', 'Person #', 'First name', 'Last name', 'Email', 'Country', 'Affiliation', 'Role'],
+                [1, 91, 'Different', 'Person', 'committee@example.test', null, null, 'pc_member'],
+                [2, 92, 'Grace', 'Hopper', 'grace@example.test', null, null, 'pc_member']
+            ]);
+            fixture.addWorksheet('Authors').addRows([
+                ['Submission #', 'Person #', 'First name', 'Last name', 'Email'],
+                [1, 91, 'Ada', 'Lovelace', 'ada@example.test'],
+                [1, 92, 'Grace', 'Hopper', 'GRACE@example.test']
+            ]);
+            const buffer = await fixture.xlsx.writeBuffer();
+            const response = await fetch(`${baseUrl}/api/analytics/preview-import`, {
+                method: 'POST', body: uploadForm(buffer)
+            });
+            assert.equal(response.status, 200);
+            const preview = await response.json();
+            const authors = preview.sheets.find(sheet => sheet.key === 'authors');
+            assert.deepEqual(authors.rows, { ready: 1, excluded: 1 });
+            assert.equal(authors.personNumberConflicts, 1);
+            assert.equal(authors.excludedRows[0].row, 2);
+            assert.match(authors.excludedRows[0].reason, /91.*different person.*Program committee/);
+
+            const confirm = (acknowledge) => {
+                const form = uploadForm(buffer, preview.mapping);
+                form.append('conferenceName', 'Identity conflict test');
+                if (acknowledge) form.append('confirmExcluded', 'true');
+                return fetch(`${baseUrl}/api/analytics/process-conference`, { method: 'POST', body: form });
+            };
+            assert.equal((await confirm(false)).status, 400);
+            const confirmation = await confirm(true);
+            assert.equal(confirmation.status, 202);
+            const { importId } = await confirmation.json();
+            const result = await waitForImport(importId);
+            assert.equal(result.status, 'done');
+            assert.equal(result.authorSummary.linksAdded, 1);
+            assert.equal(result.authorSummary.skipped.conflictingPersonNumber, 1);
+            assert.equal(result.authorSummary.skipped.unresolvedParticipant, 0);
+        });
     } finally {
         if (server) await new Promise(resolve => server.close(resolve));
         await db.query('DELETE FROM workspace WHERE id = ANY($1::uuid[])', [[workspaceId, otherWorkspaceId]]);

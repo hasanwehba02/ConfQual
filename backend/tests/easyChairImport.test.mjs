@@ -76,7 +76,7 @@ test('EasyChair XLSX imports reconcile against PostgreSQL', {
 
         assert.deepEqual(summary, {
             rows: 2, linksAdded: 2, duplicateLinks: 0,
-            skipped: { blankRow: 0, missingSubmissionId: 0, missingPersonId: 0, unknownSubmission: 0, unresolvedParticipant: 0 }
+            skipped: { blankRow: 0, missingSubmissionId: 0, missingPersonId: 0, unknownSubmission: 0, conflictingPersonNumber: 0, unresolvedParticipant: 0 }
         });
         assert.deepEqual(await getPapers(), [{
             external_submission_id: 42, title: 'Étude sur la qualité',
@@ -111,7 +111,7 @@ test('EasyChair XLSX imports reconcile against PostgreSQL', {
 
         assert.deepEqual(summary, {
             rows: 6, linksAdded: 1, duplicateLinks: 1,
-            skipped: { blankRow: 1, missingSubmissionId: 1, missingPersonId: 1, unknownSubmission: 1, unresolvedParticipant: 0 }
+            skipped: { blankRow: 1, missingSubmissionId: 1, missingPersonId: 1, unknownSubmission: 1, conflictingPersonNumber: 0, unresolvedParticipant: 0 }
         });
         assert.deepEqual(await getPapers(), [{
             external_submission_id: 20, title: 'Valid paper', submitted_at: null, last_updated_at: null

@@ -1,4 +1,6 @@
 const mapPaper = require('./mappers/paperMapper');
+const mapAuthor = require('./mappers/authorMapper');
+const mapCommitteeMember = require('./mappers/programCommitteeMapper');
 const { extractValue } = require('../utils/excelHelper');
 const { ValidationError } = require('../utils/appError');
 const { createHash } = require('node:crypto');
@@ -133,6 +135,34 @@ function chosenAuthorIds(row, selected) {
     };
 }
 
+function personIdentity({ firstName, lastName, email }) {
+    const normalize = value => String(value ?? '').trim().toLowerCase();
+    const first = normalize(firstName);
+    const last = normalize(lastName);
+    const address = normalize(email);
+    return {
+        name: first && last ? `${first} ${last}` : '',
+        email: address === 'hidden' ? '' : address
+    };
+}
+
+function committeeIdentities(workbook) {
+    const identities = new Map();
+    workbook.getWorksheet('Program committee')?.eachRow((row, number) => {
+        if (number < 2) return;
+        const member = mapCommitteeMember(row);
+        const id = externalId(member.externalPersonId);
+        if (id && !identities.has(id)) identities.set(id, personIdentity(member));
+    });
+    return identities;
+}
+
+function differentPeople(author, committeeMember) {
+    if (author.email && author.email === committeeMember.email) return false;
+    if (author.name && committeeMember.name) return author.name !== committeeMember.name;
+    return Boolean(author.email && committeeMember.email);
+}
+
 function mappedSheets(workbook) {
     return [
         ['submissions', workbook.getWorksheet('Submissions')],
@@ -164,6 +194,7 @@ function inspectWorkbook(workbook, requested = {}) {
     const [[, paperSheet], [, authorSheet]] = sourceSheets;
     let papers = new Map();
     let authorHeaders;
+    const conflictingAuthorRows = new Set();
 
     for (const [key, sheet] of sourceSheets) {
         if (!sheet) continue;
@@ -183,13 +214,22 @@ function inspectWorkbook(workbook, requested = {}) {
         if (key === 'authors' && complete) {
             const selectedIndexes = Object.values(selected);
             authorHeaders = Object.fromEntries(Object.entries(headers).filter(([, index]) => !selectedIndexes.includes(index)));
+            const committee = committeeIdentities(workbook);
             sheet.eachRow((row, number) => {
                 if (number < 2) return;
                 const { submissionId, personId } = chosenAuthorIds(row, selected);
                 if (!submissionId) exclude(number, 'Missing or invalid submission number');
                 else if (!personId) exclude(number, 'Missing or invalid author person number');
                 else if (!papers.has(submissionId)) exclude(number, 'Submission is not in this import');
-                else ready++;
+                else {
+                    const member = committee.get(personId);
+                    if (member && differentPeople(personIdentity(mapAuthor(row, authorHeaders, false)), member)) {
+                        conflictingAuthorRows.add(number);
+                        exclude(number, `Person number ${personId} belongs to a different person in Program committee`);
+                    } else {
+                        ready++;
+                    }
+                }
             });
         }
         sheets.push({
@@ -198,6 +238,7 @@ function inspectWorkbook(workbook, requested = {}) {
                 key: fieldKey, label, required: key === 'submissions' || populated > 0
             })),
             rows: { ready, excluded: populated - ready },
+            ...(key === 'authors' ? { personNumberConflicts: conflictingAuthorRows.size } : {}),
             excludedRows,
             issues: sheetIssues
         });
@@ -206,7 +247,7 @@ function inspectWorkbook(workbook, requested = {}) {
     if (!paperSheet) issues.push('Name the paper worksheet Submissions and preview the workbook again.');
     const otherSheets = workbook.worksheets.filter(sheet => sheet !== paperSheet && sheet !== authorSheet).map(sheet => sheet.name);
     const canImport = issues.length === 0 && sheets.every(sheet => sheet.issues.length === 0);
-    return { preview: { sheets, issues, otherSheets, mapping, canImport }, papers, authorHeaders };
+    return { preview: { sheets, issues, otherSheets, mapping, canImport }, papers, authorHeaders, conflictingAuthorRows };
 }
 
 module.exports = { AUTHOR_SHEETS, parseMapping, externalId, chosenAuthorIds, inspectWorkbook, workbookSignature };

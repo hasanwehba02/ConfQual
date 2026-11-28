@@ -20,6 +20,13 @@ export function wireUploadView() {
     const uploadResult = document.getElementById('upload-result');
     const preview = document.getElementById('import-preview');
     const previewContent = document.getElementById('import-preview-content');
+    const previewHeading = document.getElementById('import-preview-heading');
+    const previewSummary = document.getElementById('import-preview-summary');
+    const previewError = document.getElementById('import-preview-error');
+    const mappingDetails = document.getElementById('import-mapping-details');
+    const savedMappingControls = document.getElementById('import-saved-mapping-controls');
+    const saveMappingControls = document.getElementById('import-save-mapping-controls');
+    const conferenceName = document.getElementById('conf-name');
     const excludedConfirmation = document.getElementById('excluded-rows-confirmation');
     const excludedCheckbox = document.getElementById('confirm-excluded-rows');
     const savedMappingSelect = document.getElementById('saved-import-mapping');
@@ -35,6 +42,11 @@ export function wireUploadView() {
     let finalImporting = false;
     let savingMapping = false;
 
+    const showPreviewError = (message = '') => {
+        previewError.textContent = message;
+        previewError.classList.toggle('hidden', !message);
+    };
+
     const clearPreview = () => {
         previewRequest?.abort();
         previewRequest = null;
@@ -43,12 +55,15 @@ export function wireUploadView() {
         previewValidatedMapping = null;
         preview.classList.add('hidden');
         previewContent.replaceChildren();
+        previewSummary.replaceChildren();
+        mappingDetails.open = false;
         mappingName.value = '';
         mappingStatus.textContent = '';
+        showPreviewError();
         excludedCheckbox.checked = false;
         excludedConfirmation.classList.add('hidden');
-        submitBtn.textContent = 'PREVIEW IMPORT';
-        submitBtn.disabled = false;
+        submitBtn.textContent = 'Preview import';
+        submitBtn.disabled = !fileInput.files.length || savingMapping;
     };
 
     const currentMapping = () => Object.fromEntries(
@@ -67,18 +82,30 @@ export function wireUploadView() {
     });
 
     const updateConfirmState = () => {
-        if (!previewData) return;
+        if (!previewData) {
+            submitBtn.disabled = Boolean(previewRequest) || savingMapping || !fileInput.files.length;
+            submitBtn.textContent = previewRequest ? 'Checking workbook…' : 'Preview import';
+            return;
+        }
         const excluded = previewData.sheets.reduce((total, sheet) => total + (sheet.rows?.excluded || 0), 0);
         const mappingIsFresh = mappingMatchesValidated();
         submitBtn.disabled = Boolean(previewRequest) || savingMapping ||
             (mappingIsFresh && (!previewData.canImport || (excluded > 0 && !excludedCheckbox.checked)));
-        submitBtn.textContent = previewRequest ? 'PREVIEWING...' : mappingIsFresh ? 'CONFIRM IMPORT' : 'RE-PREVIEW MAPPING';
+        if (!mappingIsFresh) previewHeading.textContent = 'Column choices changed';
+        else if (!previewData.canImport) previewHeading.textContent = 'Resolve workbook issues';
+        else previewHeading.textContent = excluded ? 'Review excluded rows' : 'Ready to import';
+        previewSummary.hidden = !mappingIsFresh;
+        excludedConfirmation.classList.toggle('hidden', !mappingIsFresh || !previewData.canImport || !excluded);
+        if (previewRequest) submitBtn.textContent = 'Checking workbook…';
+        else if (!mappingIsFresh) submitBtn.textContent = 'Check updated mapping';
+        else submitBtn.textContent = previewData.canImport ? 'Confirm import' : 'Resolve workbook issues to continue';
         applyMappingButton.disabled = Boolean(previewRequest) || savingMapping || !savedMappingSelect.value;
         saveMappingButton.disabled = Boolean(previewRequest) || savingMapping ||
             !mappingIsFresh || !previewData.canImport || !mappingName.value.trim();
     };
 
     const renderSavedMappings = (names, selected = '') => {
+        savedMappingControls.classList.toggle('hidden', !names.length);
         savedMappingSelect.replaceChildren(new window.Option('Choose a saved mapping', ''));
         for (const name of names) savedMappingSelect.add(new window.Option(name, name));
         savedMappingSelect.value = selected;
@@ -86,40 +113,46 @@ export function wireUploadView() {
 
     const renderPreview = (data) => {
         previewContent.replaceChildren();
+        previewSummary.replaceChildren();
+        mappingDetails.open ||= !data.canImport;
+        saveMappingControls.classList.toggle('hidden', !data.canImport);
+        const addSummaryLine = (message, className = '') => {
+            const line = document.createElement('p');
+            line.className = className;
+            line.textContent = message;
+            previewSummary.append(line);
+        };
         const globalIssues = Array.isArray(data.issues) ? data.issues : [];
-        if (globalIssues.length) {
-            const issues = document.createElement('p');
-            issues.className = 'text-muted';
-            issues.textContent = globalIssues.join(' ');
-            previewContent.append(issues);
-        }
+        for (const issue of globalIssues) addSummaryLine(issue, 'import-preview-warning');
         for (const sheet of data.sheets || []) {
             const section = document.createElement('section');
             section.dataset.sheet = sheet.key;
             const heading = document.createElement('h3');
             heading.textContent = sheet.name;
             section.append(heading);
-            const evidence = document.createElement('p');
-            evidence.className = 'text-muted';
-            evidence.textContent = `${sheet.rows?.ready || 0} ready, ${sheet.rows?.excluded || 0} excluded.`;
-            section.append(evidence);
-            if ((sheet.excludedRows || []).length) {
-                const excludedExamples = document.createElement('p');
-                excludedExamples.className = 'text-muted';
-                excludedExamples.textContent = `Excluded examples: ${sheet.excludedRows.map(({ row, reason }) => `row ${row}: ${reason}`).join('; ')}.`;
-                section.append(excludedExamples);
+            const { ready, excluded } = sheet.rows;
+            const count = sheet.key === 'submissions'
+                ? `Submissions: ${ready} ready`
+                : `Author rows: ${ready} passed workbook checks`;
+            if (data.canImport) addSummaryLine(`${count}${excluded ? `, ${excluded} excluded` : ''}.`);
+            if (data.canImport && sheet.personNumberConflicts) {
+                const rows = sheet.personNumberConflicts === 1 ? 'author row has a conflicting person number' : 'author rows have conflicting person numbers';
+                addSummaryLine(`${sheet.personNumberConflicts} ${rows} in Program committee. To keep these author links, correct the person numbers and upload the workbook again.`, 'import-preview-warning');
             }
-            for (const issue of sheet.issues || []) {
-                const warning = document.createElement('p');
-                warning.className = 'text-muted';
-                warning.textContent = issue;
-                section.append(warning);
+            if (data.canImport && sheet.excludedRows.length) {
+                const examples = sheet.excludedRows.map(({ row, reason }) => `row ${row}: ${reason}`);
+                addSummaryLine(`${sheet.name} examples: ${examples.join(' · ')}.`, 'text-muted');
             }
+            for (const issue of sheet.issues || []) addSummaryLine(`${sheet.name}: ${issue}`, 'import-preview-warning');
             const fields = document.createElement('div');
             for (const field of sheet.fields || []) {
+                const group = document.createElement('div');
+                group.className = 'import-mapping-group';
                 const label = document.createElement('label');
                 label.textContent = `${field.label}${field.required ? ' (required)' : ''}`;
                 const select = document.createElement('select');
+                select.id = `import-${sheet.key}-${field.key}`;
+                label.htmlFor = select.id;
                 select.className = 'form-select';
                 select.dataset.field = field.key;
                 const blank = document.createElement('option');
@@ -133,22 +166,28 @@ export function wireUploadView() {
                     if (data.mapping?.[sheet.key]?.[field.key] === column.index) option.selected = true;
                     select.append(option);
                 }
+                const sample = document.createElement('p');
+                sample.className = 'import-mapping-sample text-muted';
+                const updateSample = () => {
+                    const column = sheet.columns.find(({ index }) => String(index) === select.value);
+                    const values = column?.samples.filter(value => value.trim());
+                    sample.hidden = !column;
+                    sample.textContent = values?.length ? `Examples: ${values.join(' · ')}` : 'No values in the sampled rows.';
+                };
+                updateSample();
                 select.addEventListener('change', () => {
+                    updateSample();
                     excludedCheckbox.checked = false;
                     updateConfirmState();
                 });
-                label.append(document.createElement('br'), select);
-                fields.append(label);
+                group.append(label, select, sample);
+                fields.append(group);
             }
             section.append(fields);
-            const samples = document.createElement('ul');
-            for (const column of sheet.columns || []) {
-                const sample = document.createElement('li');
-                sample.textContent = `${column.label || `Column ${column.index}`}: ${(column.samples || []).join(' | ')}`;
-                samples.append(sample);
-            }
-            section.append(samples);
             previewContent.append(section);
+        }
+        if (data.canImport && data.sheets.some(sheet => sheet.key === 'authors' && sheet.rows.ready > 0)) {
+            addSummaryLine('Author matching happens during import. The final summary gives the skip counts and reasons.', 'text-muted');
         }
         if ((data.otherSheets || []).length) {
             const otherSheets = document.createElement('p');
@@ -156,8 +195,6 @@ export function wireUploadView() {
             otherSheets.textContent = `Standard import rules apply to ${data.otherSheets.join(', ')}.`;
             previewContent.append(otherSheets);
         }
-        const excluded = (data.sheets || []).reduce((total, sheet) => total + (sheet.rows?.excluded || 0), 0);
-        excludedConfirmation.classList.toggle('hidden', excluded === 0);
         preview.classList.remove('hidden');
     };
 
@@ -225,9 +262,8 @@ export function wireUploadView() {
         formData.append('excelFile', selectedFile);
         if (savedMappingName) formData.append('savedMappingName', savedMappingName);
         else if (previewData) formData.append('mapping', JSON.stringify(currentMapping()));
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'PREVIEWING...';
         updateConfirmState();
+        showPreviewError();
         mappingStatus.textContent = '';
         try {
             const response = await fetch('/api/analytics/preview-import', { method: 'POST', body: formData, signal: previewRequest.signal });
@@ -242,13 +278,11 @@ export function wireUploadView() {
             renderPreview(data);
         } catch (error) {
             if (generation !== requestGeneration || error.name === 'AbortError') return;
-            if (savedMappingName) mappingStatus.textContent = error.message;
-            else alert(error.message || 'Could not preview this workbook.');
+            showPreviewError(error.message || 'Could not preview this workbook.');
         } finally {
             if (generation === requestGeneration) {
                 previewRequest = null;
-                if (previewData) updateConfirmState();
-                else clearPreview();
+                updateConfirmState();
             }
         }
     };
@@ -301,12 +335,13 @@ export function wireUploadView() {
             && previewFile === selectedFile
             && mappingMatchesValidated()
             && (!hasExcludedRows || excludedCheckbox.checked);
-        const confName = document.getElementById('conf-name')?.value.trim();
+        const confName = conferenceName.value.trim();
         const confShortName = document.getElementById('conf-short-name')?.value.trim();
         const confYear = document.getElementById('conf-year')?.value.trim();
 
         if (isConfirming && !confName) {
-            document.getElementById('conf-name')?.focus();
+            conferenceName.value = '';
+            conferenceName.reportValidity();
             return;
         }
 
@@ -399,7 +434,8 @@ function formatAuthorSummary(summary) {
         [skipped.missingSubmissionId, 'missing submission number'],
         [skipped.missingPersonId, 'missing person number'],
         [skipped.unknownSubmission, 'submission not found'],
-        [skipped.unresolvedParticipant, 'author could not be matched']
+        [skipped.conflictingPersonNumber, 'with conflicting person numbers'],
+        [skipped.unresolvedParticipant, 'could not be matched to an author']
     ].filter(([count]) => count > 0).map(([count, reason]) => `${count} ${reason}`);
     const totals = `Last import checked ${rows} author rows. Paper–author links (${linksAdded} added, ${duplicateLinks} duplicates).`;
     return reasons.length ? `${totals} Skipped rows (${reasons.join(', ')}).` : totals;

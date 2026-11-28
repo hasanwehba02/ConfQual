@@ -525,38 +525,54 @@
 
                 <div style="margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
                     <div>
-                        <label style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Conference Name <span style="color:var(--danger)">*</span></label>
+                        <label for="conf-name" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Conference Name <span style="color:var(--danger)">*</span></label>
                         <input type="text" id="conf-name" class="form-select" style="width:100%;padding:7px 10px;" placeholder="e.g. CAiSE 2025" required>
                     </div>
                     <div style="display:flex; gap: 0.75rem;">
                         <div style="flex:1">
-                            <label style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Short Name</label>
+                            <label for="conf-short-name" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Short Name</label>
                             <input type="text" id="conf-short-name" class="form-select" style="width:100%;padding:7px 10px;" placeholder="e.g. CAiSE">
                         </div>
                         <div style="width:90px;">
-                            <label style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Year</label>
+                            <label for="conf-year" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Year</label>
                             <input type="number" id="conf-year" class="form-select" style="width:100%;padding:7px 10px;" placeholder="2025" min="2000" max="2099">
                         </div>
                     </div>
                 </div>
 
-                <section id="import-preview" class="hidden" aria-live="polite" aria-label="Import preview">
-                    <label for="saved-import-mapping">Saved mapping</label>
-                    <select id="saved-import-mapping" class="form-select"></select>
-                    <button type="button" id="apply-import-mapping" class="btn">Apply and preview</button>
-                    <div id="import-preview-content"></div>
-                    <label for="import-mapping-name">New mapping name</label>
-                    <input type="text" id="import-mapping-name" class="form-input" maxlength="80">
-                    <button type="button" id="save-import-mapping" class="btn">Save mapping</button>
-                    <p id="import-mapping-status" role="status"></p>
+                <p id="import-preview-error" role="alert" class="hidden"></p>
+                <section id="import-preview" class="hidden" aria-label="Import preview">
+                    <div class="import-preview-summary" aria-live="polite">
+                        <h3 id="import-preview-heading"></h3>
+                        <div id="import-preview-summary"></div>
+                    </div>
                     <label id="excluded-rows-confirmation" class="hidden">
                         <input type="checkbox" id="confirm-excluded-rows">
-                        I understand that the excluded foundational rows will not be imported.
+                        Continue without the excluded rows.
                     </label>
+                    <details id="import-mapping-details">
+                        <summary>Column mapping</summary>
+                        <div id="import-saved-mapping-controls" class="import-mapping-group">
+                            <label for="saved-import-mapping">Saved mapping</label>
+                            <div class="import-mapping-actions">
+                                <select id="saved-import-mapping" class="form-select"></select>
+                                <button type="button" id="apply-import-mapping" class="btn">Apply and preview</button>
+                            </div>
+                        </div>
+                        <div id="import-preview-content"></div>
+                        <div id="import-save-mapping-controls" class="import-mapping-group">
+                            <label for="import-mapping-name">Name this mapping for reuse</label>
+                            <div class="import-mapping-actions">
+                                <input type="text" id="import-mapping-name" class="form-select" maxlength="80">
+                                <button type="button" id="save-import-mapping" class="btn">Save mapping</button>
+                            </div>
+                        </div>
+                        <p id="import-mapping-status" role="status"></p>
+                    </details>
                 </section>
 
-                <div class="form-actions mt-4">
-                    <button type="submit" class="btn btn-primary w-full" id="submit-upload">PREVIEW IMPORT</button>
+                <div class="form-actions mt-4 import-preview-actions">
+                    <button type="submit" class="btn btn-primary w-full" id="submit-upload" disabled>Preview import</button>
                 </div>
                 <div id="loading-state" class="hidden">
                     <div class="spinner"></div>

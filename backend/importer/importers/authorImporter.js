@@ -27,6 +27,7 @@ async function importAuthors(edition, layout) {
         missingSubmissionId: 0,
         missingPersonId: 0,
         unknownSubmission: 0,
+        conflictingPersonNumber: 0,
         unresolvedParticipant: 0
     };
 
@@ -42,6 +43,10 @@ async function importAuthors(edition, layout) {
         const row = authorsSheet.getRow(i);
         if (!row.hasValues) {
             skipped.blankRow++;
+            continue;
+        }
+        if (layout?.conflictingAuthorRows.has(i)) {
+            skipped.conflictingPersonNumber++;
             continue;
         }
         const mappedIds = layout && chosenAuthorIds(row, layout.preview.mapping.authors);

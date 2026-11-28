@@ -43,6 +43,7 @@ test('author import reconciles linked, duplicate, and skipped rows', async (t) =
             missingSubmissionId: 1,
             missingPersonId: 1,
             unknownSubmission: 1,
+            conflictingPersonNumber: 0,
             unresolvedParticipant: 1
         }
     });
