@@ -25,6 +25,8 @@ class ValidationError extends AppError {
     }
 }
 
+class ImportFormatError extends ValidationError {}
+
 class ForbiddenError extends AppError {
     constructor(message = 'Forbidden') {
         super(message, 403);
@@ -41,6 +43,7 @@ module.exports = {
     AppError,
     NotFoundError,
     ValidationError,
+    ImportFormatError,
     ForbiddenError,
     ServiceUnavailableError
 };

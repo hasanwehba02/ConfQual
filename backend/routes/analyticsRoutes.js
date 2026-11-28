@@ -11,7 +11,7 @@ const { ValidationError } = require("../utils/appError");
 
 const upload = multer({
     dest: os.tmpdir(),
-    limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 3 },
+    limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 5, fieldSize: 4096 },
     fileFilter(_req, file, callback) {
         const extension = path.extname(file.originalname || '').toLowerCase();
         const allowedMimeTypes = new Set([
@@ -47,6 +47,8 @@ router.get("/reviewers/:id", analyticsController.getReviewerDetails);
 router.get("/reviewers/:id/report", analyticsController.getReviewerReport);
 router.post("/reset", requireRole('admin'), analyticsController.resetDb);
 
+router.post("/preview-import", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.previewUpload);
+router.post("/import-mappings", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.saveImportMapping);
 router.post("/process-conference", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.processUpload);
 router.get("/import-status/:id", analyticsController.getImportStatus);
 

@@ -1,7 +1,7 @@
 const analyticsService = require("../services/analyticsService");
 const reportService = require("../services/reportService");
 const { renderPdf } = require("../utils/pdfRenderer");
-const { NotFoundError, ServiceUnavailableError, ForbiddenError, ValidationError } = require("../utils/appError");
+const { NotFoundError, ServiceUnavailableError, ForbiddenError, ValidationError, ImportFormatError } = require("../utils/appError");
 const { asyncHandler } = require("../middleware/errorHandler");
 const fs = require('fs/promises');
 
@@ -111,12 +111,78 @@ const updatePaperDecision = asyncHandler(async (req, res) => {
 });
 
 const runImporter = require("../importer/runImporter");
+const { readWorkbook, runWithFileContext } = require('../importer/workbookReader');
+const { inspectWorkbook, parseMapping, workbookSignature } = require('../importer/workbookMapping');
 const { ImportStatusStore } = require('../services/importStatusStore');
 const importStatus = new ImportStatusStore();
 
 async function removeTempUpload(filePath) {
     await fs.unlink(filePath).catch(() => console.error('Temporary upload cleanup failed'));
 }
+
+async function inspectUpload(filePath, mapping, savedSignature) {
+    const workbook = await runWithFileContext(filePath, readWorkbook).catch(() => {
+        throw new ImportFormatError('Could not read this workbook. Save it as an XLSX file and try again.');
+    });
+    if (savedSignature && workbookSignature(workbook) !== savedSignature) {
+        throw new ImportFormatError('This saved mapping no longer matches the worksheet names or columns. Review the columns and map this workbook again.');
+    }
+    return { workbook, ...inspectWorkbook(workbook, mapping) };
+}
+
+const previewUpload = asyncHandler(async (req, res) => {
+    if (!req.file) throw new ValidationError('No file uploaded');
+    const filePath = req.file.path;
+    let preview;
+    try {
+        let mapping = parseMapping(req.body.mapping);
+        let savedSignature;
+        if (req.body.savedMappingName !== undefined) {
+            if (mapping) throw new ValidationError('Choose either a saved mapping or individual columns.');
+            const { rows: [saved] } = await db.query(
+                'SELECT mapping, workbook_signature FROM saved_import_mapping WHERE workspace_id = $1 AND name = $2',
+                [req.workspaceId, req.body.savedMappingName]
+            );
+            if (!saved) throw new NotFoundError('Saved mapping not found in this workspace.');
+            mapping = saved.mapping;
+            savedSignature = saved.workbook_signature;
+        }
+        ({ preview } = await inspectUpload(filePath, mapping, savedSignature));
+        const { rows } = await db.query(
+            'SELECT name FROM saved_import_mapping WHERE workspace_id = $1 ORDER BY name',
+            [req.workspaceId]
+        );
+        preview.savedMappings = rows.map(({ name }) => name);
+    } finally {
+        await removeTempUpload(filePath);
+    }
+    res.json(preview);
+});
+
+const saveImportMapping = asyncHandler(async (req, res) => {
+    if (!req.file) throw new ValidationError('No file uploaded');
+    const filePath = req.file.path;
+    let name;
+    try {
+        name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+        if (!name || name.length > 80 || /\p{Cc}/u.test(name)) {
+            throw new ValidationError('Enter a mapping name between 1 and 80 characters.');
+        }
+        const mapping = parseMapping(req.body.mapping);
+        if (!mapping) throw new ValidationError('Preview the mapping before saving it.');
+        const { workbook, preview } = await inspectUpload(filePath, mapping);
+        if (!preview.canImport) throw new ImportFormatError('Resolve the mapping issues before saving it.');
+        const { rowCount } = await db.query(
+            `INSERT INTO saved_import_mapping (workspace_id, name, workbook_signature, mapping)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (workspace_id, name) DO NOTHING`,
+            [req.workspaceId, name, workbookSignature(workbook), preview.mapping]
+        );
+        if (!rowCount) throw new ValidationError('That name is already in use. Choose another mapping name.');
+    } finally {
+        await removeTempUpload(filePath);
+    }
+    res.status(201).json({ name });
+});
 
 const processUpload = asyncHandler(async (req, res) => {
     if (!req.file) throw new ValidationError("No file uploaded");
@@ -129,18 +195,28 @@ const processUpload = asyncHandler(async (req, res) => {
             shortName: req.body.conferenceShortName || null,
             year: req.body.conferenceYear ? parseInt(req.body.conferenceYear) : null
         };
+        const mapping = parseMapping(req.body.mapping);
+        const layout = mapping && await inspectUpload(filePath, mapping);
+        if (layout && !layout.preview.canImport) {
+            const { preview } = layout;
+            const reasons = [...preview.issues, ...preview.sheets.flatMap(sheet => sheet.issues)];
+            throw new ImportFormatError(reasons.join(' '));
+        }
+        if (layout?.preview.sheets.some(sheet => sheet.rows.excluded > 0) && req.body.confirmExcluded !== 'true') {
+            throw new ImportFormatError('Confirm the excluded workbook rows before importing.');
+        }
 
         const workspaceId = req.workspaceId;
         importId = importStatus.start(workspaceId);
         // Fire-and-forget: respond 202 immediately, poll via /import-status
         setImmediate(async () => {
             try {
-                await db.withWorkspace(workspaceId, () => runImporter(filePath, meta));
+                const authorSummary = await db.withWorkspace(workspaceId, () => runImporter(filePath, meta, layout));
                 dashboardCache.del();
-                importStatus.finish(importId, workspaceId);
-            } catch {
+                importStatus.finish(importId, workspaceId, authorSummary);
+            } catch (error) {
                 console.error("Error during import");
-                importStatus.fail(importId, workspaceId);
+                importStatus.fail(importId, workspaceId, error);
             } finally {
                 await removeTempUpload(filePath);
             }
@@ -377,6 +453,8 @@ module.exports = {
     getReviewerDetails,
     getReviewerReport,
     updatePaperDecision,
+    previewUpload,
+    saveImportMapping,
     processUpload,
     getImportStatus,
     resetDb,

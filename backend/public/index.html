@@ -60,6 +60,7 @@
 
         <!-- Main Workspace -->
         <main class="main-workspace hidden" id="dashboard-content">
+            <p id="upload-result" class="text-muted mb-4 hidden" role="status"></p>
             <nav class="nav-tabs" id="main-tabs">
                 <button class="tab-btn active" data-target="tab-papers">Paper Explorer</button>
                 <button class="tab-btn" data-target="tab-reviewers">Reviewer Explorer</button>
@@ -514,7 +515,8 @@
             <button id="close-upload-drawer" class="btn-icon drawer-close-button" type="button" aria-label="Close upload drawer">&times;</button>
         </div>
         <div class="drawer-body">
-            <form id="upload-form">
+            <form id="upload-form" novalidate>
+                <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">EasyChair workbook format</a></p>
                 <div class="drop-zone" id="drop-zone">
                     <p>DRAG & DROP .XLSX HERE</p>
                     <input type="file" id="excelFile" accept=".xlsx" required hidden>
@@ -538,8 +540,23 @@
                     </div>
                 </div>
 
+                <section id="import-preview" class="hidden" aria-live="polite" aria-label="Import preview">
+                    <label for="saved-import-mapping">Saved mapping</label>
+                    <select id="saved-import-mapping" class="form-select"></select>
+                    <button type="button" id="apply-import-mapping" class="btn">Apply and preview</button>
+                    <div id="import-preview-content"></div>
+                    <label for="import-mapping-name">New mapping name</label>
+                    <input type="text" id="import-mapping-name" class="form-input" maxlength="80">
+                    <button type="button" id="save-import-mapping" class="btn">Save mapping</button>
+                    <p id="import-mapping-status" role="status"></p>
+                    <label id="excluded-rows-confirmation" class="hidden">
+                        <input type="checkbox" id="confirm-excluded-rows">
+                        I understand that the excluded foundational rows will not be imported.
+                    </label>
+                </section>
+
                 <div class="form-actions mt-4">
-                    <button type="submit" class="btn btn-primary w-full" id="submit-upload">PROCESS</button>
+                    <button type="submit" class="btn btn-primary w-full" id="submit-upload">PREVIEW IMPORT</button>
                 </div>
                 <div id="loading-state" class="hidden">
                     <div class="spinner"></div>

@@ -75,7 +75,7 @@ async function importProgramCommittee(edition) {
     if (evalItems.length > 0) {
         const participantIds = evalItems.map(m => participantByExtId.get(m.externalPersonId).id);
         const roles          = evalItems.map(m => mapRole(m.role));
-        const seniors        = evalItems.map(m => m.role.toLowerCase().includes('senior'));
+        const seniors        = evalItems.map((m, i) => roles[i] === 'pc_member' && m.role.toLowerCase().includes('senior'));
 
         await client.query(`
             INSERT INTO evaluator (participant_id, evaluator_role, is_senior)

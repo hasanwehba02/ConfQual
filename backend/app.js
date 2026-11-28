@@ -67,6 +67,9 @@ function createApp({
         app.use(`/vendor/icons/${weight}`, express.static(path.dirname(require.resolve(`@phosphor-icons/web/${weight}`))));
     }
     app.use(express.static(path.join(__dirname, 'public')));
+    app.get('/import-formats', (_req, res) => {
+        res.type('text/plain').sendFile(path.join(__dirname, '..', 'IMPORT_FORMATS.md'));
+    });
 
     app.get('/api/auth/config', authRoutes.getConfig);
     app.get('/api/auth/me', authMiddleware, workspaceMiddleware, authRoutes.getCurrentUser);

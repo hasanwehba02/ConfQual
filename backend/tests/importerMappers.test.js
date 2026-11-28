@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const ExcelJS = require('exceljs');
 const mapAuthor = require('../importer/mappers/authorMapper');
 const mapPaper = require('../importer/mappers/paperMapper');
 const mapReview = require('../importer/mappers/reviewMapper');
@@ -84,6 +85,20 @@ test('mapPaper maps happy path with decision category', () => {
         reviewsSent: true,
         isDeleted: false
     });
+});
+
+test('mapPaper converts blank workbook timestamps to null', () => {
+    const sheet = new ExcelJS.Workbook().addWorksheet('Submissions');
+    const blankDates = sheet.addRow([42, 'Paper', null, null, '   ']);
+    const oneDate = sheet.addRow([43, 'Paper', null, '2026-01-01 12:00:00', '']);
+
+    const blank = mapPaper(blankDates, 'c');
+    assert.strictEqual(blank.submittedAt, null);
+    assert.strictEqual(blank.lastUpdatedAt, null);
+
+    const partial = mapPaper(oneDate, 'c');
+    assert.strictEqual(partial.submittedAt, '2026-01-01 12:00:00');
+    assert.strictEqual(partial.lastUpdatedAt, null);
 });
 
 test('mapPaper handles deleted column variants', () => {

@@ -13,27 +13,23 @@ const client = require("../config/database");
 const paperRepository = require("../repositories/paperRepository");
 const participantRepository = require("../repositories/participantRepository");
 
-const { setFilePath, runWithFileContext } = require("./workbookReader");
+const { runWithFileContext } = require("./workbookReader");
 
-async function runImporter(filePath, meta = {}) {
+async function runImporter(filePath, meta = {}, layout) {
     const workspaceId = client.getWorkspaceId();
     const executeImport = async () => {
-        if (filePath) {
-            setFilePath(filePath);
-        }
-        
         console.log("Starting ConfQual import...\n");
         
         try {
-            await client.withTransaction(async () => {
+            const authorSummary = await client.withTransaction(async () => {
                 const conference = await importConference(meta);
 
                 console.log("");
 
-                // These two must run first — they populate the researcher/participant/paper tables
+                // Validate the paper layout before processing dependent sheets.
+                await importSubmissions(conference, layout);
                 await importProgramCommittee(conference);
-                await importSubmissions(conference);
-                await importAuthors(conference);
+                const summary = await importAuthors(conference, layout);
 
                 // Build shared lookup maps ONCE after foundational tables are populated.
                 // All downstream importers receive these maps to avoid redundant SELECT queries.
@@ -51,8 +47,9 @@ async function runImporter(filePath, meta = {}) {
                 await importMetaReviews(conference, context);
                 await importTopics(conference, context);
 
-                console.log("\nImport Complete! All data committed to database.");
+                return summary;
             });
+            console.log("\nImport Complete! All data committed to database.");
 
             // Deferred sentiment enrichment — runs after COMMIT so HTTP response is not blocked
             setImmediate(async () => {
@@ -73,6 +70,7 @@ async function runImporter(filePath, meta = {}) {
                     console.warn('Deferred sentiment failed');
                 }
             });
+            return authorSummary;
         } catch (error) {
             console.error("\nImport failed");
             throw error;
@@ -80,7 +78,7 @@ async function runImporter(filePath, meta = {}) {
     };
 
     if (filePath) {
-        return runWithFileContext(filePath, executeImport);
+        return runWithFileContext(filePath, executeImport, layout?.workbook);
     }
     return executeImport();
 }

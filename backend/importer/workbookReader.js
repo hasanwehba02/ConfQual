@@ -4,14 +4,6 @@ const path = require("path");
 const { AsyncLocalStorage } = require("async_hooks");
 const als = new AsyncLocalStorage();
 
-function setFilePath(filePath) {
-    const store = als.getStore();
-    if (store) {
-        store.filePath = filePath;
-        store.workbook = null;
-    }
-}
-
 async function readWorkbook() {
     const store = als.getStore();
     if (store && store.workbook) {
@@ -42,8 +34,8 @@ async function readWorkbook() {
     return workbook;
 }
 
-function runWithFileContext(filePath, callback) {
-    return als.run({ filePath, workbook: null }, callback);
+function runWithFileContext(filePath, callback, workbook = null) {
+    return als.run({ filePath, workbook }, callback);
 }
 
-module.exports = { readWorkbook, setFilePath, runWithFileContext };
+module.exports = { readWorkbook, runWithFileContext };

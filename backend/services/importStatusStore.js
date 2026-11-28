@@ -1,3 +1,5 @@
+const { ImportFormatError } = require('../utils/appError');
+
 class ImportStatusStore {
     constructor() {
         this.items = new Map();
@@ -10,18 +12,18 @@ class ImportStatusStore {
         return id;
     }
 
-    finish(id, workspaceId) {
+    finish(id, workspaceId, authorSummary) {
         if (!this.owns(id, workspaceId)) return false;
-        this.items.set(id, { workspaceId, status: 'done', finishedAt: Date.now() });
+        this.items.set(id, { workspaceId, status: 'done', finishedAt: Date.now(), authorSummary });
         return true;
     }
 
-    fail(id, workspaceId) {
+    fail(id, workspaceId, error) {
         if (!this.owns(id, workspaceId)) return false;
         this.items.set(id, {
             workspaceId,
             status: 'error',
-            error: 'Import failed',
+            error: error instanceof ImportFormatError ? error.message : 'Import failed',
             finishedAt: Date.now()
         });
         return true;

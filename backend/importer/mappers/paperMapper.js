@@ -1,32 +1,32 @@
 const { extractValue } = require('../../utils/excelHelper');
 const { normalizeDecision } = require('../../utils/decisionHelper');
 
-function mapPaper(row, editionId, deletedColIdx = -1) {
-    let isDeleted = false;
-    if (deletedColIdx !== -1) {
-        const delVal = extractValue(row.getCell(deletedColIdx));
-        if (delVal) {
-            const str = delVal.toString().trim().toLowerCase();
-            isDeleted = str === 'yes' || str === 'true' || str === '1';
-        }
-    }
+function optionalTimestamp(value) {
+    return typeof value === 'string' && value.trim() === '' ? null : value;
+}
 
-    const titleStr = extractValue(row.getCell(2));
-    const notifiedVal = extractValue(row.getCell(9));
-    const reviewsSentVal = extractValue(row.getCell(10));
-    const rawDecision = extractValue(row.getCell(8));
+function mapPaper(row, editionId, deletedColIdx = -1, columns) {
+    const positions = columns ?? {
+        submissionId: 1, title: 2, submittedAt: 4, lastUpdatedAt: 5,
+        decision: 8, notified: 9, reviewsSent: 10, deleted: deletedColIdx
+    };
+    const read = index => index > 0 ? extractValue(row.getCell(index)) : null;
+    const deleted = String(read(positions.deleted) ?? '').trim().toLowerCase();
+    const notifiedVal = read(positions.notified);
+    const reviewsSentVal = read(positions.reviewsSent);
+    const rawDecision = read(positions.decision);
 
     return {
         editionId: editionId,
-        externalSubmissionId: extractValue(row.getCell(1)),
-        title: titleStr,
-        submittedAt: extractValue(row.getCell(4)),
-        lastUpdatedAt: extractValue(row.getCell(5)),
+        externalSubmissionId: read(positions.submissionId),
+        title: read(positions.title),
+        submittedAt: optionalTimestamp(read(positions.submittedAt)),
+        lastUpdatedAt: optionalTimestamp(read(positions.lastUpdatedAt)),
         decision: rawDecision,
         decisionCategory: normalizeDecision(rawDecision),
         notified: notifiedVal === "✔" || notifiedVal === "yes",
         reviewsSent: reviewsSentVal === "✔" || reviewsSentVal === "yes",
-        isDeleted: isDeleted
+        isDeleted: deleted === 'yes' || deleted === 'true' || deleted === '1'
     };
 }
 

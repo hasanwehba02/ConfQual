@@ -132,11 +132,14 @@ erDiagram
 - **`paper.decision_category`**: Constrained `CHECK (IN ('accept','reject','desk_reject','withdrawn','no_decision','no decision'))` normalized by `utils/decisionHelper.js`; `updatePaperDecision` also normalizes input.
 
 ### 4.3 Ingestion & Re-Import Behavior
-Data import runs inside a single PostgreSQL transaction (`BEGIN` / `COMMIT`). The importer uses `ON CONFLICT (...) DO UPDATE` upserts:
-- Existing submissions, authors, and reviews are updated if modified in the spreadsheet.
+
+See the [EasyChair XLSX import format](../IMPORT_FORMATS.md) for the local workbook contract and limitations.
+Data import runs inside a single PostgreSQL transaction (`BEGIN` / `COMMIT`).
+
+- Re-importing a submission updates its decision category. Existing paper–author links are skipped and counted as duplicates.
 - User-created private notes, decision overrides, and custom alert thresholds are retained during re-import.
 - Sub-reviewers are identified and linked to parent PC assignments.
-- **Fast path:** `topicImporter` batch `ensureTopicsExist` (single `unnest` upsert), `bulkInsert` chunk 500, shared `paperMap/participantMap`, and deferred `sentiment_score` enrichment (`setImmediate` after COMMIT). `POST /api/analytics/process-conference` returns `202 {importId, pollUrl}` immediately; poll `GET /api/analytics/import-status/:id` (`running|done|error`). Heavy transformer inference no longer blocks HTTP.
+- **Upload flow.** The drawer calls `POST /api/analytics/preview-import` to inspect Submissions and Authors without writing data. The confirmation upload revalidates the mapped columns and acknowledgement of excluded rows before scheduling the import. `POST /api/analytics/process-conference` then returns `202 {importId, pollUrl}`. The status endpoint reports completion, and sentiment enrichment runs after commit.
 
 ---
 
@@ -190,7 +193,9 @@ $$\text{Normalized Score} = \mu_{\text{conf}} + \left(\frac{\text{Score} - \mu_{
 | `GET` | `/api/analytics/reviewers/:id/report` | `conferenceId`, `anonymize` | Generates a PDF dossier for the specified reviewer. |
 | `GET` | `/api/analytics/quality-profile` | `conferenceId` | Computes CORE/GII-GRIN indicators (acceptance rate, review density, PC diversity; `count(DISTINCT participant_topic)` for expertise). |
 | `GET` | `/api/analytics/alerts` | `conferenceId` | Returns active alerts based on configured thresholds (thresholds wired via `alertRuleDefaults` + `getAlertRules`). |
-| `GET` | `/api/analytics/import-status/:id` | — | Poll async import (`running|done|error`) for `POST /process-conference` 202. |
+| `GET` | `/api/analytics/import-status/:id` | — | Poll async import (`running`, `done`, or `error`). Completed imports include `authorSummary` with row, link, duplicate, and skip counts. The value is `null` when the workbook has no Authors sheet. |
+| `POST` | `/api/analytics/preview-import` | `excelFile`, optional `mapping` or `savedMappingName` | Admin or chair workbook preview. Returns field mappings, samples, excluded-row examples, and saved mapping names without writing conference data. |
+| `POST` | `/api/analytics/import-mappings` | `excelFile`, `mapping`, `name` | Admins and chairs can save a validated mapping in their workspace. |
 | `GET` | `/api/analytics/papers` | `conferenceId, limit, offset, sort, order` | Paginated (analytics internal `LIMIT ALL`, UI `50/100 max`, deterministic `pt.id` tie-break). |
 | `GET` | `/api/analytics/reviewers` | `conferenceId, limit, offset` | Paginated, calibration excludes solo-paper `NULL` and is edition-scoped. |
 

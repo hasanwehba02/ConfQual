@@ -4,14 +4,14 @@ const researcherRepository = require("../../repositories/researcherRepository");
 const participantRepository = require("../../repositories/participantRepository");
 const paperRepository = require("../../repositories/paperRepository");
 const paperAuthorRepository = require("../../repositories/paperAuthorRepository");
+const { AUTHOR_SHEETS, chosenAuthorIds } = require("../workbookMapping");
 
-async function importAuthors(edition) {
+async function importAuthors(edition, layout) {
     const workbook = await readWorkbook();
-    const candidateSheets = ["Authors", "authors", "Author", "author", "Authors sheet"];
-    const sheetName = candidateSheets.find(name => workbook.getWorksheet(name));
+    const sheetName = AUTHOR_SHEETS.find(name => workbook.getWorksheet(name));
     if (!sheetName) {
         console.log("No 'Authors' sheet found. Skipping author import.");
-        return;
+        return null;
     }
     const authorsSheet = workbook.getWorksheet(sheetName);
 
@@ -22,23 +22,33 @@ async function importAuthors(edition) {
         }
     });
 
-    let importedAuthors = 0;
-    let importedRelationships = 0;
-    let skipped = 0;
+    const skipped = {
+        blankRow: 0,
+        missingSubmissionId: 0,
+        missingPersonId: 0,
+        unknownSubmission: 0,
+        unresolvedParticipant: 0
+    };
 
     let authorOrder = 1;
     let previousSubmissionId = null;
 
     const subCol = headerMap['submission #'] || 1;
-    const corrCol = headerMap['corresponding?'] || headerMap['corresponding'] || 8;
+    const optionalHeaders = layout?.authorHeaders ?? headerMap;
+    const corrCol = optionalHeaders['corresponding?'] || optionalHeaders['corresponding'] || (layout ? null : 8);
 
     const dtos = [];
     for (let i = 2; i <= authorsSheet.rowCount; i++) {
         const row = authorsSheet.getRow(i);
-        const submissionId = row.getCell(subCol).value;
+        if (!row.hasValues) {
+            skipped.blankRow++;
+            continue;
+        }
+        const mappedIds = layout && chosenAuthorIds(row, layout.preview.mapping.authors);
+        const submissionId = layout ? mappedIds.submissionId : row.getCell(subCol).value;
 
         if (!submissionId) {
-            skipped++;
+            skipped.missingSubmissionId++;
             continue;
         }
 
@@ -47,10 +57,21 @@ async function importAuthors(edition) {
             previousSubmissionId = submissionId;
         }
 
-        const author = mapAuthor(row, headerMap);
+        const author = mapAuthor(row, optionalHeaders, !layout);
+        if (layout) {
+            if (!mappedIds.personId) {
+                skipped.missingPersonId++;
+                continue;
+            }
+            if (!layout.papers.has(submissionId)) {
+                skipped.unknownSubmission++;
+                continue;
+            }
+            author.externalPersonId = mappedIds.personId;
+        }
         author.externalSubmissionId = submissionId;
         author.authorOrder = authorOrder;
-        const corrVal = row.getCell(corrCol).value;
+        const corrVal = corrCol ? row.getCell(corrCol).value : null;
         author.corresponding = corrVal === "✔" || corrVal === "yes" || corrVal === true;
 
         dtos.push(author);
@@ -61,7 +82,7 @@ async function importAuthors(edition) {
 
     // Step 1: Find or create researchers and participants (bulk path)
     const paperMap = await paperRepository.getIdMap(edition.id);
-    const participantMap = {}; // externalPersonId -> participantId
+    const participantMap = Object.create(null); // externalPersonId -> participantId
     const participantIds = [];
 
     // Deduplicate by externalPersonId before bulk ops
@@ -103,7 +124,6 @@ async function importAuthors(edition) {
     for (const [extId, participant] of participantByExtId) {
         participantMap[extId] = participant.id;
         participantIds.push(participant.id);
-        importedAuthors++;
     }
 
     // Bulk create author roles for all participants in this edition
@@ -114,31 +134,42 @@ async function importAuthors(edition) {
     // Step 2: Map relations and bulk insert paper_authors
     const relations = [];
     for (const dto of dtos) {
-        const paperId = paperMap[dto.externalSubmissionId];
+        if (!dto.externalPersonId) {
+            skipped.missingPersonId++;
+            continue;
+        }
+        if (!Object.hasOwn(paperMap, dto.externalSubmissionId)) {
+            skipped.unknownSubmission++;
+            continue;
+        }
         const participantId = participantMap[dto.externalPersonId];
-
-        if (!paperId || !participantId) {
-            skipped++;
+        if (!participantId) {
+            skipped.unresolvedParticipant++;
             continue;
         }
 
         relations.push({
-            paperId,
+            paperId: paperMap[dto.externalSubmissionId],
             participantId,
             authorOrder: dto.authorOrder,
             corresponding: dto.corresponding
         });
     }
 
+    let linksAdded = 0;
     for (let i = 0; i < relations.length; i += chunkSize) {
         const chunk = relations.slice(i, i + chunkSize);
-        importedRelationships += await paperAuthorRepository.bulkCreatePaperAuthors(chunk);
+        linksAdded += await paperAuthorRepository.bulkCreatePaperAuthors(chunk);
     }
 
-    console.log(`Imported authors: ${importedAuthors}`);
-    console.log(`Paper-author relations: ${importedRelationships}`);
-    console.log(`Skipped rows: ${skipped}`);
-    console.log("Authors imported successfully.\n");
+    const summary = {
+        rows: Math.max(0, authorsSheet.rowCount - 1),
+        linksAdded,
+        duplicateLinks: relations.length - linksAdded,
+        skipped
+    };
+    console.log('Author import summary', summary);
+    return summary;
 }
 
 module.exports = importAuthors;
