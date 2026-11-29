@@ -7,6 +7,7 @@ import {
     analyzeReviewSentimentAsync,
     analyzeReviewSentimentSync,
     batchAnalyzeReviewSentiment,
+    scoreSentimentBatch,
     getClassifier,
     getSentimentModelId,
     isModelDisabled,
@@ -158,6 +159,34 @@ test('model failure stays local, falls back, and never logs review text', async 
         console.warn = originalWarn;
         globalThis.fetch = originalFetch;
     }
+});
+
+test('sentiment batches attach model and fallback provenance and preserve abstentions', async () => {
+    const result = await scoreSentimentBatch(['Robust evidence.', ''], {
+        primary: async () => async () => [{ label: 'POSITIVE', score: 0.95 }], rulesOnly: false
+    });
+    assert.equal(result.method, 'minilm');
+    assert.match(result.version, /^q8-/);
+    assert.deepEqual(result.scores, [9.5, null]);
+
+    const fallback = await scoreSentimentBatch(['The proof is flawed.', 'The reviewer lists references.'], {
+        primary: async () => async () => [], rulesOnly: false
+    });
+    assert.equal(fallback.method, 'rules_fallback');
+    assert.match(fallback.version, /^review-lexicon-/);
+    assert.deepEqual(fallback.scores, [-2, null]);
+});
+
+test('a failure in both local methods rejects the batch and permits a later primary recovery', async () => {
+    await assert.rejects(scoreSentimentBatch(['The design is sound.'], {
+        primary: async () => { throw new Error('Primary unavailable'); },
+        fallback: () => { throw new Error('Rules unavailable'); }, rulesOnly: false
+    }), /Rules unavailable/);
+    const result = await scoreSentimentBatch(['The design is sound.'], {
+        primary: async () => async () => [{ label: 'POSITIVE', score: 0.8 }], rulesOnly: false
+    });
+    assert.equal(result.method, 'minilm');
+    assert.deepEqual(result.scores, [8]);
 });
 
 test('isSentimentMismatch correctly flags discrepancies', () => {

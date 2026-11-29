@@ -100,20 +100,51 @@ async function getComparisonMetrics() {
             cs.acronym AS short_name,
             e.year,
             e.uploaded_at,
-            COUNT(DISTINCT p.id) FILTER (WHERE p.is_deleted = false) AS total_papers,
-            COUNT(DISTINCT p.id) FILTER (WHERE p.decision_category = 'accept') AS accepted_papers,
-            COUNT(DISTINCT part.id) FILTER (WHERE ev.participant_id IS NOT NULL) AS total_reviewers,
-            COUNT(DISTINCT r.id) FILTER (WHERE r.is_superseded = false) AS total_reviews,
-            ROUND(AVG(r.total_score) FILTER (WHERE r.is_superseded = false), 2) AS avg_review_score,
-            ROUND(AVG(LENGTH(r.review_text) - LENGTH(REPLACE(r.review_text, ' ', '')) + 1)
-                FILTER (WHERE r.is_superseded = false AND r.review_text IS NOT NULL), 1) AS avg_word_count
+            (
+                SELECT COUNT(*)
+                FROM paper p
+                WHERE p.edition_id = e.id AND p.is_deleted = false
+            ) AS total_papers,
+            (
+                SELECT COUNT(*)
+                FROM paper p
+                WHERE p.edition_id = e.id
+                  AND p.is_deleted = false
+                  AND p.decision_category = 'accept'
+            ) AS accepted_papers,
+            (
+                SELECT COUNT(*)
+                FROM participant part
+                JOIN evaluator ev ON ev.participant_id = part.id
+                WHERE part.edition_id = e.id
+            ) AS total_reviewers,
+            (
+                SELECT COUNT(*)
+                FROM review r
+                JOIN paper p ON p.id = r.paper_id
+                WHERE p.edition_id = e.id
+                  AND p.is_deleted = false
+                  AND r.is_superseded = false
+            ) AS total_reviews,
+            (
+                SELECT ROUND(AVG(r.total_score), 2)
+                FROM review r
+                JOIN paper p ON p.id = r.paper_id
+                WHERE p.edition_id = e.id
+                  AND p.is_deleted = false
+                  AND r.is_superseded = false
+            ) AS avg_review_score,
+            (
+                SELECT ROUND(AVG(cardinality(regexp_split_to_array(BTRIM(r.review_text), '\\s+'))), 1)
+                FROM review r
+                JOIN paper p ON p.id = r.paper_id
+                WHERE p.edition_id = e.id
+                  AND p.is_deleted = false
+                  AND r.is_superseded = false
+                  AND NULLIF(BTRIM(r.review_text), '') IS NOT NULL
+            ) AS avg_word_count
         FROM edition e
         JOIN conference_series cs ON cs.id = e.conference_id
-        LEFT JOIN paper p ON p.edition_id = e.id
-        LEFT JOIN participant part ON part.edition_id = e.id
-        LEFT JOIN evaluator ev ON ev.participant_id = part.id
-        LEFT JOIN review r ON r.paper_id = p.id
-        GROUP BY e.id, cs.name, cs.acronym, e.year, e.uploaded_at
         ORDER BY e.year ASC NULLS LAST, e.uploaded_at ASC
     `);
     return result.rows;

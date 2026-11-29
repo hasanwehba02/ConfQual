@@ -34,6 +34,15 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
         discussion: { score: 100, deductions: [] }
     };
 
+    const noRecordedPapers = parseInt(health?.total_papers, 10) === 0;
+    if (noRecordedPapers) {
+        Object.values(scorecard).forEach((dimension) => {
+            dimension.score = null;
+            dimension.deductions.push({ text: "Not available: this edition has no recorded papers to evaluate.", affectedIds: [], target: null, filterKey: null });
+        });
+        return scorecard;
+    }
+
     // Coverage: Percentage of valid papers with < 3 reviews (use all papers, not just debates >=2 reviews)
     const validPapers = coveragePapers.filter(p => p.decision_category !== 'desk_reject');
     const totalValidPapers = validPapers.length > 0 ? validPapers.length : 1;
@@ -137,7 +146,7 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
     Object.keys(scorecard).forEach(k => {
         if (scorecard[k].score < 0) scorecard[k].score = 0;
         if (scorecard[k].deductions.length === 0) {
-            scorecard[k].deductions.push({ text: "Perfect score! No issues detected.", affectedIds: [], target: null, filterKey: null });
+            scorecard[k].deductions.push({ text: "No issue was found in the available records; this is not proof that no issue exists.", affectedIds: [], target: null, filterKey: null });
         }
     });
 

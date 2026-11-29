@@ -63,8 +63,6 @@ async function importReviewsForSheet(workbook, sheetName, edition, isSuperseded 
         for (let idx = 0; idx < dtos.length; idx++) {
             dtos[idx].sentimentScore = sentimentScores[idx] || 0;
         }
-    } else if (dtos.length > 0) {
-        for (const d of dtos) d.sentimentScore = 0;
     }
 
     const chunkSize = 500;

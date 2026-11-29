@@ -161,15 +161,18 @@ window.handlePaperSearch = function() {
     paperSearchDebounce = setTimeout(writePapersHash, 300);
 };
 
-window.fetchPapers = async function() {
+window.fetchPapers = async function({ writeHash = true } = {}) {
     const { sortBy, sortOrder, filterMode, searchText, conferenceId } = readPaperControls();
-    history.replaceState(null, '', encodePapersHash({ sortBy, sortOrder, filterMode, searchText, conferenceId }));
+    if (writeHash) history.replaceState(null, '', encodePapersHash({ sortBy, sortOrder, filterMode, searchText, conferenceId }));
+    const fields = state.paperCustomFields;
+    const includeUnreviewed = fields.length ? '&includeUnreviewed=true' : '';
     const cidParam = conferenceId ? `&conferenceId=${conferenceId}` : '';
     const filterParams = filterMode.split(',').filter(Boolean)
         .map(m => `&filterMode=${encodeURIComponent(m)}`).join('');
     try {
-        const res = await fetch(`/api/analytics/papers?sortBy=${sortBy}&sortOrder=${sortOrder}${filterParams}&limit=2000${cidParam}`);
+        const res = await fetch(`/api/analytics/papers?sortBy=${sortBy}&sortOrder=${sortOrder}${filterParams}&limit=2000${cidParam}${includeUnreviewed}`);
         const data = await res.json();
+        if (conferenceId !== state.activeConferenceId || fields !== state.paperCustomFields) return;
         state.allPapers = data.items || data;
         window.renderPapersTable(state.allPapers);
     } catch (e) {

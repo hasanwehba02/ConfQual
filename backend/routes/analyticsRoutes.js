@@ -8,10 +8,11 @@ const multer = require("multer");
 const os = require("os");
 const path = require("path");
 const { ValidationError } = require("../utils/appError");
+const { limits } = require('../importer/workbookLimits');
 
 const upload = multer({
     dest: os.tmpdir(),
-    limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 5, fieldSize: 4096 },
+    limits: { fileSize: limits.fileBytes, files: 1, fields: 5, fieldSize: 8192 },
     fileFilter(_req, file, callback) {
         const extension = path.extname(file.originalname || '').toLowerCase();
         const allowedMimeTypes = new Set([
@@ -26,6 +27,7 @@ const upload = multer({
 });
 
 router.get("/conference-health", analyticsController.getConferenceHealth);
+router.use('/local-sentiment', require('./sentimentRoutes'));
 router.get("/reviewer-quality", analyticsController.getReviewerQuality);
 router.get("/paper-debates", analyticsController.getPaperDebates);
 router.get("/expertise-match", analyticsController.getExpertiseMismatches);
@@ -34,6 +36,7 @@ router.get("/expertise-match", analyticsController.getExpertiseMismatches);
 router.get("/dashboard", analyticsController.getDashboard);
 router.get("/alerts", analyticsController.getAlerts);
 router.get("/papers", analyticsController.getPapers);
+router.get("/paper-custom-fields", analyticsController.getPaperCustomFields);
 router.get("/reviewers", analyticsController.getReviewers);
 router.get("/submissions", analyticsController.getSubmissions);
 router.get("/system-analytics", analyticsController.getSystemAnalytics);
@@ -50,7 +53,9 @@ router.post("/reset", requireRole('admin'), analyticsController.resetDb);
 router.post("/preview-import", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.previewUpload);
 router.post("/import-mappings", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.saveImportMapping);
 router.post("/process-conference", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.processUpload);
-router.get("/import-status/:id", analyticsController.getImportStatus);
+router.get("/import-status", requireRole('admin', 'chair'), analyticsController.listImportRuns);
+router.get("/import-status/:id", requireRole('admin', 'chair'), analyticsController.getImportStatus);
+router.delete("/import-status/:id", requireRole('admin', 'chair'), analyticsController.cancelImport);
 
 // Multi-conference management
 router.get("/conferences", analyticsController.listConferences);
@@ -59,8 +64,13 @@ router.put("/conferences/:id", requireRole('admin', 'chair'), analyticsControlle
 router.delete("/conferences/:id", requireRole('admin'), analyticsController.deleteConference);
 
 router.get("/alert-rules", analyticsController.getAlertRules);
+router.get("/alert-rule-history", requireRole('admin', 'chair'), analyticsController.getAlertRuleHistory);
 router.put("/alert-rules", requireRole('admin', 'chair'), analyticsController.updateAlertRules);
 router.post("/alert-rules", requireRole('admin', 'chair'), analyticsController.updateAlertRules);
+router.get("/action-queue", requireRole('admin', 'chair'), analyticsController.listActionQueue);
+router.get("/action-queue-assignees", requireRole('admin', 'chair'), analyticsController.listActionQueueAssignees);
+router.get("/action-queue/:id/history", requireRole('admin', 'chair'), analyticsController.getActionQueueHistory);
+router.patch("/action-queue/:id", requireRole('admin', 'chair'), analyticsController.updateActionQueueItem);
 
 router.get("/notes", analyticsController.listNotes);
 router.post("/notes", requireRole('admin', 'chair'), analyticsController.createNote);

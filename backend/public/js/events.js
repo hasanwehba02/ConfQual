@@ -1,3 +1,4 @@
+import { state } from './state.js';
 import { clearFilters } from './filters.js';
 import { loadComparisonTab } from './comparisonView.js';
 import { wireFilterMenu } from './filterMenu.js';
@@ -64,6 +65,9 @@ export function wireEvents() {
     document.getElementById('submissions-export-btn')?.addEventListener('click', () => window.exportTableToCSV('submissions-table-body', 'submissions_export.csv'));
     document.getElementById('analytics-export-btn')?.addEventListener('click', () => window.exportAnalyticsSummary());
 
+    const filterCustom = () => window.renderPapersTable(state.allPapers);
+    document.getElementById('paper-custom-field')?.addEventListener('change', filterCustom);
+    document.getElementById('paper-custom-value')?.addEventListener('input', filterCustom);
     document.getElementById('paper-search')?.addEventListener('keyup', () => window.handlePaperSearch());
     document.getElementById('paper-sort')?.addEventListener('change', () => window.fetchPapers());
     document.getElementById('paper-clear-filter')?.addEventListener('click', () => window.clearFilters('paper'));

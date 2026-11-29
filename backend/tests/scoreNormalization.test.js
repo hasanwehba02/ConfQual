@@ -91,7 +91,7 @@ test('applyNormalization passes null scores through as null', () => {
     assert.deepStrictEqual(adjusted, [-2, 0, 2, null]);
 });
 
-test('applyNormalization yields conf_mean for all when conf_std is zero (no NaN/Infinity)', () => {
+test('applyNormalization retains original scores when conference variation is zero', () => {
     const reviews = [
         { reviewerId: 1, totalScore: 1 },
         { reviewerId: 1, totalScore: 2 },
@@ -99,7 +99,7 @@ test('applyNormalization yields conf_mean for all when conf_std is zero (no NaN/
     ];
     const stats = computeReviewerStats(reviews);
     const adjusted = applyNormalization(reviews, stats, { mean: 0, std: 0 });
-    assert.deepStrictEqual(adjusted, [0, 0, 0]);
+    assert.deepStrictEqual(adjusted, [1, 2, 3]);
     adjusted.forEach(a => assert.ok(Number.isFinite(a)));
 });
 

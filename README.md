@@ -113,6 +113,10 @@ psql "$DATABASE_URL" -f database/migrations/002_support_access_up.sql
 psql "$DATABASE_URL" -f database/migrations/003_preserve_support_audit_up.sql
 psql "$DATABASE_URL" -f database/migrations/004_revoke_data_api_access_up.sql
 psql "$DATABASE_URL" -f database/migrations/005_saved_import_mappings_up.sql
+psql "$DATABASE_URL" -f database/migrations/006_submission_custom_fields_up.sql
+psql "$DATABASE_URL" -f database/migrations/007_import_runs_up.sql
+psql "$DATABASE_URL" -f database/migrations/008_chair_action_queue_up.sql
+psql "$DATABASE_URL" -f database/migrations/009_local_sentiment_up.sql
 ```
 
 The workspace migration preserves existing rows inside a legacy workspace.

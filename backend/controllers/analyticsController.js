@@ -1,9 +1,20 @@
 const analyticsService = require("../services/analyticsService");
+const actionQueueService = require('../services/actionQueueService');
+const alertRuleService = require('../services/alertRuleService');
 const reportService = require("../services/reportService");
 const { renderPdf } = require("../utils/pdfRenderer");
 const { NotFoundError, ServiceUnavailableError, ForbiddenError, ValidationError, ImportFormatError } = require("../utils/appError");
 const { asyncHandler } = require("../middleware/errorHandler");
 const fs = require('fs/promises');
+
+function auditActorId(req) {
+    const value = req.user?.sub || req.authUser?.id;
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''))
+        ? value
+        : null;
+}
+const { createHash } = require('node:crypto');
+const path = require('node:path');
 
 const getConferenceHealth = asyncHandler(async (req, res) => {
     res.json(await analyticsService.getConferenceHealth(req.query.conferenceId));
@@ -22,11 +33,40 @@ const getExpertiseMismatches = asyncHandler(async (req, res) => {
 });
 
 const getAlerts = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getAlerts(null, req.query.conferenceId));
+    const editionId = await resolveEditionId(req.query.conferenceId);
+    const alerts = await analyticsService.getAlerts(null, editionId);
+    if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) return res.json(alerts);
+    const revision = editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
+    const enriched = await actionQueueService.syncCurrentAlerts(editionId, alerts, {
+        expectedRuleRevision: revision
+    });
+    const canManage = ['admin', 'chair'].includes(req.workspaceRole);
+    res.json(enriched.map(alert => ({ ...alert, canManageActionQueue: canManage })));
 });
 
 const getPapers = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getPapers(req.query));
+    res.json(await analyticsService.getPapers({
+        ...req.query, includeUnreviewed: req.query.includeUnreviewed === 'true'
+    }));
+});
+
+const getPaperCustomFields = asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const editionId = Number(req.query.conferenceId);
+    if (!Number.isSafeInteger(editionId) || editionId <= 0 || editionId > 2147483647) {
+        throw new ValidationError('A valid conferenceId is required');
+    }
+    if (req.supportAccess) return res.json({ fields: [] });
+    const { rows } = await db.query(
+        `SELECT name, type, visibility, paper_values
+         FROM submission_custom_field
+         WHERE workspace_id = $1 AND edition_id = $2
+           AND (visibility = 'workspace' OR $3)
+           AND NOT EXISTS (SELECT 1 FROM settings WHERE workspace_id = $1 AND is_anonymized)
+         ORDER BY name`,
+        [req.workspaceId, editionId, ['admin', 'chair'].includes(req.workspaceRole)]
+    );
+    res.json({ fields: rows });
 });
 
 const getLateSubmissions = asyncHandler(async (req, res) => {
@@ -46,7 +86,23 @@ const getSystemAnalytics = asyncHandler(async (req, res) => {
 });
 
 const getDashboard = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getDashboardData(req.query.conferenceId));
+    const data = await analyticsService.getDashboardData(req.query.conferenceId);
+    if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) return res.json(data);
+    const editionId = data.conferenceId || await resolveEditionId(req.query.conferenceId);
+    const revision = editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
+    const freshAlerts = await analyticsService.getAlerts(null, editionId);
+    const alerts = await actionQueueService.syncCurrentAlerts(editionId, freshAlerts, {
+        expectedRuleRevision: revision
+    });
+    const canManage = ['admin', 'chair'].includes(req.workspaceRole);
+    const actionQueueAssignees = canManage
+        ? await actionQueueService.listAssignees(auditActorId(req))
+        : [];
+    res.json({
+        ...data,
+        alerts: alerts.map(alert => ({ ...alert, canManageActionQueue: canManage })),
+        actionQueueAssignees
+    });
 });
 
 const getQualityProfile = asyncHandler(async (req, res) => {
@@ -115,15 +171,42 @@ const { readWorkbook, runWithFileContext } = require('../importer/workbookReader
 const { inspectWorkbook, parseMapping, workbookSignature } = require('../importer/workbookMapping');
 const { ImportStatusStore } = require('../services/importStatusStore');
 const importStatus = new ImportStatusStore();
+let workbookBusy = false;
+
+function acquireWorkbookSlot() {
+    if (workbookBusy) throw new ServiceUnavailableError('A workbook is being processed. Try again in a moment.');
+    workbookBusy = true;
+    return () => { workbookBusy = false; };
+}
+
+function takeTempUpload(req) {
+    if (!req.file?.path) throw new ValidationError('No file uploaded');
+    const filePath = req.file.path;
+    delete req.file;
+    return filePath;
+}
 
 async function removeTempUpload(filePath) {
-    await fs.unlink(filePath).catch(() => console.error('Temporary upload cleanup failed'));
+    try {
+        await fs.unlink(filePath);
+        return true;
+    } catch (error) {
+        if (error?.code === 'ENOENT') return true;
+        console.error('Temporary upload cleanup failed');
+        return false;
+    }
+}
+
+function stableJson(value) {
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+    if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
 }
 
 async function inspectUpload(filePath, mapping, savedSignature) {
-    const workbook = await runWithFileContext(filePath, readWorkbook).catch(() => {
-        throw new ImportFormatError('Could not read this workbook. Save it as an XLSX file and try again.');
-    });
+    const workbook = await runWithFileContext(filePath, readWorkbook);
     if (savedSignature && workbookSignature(workbook) !== savedSignature) {
         throw new ImportFormatError('This saved mapping no longer matches the worksheet names or columns. Review the columns and map this workbook again.');
     }
@@ -131,10 +214,11 @@ async function inspectUpload(filePath, mapping, savedSignature) {
 }
 
 const previewUpload = asyncHandler(async (req, res) => {
-    if (!req.file) throw new ValidationError('No file uploaded');
-    const filePath = req.file.path;
+    const filePath = takeTempUpload(req);
     let preview;
+    let release;
     try {
+        release = acquireWorkbookSlot();
         let mapping = parseMapping(req.body.mapping);
         let savedSignature;
         if (req.body.savedMappingName !== undefined) {
@@ -155,15 +239,17 @@ const previewUpload = asyncHandler(async (req, res) => {
         preview.savedMappings = rows.map(({ name }) => name);
     } finally {
         await removeTempUpload(filePath);
+        release?.();
     }
     res.json(preview);
 });
 
 const saveImportMapping = asyncHandler(async (req, res) => {
-    if (!req.file) throw new ValidationError('No file uploaded');
-    const filePath = req.file.path;
+    const filePath = takeTempUpload(req);
     let name;
+    let release;
     try {
+        release = acquireWorkbookSlot();
         name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
         if (!name || name.length > 80 || /\p{Cc}/u.test(name)) {
             throw new ValidationError('Enter a mapping name between 1 and 80 characters.');
@@ -180,22 +266,65 @@ const saveImportMapping = asyncHandler(async (req, res) => {
         if (!rowCount) throw new ValidationError('That name is already in use. Choose another mapping name.');
     } finally {
         await removeTempUpload(filePath);
+        release?.();
     }
     res.status(201).json({ name });
 });
 
 const processUpload = asyncHandler(async (req, res) => {
-    if (!req.file) throw new ValidationError("No file uploaded");
-    const filePath = req.file.path;
+    const sourceName = path.basename(String(req.file?.originalname || 'conference.xlsx'))
+        .replace(/[\p{Cc}]/gu, '').slice(0, 255) || 'conference.xlsx';
+    const filePath = takeTempUpload(req);
     let importId;
+    let release;
+    let heartbeat;
     try {
+        release = acquireWorkbookSlot();
         console.log('Processing uploaded file');
+        const requestedYear = req.body.conferenceYear === undefined || req.body.conferenceYear === ''
+            ? null : Number(req.body.conferenceYear);
         const meta = {
-            name: req.body.conferenceName || null,
-            shortName: req.body.conferenceShortName || null,
-            year: req.body.conferenceYear ? parseInt(req.body.conferenceYear) : null
+            name: typeof req.body.conferenceName === 'string' ? req.body.conferenceName.trim() : '',
+            shortName: typeof req.body.conferenceShortName === 'string' ? req.body.conferenceShortName.trim() || null : null,
+            year: requestedYear
         };
+        if (!meta.name) throw new ValidationError('Conference name is required.');
+        if (meta.name.length > 200 || /\p{Cc}/u.test(meta.name)) throw new ValidationError('Enter a valid conference name.');
+        if (meta.year !== null && (!Number.isInteger(meta.year) || meta.year < 2000 || meta.year > 2099)) {
+            throw new ValidationError('Enter a conference year from 2000 to 2099.');
+        }
         const mapping = parseMapping(req.body.mapping);
+        const mappingSignature = createHash('sha256').update(stableJson(mapping ?? null)).digest('hex');
+        const workspaceId = req.workspaceId;
+        const sourceSha256 = createHash('sha256').update(await fs.readFile(filePath)).digest('hex');
+        const targetKey = createHash('sha256').update(JSON.stringify({
+            name: meta.name.toLowerCase(),
+            year: meta.year || new Date().getFullYear()
+        })).digest('hex');
+        const started = await db.withWorkspace(workspaceId, () => importStatus.start(workspaceId, {
+            targetKey,
+            sourceSha256,
+            sourceName,
+            actorUserId: req.user?.sub || null,
+            requestedMetadata: meta,
+            mappingSignature
+        }));
+        importId = started.run.id;
+        if (started.reused) {
+            await removeTempUpload(filePath);
+            release();
+            release = null;
+            return res.status(202).json({
+                importId, reused: true, message: 'This exact workbook was already imported. Showing its reconciliation report.',
+                pollUrl: `/api/analytics/import-status/${importId}`
+            });
+        }
+        heartbeat = setInterval(() => {
+            db.withWorkspace(workspaceId, () => importStatus.heartbeat(importId, workspaceId))
+                .catch(() => console.warn('Could not refresh import progress'));
+        }, 10000);
+        heartbeat.unref();
+        await db.withWorkspace(workspaceId, () => importStatus.progress(importId, workspaceId, 'Validating workbook'));
         const layout = mapping && await inspectUpload(filePath, mapping);
         if (layout && !layout.preview.canImport) {
             const { preview } = layout;
@@ -205,35 +334,71 @@ const processUpload = asyncHandler(async (req, res) => {
         if (layout?.preview.sheets.some(sheet => sheet.rows.excluded > 0) && req.body.confirmExcluded !== 'true') {
             throw new ImportFormatError('Confirm the excluded workbook rows before importing.');
         }
-
-        const workspaceId = req.workspaceId;
-        importId = importStatus.start(workspaceId);
+        await db.withWorkspace(workspaceId, () => importStatus.progress(importId, workspaceId, 'Validated; awaiting import'));
         // Fire-and-forget: respond 202 immediately, poll via /import-status
         setImmediate(async () => {
+            let failure;
+            let uploadRemoved = false;
             try {
-                const authorSummary = await db.withWorkspace(workspaceId, () => runImporter(filePath, meta, layout));
-                dashboardCache.del();
-                importStatus.finish(importId, workspaceId, authorSummary);
+                await db.withWorkspace(workspaceId, () => importStatus.progress(importId, workspaceId, 'Importing workbook'));
+                await db.withWorkspace(workspaceId, () => runImporter(filePath, meta, layout, {
+                    signal: importStatus.signal(importId),
+                    beforeCommit: async (reconciliation) => {
+                        uploadRemoved = await removeTempUpload(filePath);
+                        await importStatus.finish(importId, workspaceId, reconciliation);
+                    }
+                }));
+                try {
+                    dashboardCache.del();
+                } catch {
+                    console.error('Could not invalidate dashboard cache after import');
+                }
             } catch (error) {
                 console.error("Error during import");
-                importStatus.fail(importId, workspaceId, error);
+                failure = error;
             } finally {
-                await removeTempUpload(filePath);
+                clearInterval(heartbeat);
+                if (!uploadRemoved) await removeTempUpload(filePath);
+                release();
+            }
+            if (failure) {
+                try {
+                    await db.withWorkspace(workspaceId, () => importStatus.fail(importId, workspaceId, failure));
+                } catch {
+                    console.error('Could not finalize failed import status');
+                }
             }
         });
     } catch (error) {
+        clearInterval(heartbeat);
         await removeTempUpload(filePath);
+        release?.();
+        if (importId) {
+            await db.withWorkspace(req.workspaceId, () => importStatus.fail(importId, req.workspaceId, error));
+        }
         throw error;
     }
     res.status(202).json({ importId, message: "Import started", pollUrl: `/api/analytics/import-status/${importId}` });
 });
 
 const getImportStatus = asyncHandler(async (req, res) => {
-    const status = importStatus.get(req.params.id, req.workspaceId);
+    const status = await importStatus.get(req.params.id, req.workspaceId);
     if (!status) {
         return res.status(404).json({ error: "Import not found" });
     }
+    res.set('Cache-Control', 'private, no-store');
     res.json(status);
+});
+
+const listImportRuns = asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ runs: await importStatus.list(req.workspaceId) });
+});
+
+const cancelImport = asyncHandler(async (req, res) => {
+    const status = await importStatus.cancel(req.params.id, req.workspaceId);
+    if (!status) throw new ValidationError('This import is no longer running or does not exist.');
+    res.status(202).json(status);
 });
 
 const resetDatabase = require("../utils/resetDatabase");
@@ -266,38 +431,53 @@ const updateConference = asyncHandler(async (req, res) => {
     res.json(updated);
 });
 
-const { getAlertRules: fetchRules, ensureAlertRulesForEdition, assertSafeNumber } = require("../repositories/analytics/helpers");
-const alertDefaults = require("../config/alertRuleDefaults");
+const { resolveEditionId } = require("../repositories/analytics/helpers");
 const db = require("../config/database");
 
 const getAlertRules = asyncHandler(async (req, res) => {
-    const rules = await fetchRules(req.query.conferenceId);
-    const out = Object.entries(alertDefaults).map(([key, def]) => ({
-        key, label: def.label, domain: def.domain, default: def.default,
-        value: rules[key]?.value ?? def.default, enabled: rules[key]?.enabled ?? true
-    }));
-    res.json(out);
+    const canManage = !req.supportAccess && ['admin', 'chair'].includes(req.workspaceRole);
+    const rules = await alertRuleService.listRules(req.query.conferenceId);
+    res.json(rules.map(rule => ({ ...rule, canManage })));
 });
 
 const updateAlertRules = asyncHandler(async (req, res) => {
-    const eid = parseInt(req.query.editionId || req.body.editionId || req.query.conferenceId || req.body.conferenceId);
-    if (!eid) throw new ValidationError('editionId required');
+    const eid = req.query.editionId || req.body.editionId || req.query.conferenceId || req.body.conferenceId;
     const items = req.body.rules || req.body;
-    if (!Array.isArray(items)) throw new ValidationError('rules array required');
-    await ensureAlertRulesForEdition(eid);
-    await db.withTransaction(async (client) => {
-        for (const r of items) {
-            if (!alertDefaults[r.key]) throw new ValidationError(`Unknown rule: ${r.key}`);
-            const v = assertSafeNumber(r.value ?? r.threshold, r.key);
-            const enabled = r.enabled !== undefined ? !!r.enabled : true;
-            await client.query(
-                'INSERT INTO alert_rule (edition_id, rule_key, threshold_value, is_enabled) VALUES ($1,$2,$3,$4) ON CONFLICT (edition_id, rule_key) DO UPDATE SET threshold_value = EXCLUDED.threshold_value, is_enabled = EXCLUDED.is_enabled',
-                [eid, r.key, v, enabled]
-            );
-        }
+    const rules = await alertRuleService.updateRules(eid, items, auditActorId(req));
+    dashboardCache.del(Number(eid));
+    const revision = await actionQueueService.getRuleRevision(Number(eid));
+    const alerts = await analyticsService.getAlerts(null, Number(eid));
+    await actionQueueService.syncCurrentAlerts(Number(eid), alerts, {
+        expectedRuleRevision: revision
     });
-    dashboardCache.del(eid);
-    res.json({ ok: true });
+    res.json({ ok: true, rules });
+});
+
+const getAlertRuleHistory = asyncHandler(async (req, res) => {
+    const eid = req.query.editionId || req.query.conferenceId;
+    res.json(await alertRuleService.listHistory(eid));
+});
+
+const listActionQueue = asyncHandler(async (req, res) => {
+    const editionId = await resolveEditionId(req.query.editionId || req.query.conferenceId);
+    if (!editionId) return res.json([]);
+    res.json(await actionQueueService.listCurrent(editionId));
+});
+
+const getActionQueueHistory = asyncHandler(async (req, res) => {
+    res.json(await actionQueueService.getHistory(req.params.id));
+});
+
+const listActionQueueAssignees = asyncHandler(async (req, res) => {
+    res.json(await actionQueueService.listAssignees(auditActorId(req)));
+});
+
+const updateActionQueueItem = asyncHandler(async (req, res) => {
+    const item = await actionQueueService.transition(req.params.id, req.body.action, {
+        actorUserId: auditActorId(req),
+        assigneeUserId: req.body.assigneeUserId
+    });
+    res.json(item);
 });
 
 const noteRepo = require("../repositories/noteRepository");
@@ -443,6 +623,7 @@ module.exports = {
     getExpertiseMismatches,
     getAlerts,
     getPapers,
+    getPaperCustomFields,
     getLateSubmissions,
     getReviewers,
     getSubmissions,
@@ -457,6 +638,8 @@ module.exports = {
     saveImportMapping,
     processUpload,
     getImportStatus,
+    listImportRuns,
+    cancelImport,
     resetDb,
     listConferences,
     getComparison,
@@ -464,6 +647,11 @@ module.exports = {
     updateConference,
     getAlertRules,
     updateAlertRules,
+    getAlertRuleHistory,
+    listActionQueue,
+    listActionQueueAssignees,
+    getActionQueueHistory,
+    updateActionQueueItem,
     listNotes,
     createNote,
     updateNote,

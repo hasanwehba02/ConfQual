@@ -26,7 +26,38 @@ function truncateTitle(title, max = 30) {
     return title.length > max ? `${escapeHtml(title.slice(0, max))}…` : escapeHtml(title);
 }
 
+export function setPaperCustomFields(fields) {
+    state.paperCustomFields = fields;
+    const picker = document.getElementById('paper-custom-field');
+    const allFields = document.createElement('option');
+    allFields.value = '';
+    allFields.textContent = 'Any custom field';
+    picker.replaceChildren(allFields);
+    const header = document.querySelector('#tab-papers thead tr');
+    header.querySelectorAll('th[data-custom-field]').forEach(th => th.remove());
+    fields.forEach(field => {
+        const option = document.createElement('option');
+        option.value = field.name;
+        option.textContent = field.name;
+        picker.appendChild(option);
+        const th = document.createElement('th');
+        th.dataset.customField = '';
+        th.textContent = field.name;
+        header.appendChild(th);
+    });
+    document.getElementById('paper-custom-value').value = '';
+    document.getElementById('paper-custom-filter').classList.toggle('hidden', fields.length === 0);
+}
+
+function customFieldText(field, id) {
+    return Object.hasOwn(field.paper_values, id) ? String(field.paper_values[id]) : '';
+}
+
+let paperRenderSeq = 0;
 export async function renderPapersTable(papers) {
+    const seq = ++paperRenderSeq;
+    const conferenceId = state.activeConferenceId;
+    const fields = state.paperCustomFields;
     const tbody = document.getElementById('papers-table-body');
     tbody.innerHTML = '';
 
@@ -39,6 +70,14 @@ export async function renderPapersTable(papers) {
             (p.title && p.title.toLowerCase().includes(query)) ||
             (p.external_submission_id && p.external_submission_id.toString().includes(query))
         );
+    }
+
+    const selectedField = document.getElementById('paper-custom-field').value;
+    const customQuery = document.getElementById('paper-custom-value').value.trim().toLowerCase();
+    if (customQuery && fields.length) {
+        const searched = selectedField ? fields.filter(f => f.name === selectedField) : fields;
+        dataToRender = dataToRender.filter(p => searched.some(f =>
+            customFieldText(f, p.external_submission_id).toLowerCase().includes(customQuery)));
     }
 
     const response = await fetch('/api/settings');
@@ -58,6 +97,8 @@ export async function renderPapersTable(papers) {
             if (cfg && cfg.nb_reviewers) nbThreshold = parseInt(cfg.nb_reviewers);
         }
     } catch (e) { void e; }
+
+    if (seq !== paperRenderSeq || conferenceId !== state.activeConferenceId || fields !== state.paperCustomFields) return;
 
     // Find max spread to scale sparkline
     let maxSpread = 0;
@@ -101,6 +142,11 @@ export async function renderPapersTable(papers) {
             <td style="font-family: 'Roboto Mono', monospace;">${formatAdjScoreCell(p)}</td>
             <td style="font-family: 'Roboto Mono', monospace;">${escapeHtml(p.total_comments) || '0'}</td>
         `;
+        for (const field of fields) {
+            const td = document.createElement('td');
+            td.textContent = customFieldText(field, p.external_submission_id);
+            tr.appendChild(td);
+        }
         const select = tr.querySelector('select');
         select.addEventListener('click', (event) => event.stopPropagation());
         select.addEventListener('change', function() { window.updatePaperDecision(p.id, this.value); });
@@ -242,11 +288,12 @@ export function renderSubmissionsTable(submissions) {
 }
 
 export function renderQualityProfile(profile) {
+    const percent = value => value == null ? 'Not available' : `${value}%`;
     document.getElementById('compatibility-statement').textContent = profile.compatibilityStatement;
-    document.getElementById('stat-acceptance-rate').textContent = `${profile.selectivity.acceptanceRate}%`;
+    document.getElementById('stat-acceptance-rate').textContent = percent(profile.selectivity.acceptanceRate);
     document.getElementById('stat-selectivity-rank').textContent = profile.selectivity.rank;
-    document.getElementById('stat-avg-reviews').textContent = profile.rigor.avgReviewsPerPaper;
-    document.getElementById('stat-international-pc').textContent = `${profile.internationalization.internationalPercentage}%`;
+    document.getElementById('stat-avg-reviews').textContent = profile.rigor.avgReviewsPerPaper ?? 'Not available';
+    document.getElementById('stat-international-pc').textContent = percent(profile.internationalization.internationalPercentage);
 
     const thematicBody = document.getElementById('thematic-competence-body');
     thematicBody.innerHTML = '';
@@ -265,16 +312,17 @@ export function renderQualityProfile(profile) {
         thematicBody.appendChild(tr);
     });
 
-    document.getElementById('international-percentage').textContent = `${profile.internationalization.internationalPercentage}%`;
+    document.getElementById('international-percentage').textContent = percent(profile.internationalization.internationalPercentage);
 
-    let geoBreakdown = `TOTAL PC: ${profile.internationalization.domesticCount + profile.internationalization.internationalCount} | COUNTRIES: ${profile.internationalization.totalCountries}<br>`;
-    if (profile.internationalization.domesticCountry !== 'Unknown') {
+    let geoBreakdown = 'No PC country records are available.';
+    if (profile.internationalization.internationalPercentage != null) {
+        geoBreakdown = `TOTAL PC: ${profile.internationalization.domesticCount + profile.internationalization.internationalCount} | COUNTRIES: ${profile.internationalization.totalCountries}<br>`;
         geoBreakdown += `DOMESTIC (${escapeHtml(profile.internationalization.domesticCountry)}): ${profile.internationalization.domesticCount} | INTL: ${profile.internationalization.internationalCount}`;
     }
     document.getElementById('geographic-breakdown').innerHTML = geoBreakdown;
 }
 
-export function renderAlerts(alerts, isAnonymized = false) {
+export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees = []) {
     const container = document.getElementById('alerts-list');
     container.innerHTML = '';
 
@@ -289,20 +337,112 @@ export function renderAlerts(alerts, isAnonymized = false) {
         const severity = String(alert.severity || '').toUpperCase();
         const typeClass = (severity === 'CRITICAL' || severity === 'HIGH') ? 'danger'
             : (severity === 'MEDIUM' ? 'warning' : '');
-        card.className = `alert-card ${typeClass}`;
+        const queueStatus = alert.actionItem?.status || 'open';
+        card.className = `alert-card ${typeClass} action-queue-${queueStatus}`;
         card.innerHTML = `
             <div class="alert-content">
                 <h3 style="font-family: 'Roboto Mono', monospace;">${escapeHtml(alert.title)}</h3>
                 <p>${escapeHtml(alert.message)}</p>
+                ${alert.actionItem ? `<div class="action-queue-meta">
+                    <span class="action-queue-status">${escapeHtml(queueStatus)}</span>
+                    ${alert.actionItem.assigneeUserId ? '<span>Assigned</span>' : ''}
+                </div>` : ''}
             </div>
             <div class="alert-actions">
-                <button class="btn btn-outline btn-sm w-full">${escapeHtml(alert.action)}</button>
+                <button type="button" class="btn btn-outline btn-sm w-full alert-primary-action">${escapeHtml(alert.action)}</button>
             </div>
         `;
-        const btn = card.querySelector('button');
+        const btn = card.querySelector('.alert-primary-action');
         btn.addEventListener('click', () => {
             window.applyFilterAndNavigate(alert.target, alert.filterKey, alert.affectedIds ? JSON.stringify(alert.affectedIds) : "[]", alert.title);
         });
+
+        if (alert.actionItem) {
+            const actions = card.querySelector('.alert-actions');
+            const queueControls = document.createElement('div');
+            queueControls.className = 'action-queue-controls';
+
+            const runTransition = async (action, assigneeUserId) => {
+                const response = await fetch(`/api/analytics/action-queue/${encodeURIComponent(alert.actionItem.id)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, assigneeUserId })
+                });
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    window.alert(body.error || 'Unable to update this action item');
+                    return;
+                }
+                alert.actionItem = body;
+                renderAlerts(alerts, isAnonymized, actionQueueAssignees);
+            };
+
+            if (alert.canManageActionQueue) {
+                if (queueStatus === 'resolved') {
+                    const reopen = document.createElement('button');
+                    reopen.type = 'button';
+                    reopen.className = 'btn btn-outline btn-sm';
+                    reopen.textContent = 'Reopen';
+                    reopen.addEventListener('click', () => runTransition('reopen'));
+                    queueControls.appendChild(reopen);
+                } else {
+                    const assignee = document.createElement('select');
+                    assignee.className = 'action-queue-assignee';
+                    for (const candidate of actionQueueAssignees) {
+                        const option = document.createElement('option');
+                        option.value = candidate.userId;
+                        option.textContent = candidate.label;
+                        option.selected = candidate.userId === alert.actionItem.assigneeUserId ||
+                            (!alert.actionItem.assigneeUserId && candidate.isCurrentUser);
+                        assignee.appendChild(option);
+                    }
+                    if (actionQueueAssignees.length) queueControls.appendChild(assignee);
+
+                    const assign = document.createElement('button');
+                    assign.type = 'button';
+                    assign.className = 'btn btn-outline btn-sm';
+                    assign.textContent = queueStatus === 'assigned' ? 'Reassign' : 'Assign';
+                    assign.addEventListener('click', () => runTransition('assign', assignee.value || undefined));
+                    queueControls.appendChild(assign);
+
+                    const resolve = document.createElement('button');
+                    resolve.type = 'button';
+                    resolve.className = 'btn btn-outline btn-sm';
+                    resolve.textContent = 'Resolve';
+                    resolve.addEventListener('click', () => runTransition('resolve'));
+                    queueControls.appendChild(resolve);
+                }
+            }
+
+            const history = document.createElement('button');
+            history.type = 'button';
+            history.className = 'btn btn-outline btn-sm';
+            history.textContent = 'History';
+            history.addEventListener('click', async () => {
+                let historyBox = card.querySelector('.action-queue-history');
+                if (historyBox) {
+                    historyBox.remove();
+                    return;
+                }
+                historyBox = document.createElement('div');
+                historyBox.className = 'action-queue-history text-muted';
+                historyBox.textContent = 'Loading history…';
+                card.appendChild(historyBox);
+                const response = await fetch(`/api/analytics/action-queue/${encodeURIComponent(alert.actionItem.id)}/history`);
+                const body = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    historyBox.textContent = body.error || 'Unable to load history';
+                    return;
+                }
+                historyBox.replaceChildren(...body.events.map(event => {
+                    const line = document.createElement('div');
+                    line.textContent = `${event.type} · ${new Date(event.createdAt).toLocaleString()}`;
+                    return line;
+                }));
+            });
+            queueControls.appendChild(history);
+            actions.appendChild(queueControls);
+        }
 
         if (alert.emailContext && alert.emailContext.kind === 'coi' && !isAnonymized) {
             const mailBtn = document.createElement('button');
@@ -339,6 +479,7 @@ export function renderStatsAndScorecard(analytics) {
         dimensions.forEach(dim => {
             const data = analytics.scorecard[dim.key];
             let cssClass = 'danger';
+            if (data.score == null) cssClass = 'warning';
             if (data.score === 100) cssClass = 'perfect';
             else if (data.score >= 80) cssClass = 'good';
             else if (data.score >= 60) cssClass = 'warning';
@@ -348,7 +489,7 @@ export function renderStatsAndScorecard(analytics) {
             card.innerHTML = `
                 <div class="scorecard-header">
                     <span class="scorecard-title">${escapeHtml(dim.label)}</span>
-                    <span class="scorecard-score ${cssClass}">${escapeHtml(data.score)}</span>
+                    <span class="scorecard-score ${cssClass}">${data.score == null ? '—' : escapeHtml(data.score)}</span>
                 </div>
                 <div class="scorecard-deductions">
                     <ul style="list-style-type: none; padding-left: 0;"></ul>

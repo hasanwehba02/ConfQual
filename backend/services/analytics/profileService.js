@@ -1,63 +1,57 @@
 const { analyticsRepository } = require("./common");
 
-// 6. Academic Quality Profile (CORE / GII-GRIN-SCIE)
-async function getAcademicQualityProfile(prefetched = null, conferenceId = null) {
-    const cid = conferenceId;
-    const healthPromise = prefetched?.health ? Promise.resolve(prefetched.health) : analyticsRepository.getConferenceHealth(cid);
-    const acceptancePromise = prefetched?.acceptance ? Promise.resolve(prefetched.acceptance) : analyticsRepository.getAcceptanceRate(cid);
-    const diversityPromise = prefetched?.diversity ? Promise.resolve(prefetched.diversity) : analyticsRepository.getGeographicDiversity(cid);
-    const competencePromise = prefetched?.competence ? Promise.resolve(prefetched.competence) : analyticsRepository.getThematicCompetence(cid);
-    const [health, acceptance, diversity, competence] = await Promise.all([healthPromise, acceptancePromise, diversityPromise, competencePromise]);
+function asCount(value) {
+    const count = Number.parseInt(value, 10);
+    return Number.isFinite(count) && count >= 0 ? count : null;
+}
 
-    const totalPapers = parseInt(health?.total_papers) || parseInt(acceptance?.total_submissions) || 0;
-    const acceptedPapers = parseInt(acceptance?.accepted_submissions) || 0;
-    const acceptanceRate = totalPapers > 0 ? ((acceptedPapers / totalPapers) * 100).toFixed(1) : 0;
+function buildAcademicQualityProfile({ health, acceptance, diversity, competence }) {
+    const healthTotal = asCount(health?.total_papers);
+    const acceptanceTotal = asCount(acceptance?.total_submissions);
+    const totalPapers = healthTotal ?? acceptanceTotal;
+    const acceptedPapers = asCount(acceptance?.accepted_submissions);
+    const acceptanceRate = totalPapers && acceptedPapers != null
+        ? ((acceptedPapers / totalPapers) * 100).toFixed(1)
+        : null;
 
-    let rank = "Unranked / Regional";
-    if (acceptanceRate > 0 && acceptanceRate <= 20) {
-        rank = "A* / Top-Tier Elite";
-    } else if (acceptanceRate > 20 && acceptanceRate <= 28) {
-        rank = "A / Leading International";
-    } else if (acceptanceRate > 28 && acceptanceRate <= 38) {
-        rank = "B / Good International";
-    } else if (acceptanceRate > 38) {
-        rank = "C / Regional";
-    }
-
-    const totalReviews = parseInt(health?.total_reviews) || 0;
-    const avgReviewsPerPaper = totalPapers > 0 ? (totalReviews / totalPapers).toFixed(1) : 0;
+    const totalReviews = asCount(health?.total_reviews);
+    const avgReviewsPerPaper = totalPapers && totalReviews != null
+        ? (totalReviews / totalPapers).toFixed(1)
+        : null;
 
     let domesticCountry = "Unknown";
     let domesticCount = 0;
     let internationalCount = 0;
-    const totalCountries = diversity ? diversity.length : 0;
+    const countries = Array.isArray(diversity) ? diversity : [];
+    const totalCountries = countries.length;
 
-    if (diversity && diversity.length > 0) {
-        domesticCountry = diversity[0].country;
-        domesticCount = parseInt(diversity[0].participant_count) || 0;
-        for (let i = 1; i < diversity.length; i++) {
-            internationalCount += parseInt(diversity[i].participant_count) || 0;
+    if (countries.length > 0) {
+        domesticCountry = countries[0].country || "Unknown";
+        domesticCount = asCount(countries[0].participant_count) || 0;
+        for (let i = 1; i < countries.length; i++) {
+            internationalCount += asCount(countries[i].participant_count) || 0;
         }
     }
 
     const totalPC = domesticCount + internationalCount;
-    const internationalPercentage = totalPC > 0 ? ((internationalCount / totalPC) * 100).toFixed(1) : 0;
+    const internationalPercentage = totalPC > 0 ? ((internationalCount / totalPC) * 100).toFixed(1) : null;
+    const thematicCompetence = Array.isArray(competence) ? competence : [];
+    const gapTopics = thematicCompetence.filter(c => asCount(c.available_experts) === 0 && asCount(c.submitted_papers) > 0);
 
-    const gapTopics = competence ? competence.filter(c => parseInt(c.available_experts) === 0 && parseInt(c.submitted_papers) > 0) : [];
-
-    let statement = `Conference demonstrates ${rank} selectivity characteristics with an acceptance rate of ${acceptanceRate}%. `;
-    statement += `Peer review rigor is established with an average of ${avgReviewsPerPaper} reviews per submission. `;
-    if (totalPC > 0) {
-        statement += `The Program Committee includes members from ${totalCountries} countries (${internationalPercentage}% international diversity). `;
-    }
-    if (gapTopics.length > 0) {
-        statement += `Identified ${gapTopics.length} topic areas with submissions but no matched PC expertise.`;
-    }
+    const facts = [];
+    if (acceptanceRate != null) facts.push(`${acceptedPapers} accepted out of ${totalPapers} recorded submissions (${acceptanceRate}%).`);
+    else facts.push("No recorded submissions are available to calculate an acceptance rate.");
+    if (avgReviewsPerPaper != null) facts.push(`${totalReviews} completed reviews are recorded (${avgReviewsPerPaper} per submission).`);
+    else facts.push("No recorded submissions and completed-review counts are available for review coverage.");
+    if (totalPC > 0) facts.push(`${totalPC} recorded PC members span ${totalCountries} countries; ${internationalPercentage}% are outside the largest recorded country group.`);
+    else facts.push("No PC country records are available for the geographic summary.");
+    if (gapTopics.length > 0) facts.push(`${gapTopics.length} submitted topic area${gapTopics.length === 1 ? '' : 's'} ${gapTopics.length === 1 ? 'has' : 'have'} no matched PC topic record.`);
+    facts.push("This is a description of uploaded records, not an external ranking, certification, or proof of review quality or bias.");
 
     return {
         selectivity: {
             acceptanceRate,
-            rank,
+            rank: acceptanceRate == null ? "Not available" : "Recorded acceptance rate",
             acceptedPapers,
             totalPapers
         },
@@ -72,10 +66,21 @@ async function getAcademicQualityProfile(prefetched = null, conferenceId = null)
             totalCountries,
             internationalPercentage
         },
-        thematicCompetence: competence || [],
+        thematicCompetence,
         gapTopics,
-        compatibilityStatement: statement
+        compatibilityStatement: facts.join(' ')
     };
 }
 
-module.exports = { getAcademicQualityProfile };
+// Recorded-data profile only. It intentionally does not infer external rankings.
+async function getAcademicQualityProfile(prefetched = null, conferenceId = null) {
+    const cid = conferenceId;
+    const healthPromise = prefetched?.health ? Promise.resolve(prefetched.health) : analyticsRepository.getConferenceHealth(cid);
+    const acceptancePromise = prefetched?.acceptance ? Promise.resolve(prefetched.acceptance) : analyticsRepository.getAcceptanceRate(cid);
+    const diversityPromise = prefetched?.diversity ? Promise.resolve(prefetched.diversity) : analyticsRepository.getGeographicDiversity(cid);
+    const competencePromise = prefetched?.competence ? Promise.resolve(prefetched.competence) : analyticsRepository.getThematicCompetence(cid);
+    const [health, acceptance, diversity, competence] = await Promise.all([healthPromise, acceptancePromise, diversityPromise, competencePromise]);
+    return buildAcademicQualityProfile({ health, acceptance, diversity, competence });
+}
+
+module.exports = { getAcademicQualityProfile, buildAcademicQualityProfile };

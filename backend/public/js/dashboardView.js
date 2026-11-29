@@ -1,11 +1,12 @@
 import { state } from './state.js';
-import { renderPapersTable, renderReviewersTable, renderSubmissionsTable,
+import { setPaperCustomFields, renderPapersTable, renderReviewersTable, renderSubmissionsTable,
          renderQualityProfile, renderAlerts, renderStatsAndScorecard,
          renderAwardsTab } from './tables.js';
 import { renderAnalyticsCharts } from './charts.js';
 import { renderPresetChips, applyHashToControls } from './papersView.js';
 import { PAPERS_DEFAULT } from './viewState.mjs';
 import { loadConferences } from './conferences.js';
+import { showSentimentStatus } from './sentimentView.js';
 
 window.updatePaperDecision = async function(internalId, newDecision) {
     try {
@@ -35,6 +36,11 @@ export async function loadDashboardData() {
         document.getElementById('dashboard-content').classList.add('hidden');
 
         // Clear any active filters so they don't carry over between conferences
+        setPaperCustomFields([]);
+        document.getElementById('papers-table-body').replaceChildren();
+        state.allPapers = [];
+        const fieldError = document.getElementById('paper-custom-error');
+        fieldError.classList.add('hidden');
         state.activePaperFilter = null;
         state.activeReviewerFilter = null;
         const pb = document.getElementById('paper-filter-banner');
@@ -78,10 +84,24 @@ export async function loadDashboardData() {
         }
 
         state.isCurrentAnonymized = !!data.is_anonymized;
-        renderAlerts(data.alerts, state.isCurrentAnonymized);
+        showSentimentStatus(data.conferenceId);
+        renderAlerts(data.alerts, state.isCurrentAnonymized, data.actionQueueAssignees || []);
 
+        if (data.conferenceId && !data.is_anonymized) {
+            let fields;
+            try {
+                const response = await fetch(`/api/analytics/paper-custom-fields?conferenceId=${encodeURIComponent(data.conferenceId)}`);
+                if (response.ok) fields = (await response.json()).fields;
+            } catch (error) { console.error('Custom fields unavailable', error); }
+            if (requestSeq !== dashboardRequestSeq || (state.activeConferenceId != null &&
+                String(data.conferenceId) !== String(state.activeConferenceId))) return;
+            if (Array.isArray(fields)) setPaperCustomFields(fields);
+            else fieldError.classList.remove('hidden');
+        }
         state.allPapers = data.papers.items || data.papers;
-        renderPapersTable(state.allPapers);
+        if (state.paperCustomFields.length) await window.fetchPapers({ writeHash: false });
+        else renderPapersTable(state.allPapers);
+        if (requestSeq !== dashboardRequestSeq) return;
 
         state.allReviewers = data.reviewers.items || data.reviewers;
         renderReviewersTable(state.allReviewers);

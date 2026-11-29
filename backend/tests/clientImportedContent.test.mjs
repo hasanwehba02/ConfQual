@@ -58,3 +58,25 @@ test('reviewer drawer escapes imported bid values', async () => {
     assert.doesNotMatch(drawerBody.innerHTML, /<img/i);
     assert.match(drawerBody.innerHTML, /&lt;img/);
 });
+
+test('table CSV treats formula-like headers and values as text and preserves numbers', async () => {
+    const cell = textContent => ({ textContent, querySelector: () => null });
+    const body = {
+        querySelectorAll: () => [{ querySelectorAll: () => [cell(' =1+1 '), cell(-2.5), cell(false)] }],
+        closest: () => ({ querySelectorAll: () => [cell('+Track'), cell('Rating'), cell('Poster')] })
+    };
+    let csv;
+    const context = {
+        window: {}, Blob,
+        URL: { createObjectURL(blob) { csv = blob; return 'blob:test'; } },
+        document: {
+            getElementById: () => body,
+            createElement: () => ({ setAttribute() {}, click() {} }),
+            body: { appendChild() {}, removeChild() {} }
+        }
+    };
+    const source = fs.readFileSync(new URL('../public/js/csvExport.js', import.meta.url), 'utf8');
+    vm.runInNewContext(source, context);
+    context.window.exportTableToCSV('papers-table-body', 'papers_export.csv');
+    assert.equal(await csv.text(), `"'+Track","Rating","Poster"\r\n"'=1+1","-2.5","false"\r\n`);
+});

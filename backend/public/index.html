@@ -61,6 +61,7 @@
         <!-- Main Workspace -->
         <main class="main-workspace hidden" id="dashboard-content">
             <p id="upload-result" class="text-muted mb-4 hidden" role="status"></p>
+            <p id="sentiment-notice" class="text-muted mb-4 hidden" role="status"></p>
             <nav class="nav-tabs" id="main-tabs">
                 <button class="tab-btn active" data-target="tab-papers">Paper Explorer</button>
                 <button class="tab-btn" data-target="tab-reviewers">Reviewer Explorer</button>
@@ -126,6 +127,11 @@
                     </div>
                 </div>
 
+                <div id="paper-custom-filter" class="hidden" style="margin-bottom: 10px;">
+                    <label>Custom field <select id="paper-custom-field" class="form-select"></select></label>
+                    <label>Contains <input type="search" id="paper-custom-value" class="form-select"></label>
+                </div>
+                <p id="paper-custom-error" class="hidden" role="status">Custom fields could not be loaded. Refresh to retry.</p>
                 <div id="paper-presets-row" class="hidden" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;"></div>
                 
                 <div id="paper-filter-banner" class="filter-banner hidden">
@@ -143,9 +149,9 @@
                                 <th>TITLE</th>
                                 <th>DECISION</th>
                                 <th data-sort-key="total_reviews" data-tip="Total number of reviews submitted for this paper">REVIEWS</th>
-                                <th data-sort-key="average_score" data-tip="Average of the original review scores (conference scale)">AVG</th>
+                                <th data-sort-key="average_score" data-tip="Mean of recorded, non-superseded original review scores on the uploaded conference scale. Missing reviews are not treated as zero.">AVG</th>
                                 <th data-sort-key="score_spread" style="width: 150px;" data-tip="Difference between the highest and lowest review score. High spread (&gt;2) means reviewers disagreed strongly (a 'debate' paper)">SPREAD</th>
-                                <th data-sort-key="adjusted_score" style="width: 100px;" data-tip="Bias-corrected average: reviewer harshness/leniency is normalized away (z-score), so papers are comparable across reviewers">ADJ. AVG</th>
+                                <th data-sort-key="adjusted_score" style="width: 100px;" data-tip="Exploratory reviewer-normalized mean. It uses reviewers with at least 3 scored reviews and non-zero variation; otherwise the original score is retained. It is not proof of reviewer bias.">ADJ. AVG</th>
                                 <th data-sort-key="total_comments" data-tip="Number of comments written by reviewers on this paper">COMMENTS</th>
                             </tr>
                         </thead>
@@ -284,7 +290,7 @@
             <div id="tab-analytics" class="tab-content hidden">
                 <div class="page-header">
                     <h2>System Analytics</h2>
-                    <p class="text-muted">High-level metrics and macro trends.</p>
+                    <p class="text-muted">Recorded metrics for the selected edition, with no missing values imputed as zero.</p>
                 </div>
                 
                 <div class="scorecard-container mb-4">
@@ -296,6 +302,7 @@
                     </div>
                     <div class="scorecard-grid" id="quality-scorecard"></div>
                 </div>
+                <p class="text-muted" style="font-size:0.85rem; margin-top:-0.75rem; margin-bottom:1rem;">Scorecard checks are limited to uploaded assignments, reviews, comments, and topic records. A clear check means no issue was found in those records; it is not evidence that an issue is absent.</p>
 
                 <div class="metrics-grid mb-4">
                     <div class="metric-card">
@@ -401,11 +408,11 @@
             <div id="tab-quality-profile" class="tab-content hidden">
                 <div class="page-header">
                     <h2>Quality Profile</h2>
-                    <p class="text-muted">Standardized evaluation against CORE/GII-GRIN-SCIE.</p>
+                    <p class="text-muted">A transparent summary of uploaded records; it does not assign an external conference rank.</p>
                 </div>
                 
                 <div class="chart-card mb-4" style="border-left: 4px solid var(--primary);">
-                    <h3 class="chart-title">Compatibility Statement</h3>
+                    <h3 class="chart-title">Recorded-data summary</h3>
                     <p id="compatibility-statement" style="font-family: 'Roboto Mono', monospace;">--</p>
                 </div>
 
@@ -415,7 +422,7 @@
                         <span class="metric-value" id="stat-acceptance-rate">--%</span>
                     </div>
                     <div class="metric-card">
-                        <span class="metric-label">Selectivity Rank</span>
+                        <span class="metric-label">Acceptance metric</span>
                         <span class="metric-value" id="stat-selectivity-rank">--</span>
                     </div>
                     <div class="metric-card">
@@ -459,8 +466,9 @@
             <div id="tab-comparison" class="tab-content hidden">
                 <div class="page-header">
                     <h2>Multi-Conference Comparison</h2>
-                    <p class="text-muted">Compare key metrics across all uploaded conference editions.</p>
+                    <p class="text-muted">Compare recorded metrics across uploaded editions. Different review scales, decision timing, and incomplete uploads can make editions non-comparable.</p>
                 </div>
+                <p class="text-muted" style="font-size:0.85rem; margin-top:1rem;">An empty chart point means data was not recorded, not zero. Average score remains on each edition’s original review scale and should not be interpreted as a cross-edition quality ranking.</p>
 
                 <div id="comparison-grid" style="overflow-x:auto;">
                     <table class="data-table" id="comparison-table">
@@ -551,7 +559,7 @@
                         Continue without the excluded rows.
                     </label>
                     <details id="import-mapping-details">
-                        <summary>Column mapping</summary>
+                        <summary>Column mapping and optional custom fields</summary>
                         <div id="import-saved-mapping-controls" class="import-mapping-group">
                             <label for="saved-import-mapping">Saved mapping</label>
                             <div class="import-mapping-actions">
@@ -576,9 +584,14 @@
                 </div>
                 <div id="loading-state" class="hidden">
                     <div class="spinner"></div>
-                    <p style="font-family: 'Roboto Mono', monospace; font-size: 0.8rem; text-align: center; margin-top: 1rem;">PROCESSING...</p>
+                    <p id="import-progress-stage" role="status" aria-live="polite" style="font-family: 'Roboto Mono', monospace; font-size: 0.8rem; text-align: center; margin-top: 1rem;">Preparing import…</p>
+                    <button type="button" id="cancel-import" class="btn btn-outline w-full hidden">Cancel import</button>
                 </div>
             </form>
+            <section class="mt-4" aria-labelledby="import-history-heading">
+                <h3 id="import-history-heading">Recent imports</h3>
+                <div id="import-history" class="text-muted" aria-live="polite">No imports recorded yet.</div>
+            </section>
         </div>
     </aside>
 
@@ -648,11 +661,15 @@
                 </div>
 
                 <details id="alert-thresholds-section" class="settings-card">
-                    <summary class="settings-card-header" style="cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px;" data-tip="Tune when ConfQual raises alerts — e.g. high spread, unanimous decisions, low calibration. Changes apply per conference and affect alerts, filters and scorecards."><i class="ph ph-warning-circle"></i> Alert Thresholds <span style="margin-left:auto; font-size:0.7rem; font-weight:400; color:var(--text-muted);">per conference</span></summary>
+                    <summary class="settings-card-header" style="cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px;" data-tip="Tune or disable shared alert rules. Changes apply to every chair after refresh and are recorded in rule history."><i class="ph ph-warning-circle"></i> Alert Rules <span style="margin-left:auto; font-size:0.7rem; font-weight:400; color:var(--text-muted);">per conference</span></summary>
                     <div id="alert-thresholds-list" style="margin-top:12px;display:flex;flex-direction:column;gap:8px;"></div>
                     <div style="display:flex;gap:8px;margin-top:12px;">
-                        <button type="button" class="btn btn-primary" style="flex:1;" id="save-thresholds"><i class="ph ph-floppy-disk"></i> Save thresholds</button>
+                        <button type="button" class="btn btn-primary" style="flex:1;" id="save-thresholds"><i class="ph ph-floppy-disk"></i> Save rules</button>
                         <button type="button" class="btn btn-outline" id="reset-thresholds">Reset</button>
+                    </div>
+                    <div class="settings-rule-history">
+                        <div class="settings-label">Recent rule history</div>
+                        <div id="alert-rule-history" class="settings-rule-history-list text-muted">No rule changes yet.</div>
                     </div>
                 </details>
 
@@ -684,6 +701,13 @@
                     <button type="button" id="delete-all-edition-notes" class="btn btn-outline btn-sm" style="margin-top:8px; color:var(--alert-crimson); font-size:0.7rem;">Delete all notes for this edition</button>
                 </details>
 
+                <details id="local-sentiment" class="settings-card hidden">
+                    <summary class="settings-card-header">Local sentiment analysis</summary>
+                    <p>English academic reviews only. The analysis compares wording with review scores. Treat flagged reviews as prompts for manual inspection.</p>
+                    <p id="local-sentiment-status" role="status"></p>
+                    <button type="button" id="toggle-local-sentiment" class="btn btn-outline">Disable</button>
+                    <button type="button" id="retry-local-sentiment" class="btn btn-outline">Analyze reviews</button>
+                </details>
                 <button type="submit" class="btn btn-primary w-full" id="submit-settings" style="margin-top:16px;"><i class="ph ph-check"></i> Save Settings</button>
             </form>
         </div>

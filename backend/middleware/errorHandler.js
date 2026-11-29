@@ -1,4 +1,5 @@
 const { AppError } = require('../utils/appError');
+const fs = require('fs').promises;
 
 /**
  * Wraps an async route handler so rejections flow to the central error middleware.
@@ -8,7 +9,10 @@ function asyncHandler(fn) {
 }
 
 // eslint-disable-next-line no-unused-vars
-function errorHandler(err, req, res, next) {
+async function errorHandler(err, req, res, next) {
+    if (req.file?.path) {
+        await fs.unlink(req.file.path).catch(() => {});
+    }
     const isUploadLimit = err?.name === 'MulterError';
     const status = err instanceof AppError
         ? err.statusCode
