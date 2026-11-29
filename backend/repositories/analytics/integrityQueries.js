@@ -139,7 +139,9 @@ async function getSentimentMismatches(editionId = null, settingsArg = null, thre
             r.first_name || ' ' || r.last_name as reviewer_name,
             r.email as reviewer_email,
             rv.total_score,
-            rv.sentiment_score
+            rv.sentiment_score,
+            rv.sentiment_method,
+            rv.sentiment_version
         FROM review rv
         JOIN paper p ON rv.paper_id = p.id
         JOIN participant pt ON rv.participant_id = pt.id
@@ -150,6 +152,7 @@ async function getSentimentMismatches(editionId = null, settingsArg = null, thre
         )
         AND rv.is_superseded = false
         AND p.edition_id = $1
+        AND NOT EXISTS (SELECT 1 FROM edition_sentiment s WHERE s.edition_id = p.edition_id AND NOT s.enabled)
     `;
     const result = await client.query(query, [eid, thr]);
     return maskNames(result.rows, settings, 'reviewer_id');

@@ -117,6 +117,7 @@ function buildNormalizationCTEs() {
 
 async function getPaperDebates(editionId = null) {
     const eid = await resolveEditionId(editionId);
+    const minimumReviews = editionId?.includeUnreviewed === true ? 0 : 2;
     const query = `
         WITH ${buildNormalizationCTEs()}
         SELECT
@@ -133,14 +134,14 @@ async function getPaperDebates(editionId = null) {
             ARRAY_AGG(DISTINCT r.total_score) as scores,
             (SELECT COUNT(*) FROM assignment a WHERE a.paper_id = p.id) as total_assigned
         FROM paper p
-        JOIN review r ON r.paper_id = p.id AND r.is_superseded = false
+        LEFT JOIN review r ON r.paper_id = p.id AND r.is_superseded = false
         LEFT JOIN NormalizedReviews nr ON nr.review_id = r.id
         WHERE p.is_deleted = false AND p.edition_id = $1
         GROUP BY p.id
-        HAVING COUNT(DISTINCT r.id) >= 2
+        HAVING COUNT(DISTINCT r.id) >= $2
         ORDER BY score_spread DESC NULLS LAST
     `;
-    const result = await client.query(query, [eid]);
+    const result = await client.query(query, [eid, minimumReviews]);
     return result.rows;
 }
 
@@ -441,14 +442,18 @@ async function getPaperDetails(externalSubmissionId, editionId = null) {
         SELECT rv.id, pt.id as reviewer_id, r.first_name, r.last_name, ev.evaluator_role as role,
                COALESCE(NULLIF(r.email, ''), CASE WHEN ev.evaluator_role = 'subreviewer' THEN CONCAT('subreviewer_', pt.id, '@example.com') ELSE CONCAT('reviewer_', pt.id, '@example.com') END) as email,
                rv.total_score, rv.review_text,
+               CASE WHEN s.enabled IS DISTINCT FROM false THEN rv.sentiment_score END AS sentiment_score,
+               CASE WHEN s.enabled IS DISTINCT FROM false THEN rv.sentiment_method END AS sentiment_method,
+               CASE WHEN s.enabled IS DISTINCT FROM false THEN rv.sentiment_version END AS sentiment_version,
                NULL as topics
         FROM review rv
         JOIN participant pt ON rv.participant_id = pt.id
         JOIN researcher r ON r.id = pt.researcher_id
         LEFT JOIN evaluator ev ON ev.participant_id = pt.id
+        LEFT JOIN edition_sentiment s ON s.edition_id = $2
         WHERE rv.paper_id = $1 AND rv.is_superseded = false
     `;
-    const reviewsRes = await client.query(reviewsQuery, [paper.id]);
+    const reviewsRes = await client.query(reviewsQuery, [paper.id, eid]);
     paper.reviews = maskNames(reviewsRes.rows, settings, 'reviewer_id');
 
     const commentsQuery = `

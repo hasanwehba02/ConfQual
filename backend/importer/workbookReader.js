@@ -1,5 +1,7 @@
 const ExcelJS = require("exceljs");
 const path = require("path");
+const { readBoundedWorkbook } = require('./workbookLimits');
+const { ImportFormatError } = require('../utils/appError');
 
 const { AsyncLocalStorage } = require("async_hooks");
 const als = new AsyncLocalStorage();
@@ -23,7 +25,13 @@ async function readWorkbook() {
         );
     }
 
-    await workbook.xlsx.readFile(filePath);
+    try {
+        const data = await readBoundedWorkbook(filePath);
+        await workbook.xlsx.load(data, { ignoreNodes: ['dataValidations'] });
+    } catch (error) {
+        if (error instanceof ImportFormatError) throw error;
+        throw new ImportFormatError('Could not read this workbook. Save it as an XLSX file and try again.');
+    }
 
     console.log('Workbook loaded successfully');
 

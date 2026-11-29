@@ -57,7 +57,7 @@ test('EasyChair XLSX imports reconcile against PostgreSQL', {
     async function importWorkbook(workbook, name) {
         const file = join(directory, name + '.xlsx');
         await workbook.xlsx.writeFile(file);
-        return runImporter(file, { name, year: 2026 });
+        return (await runImporter(file, { name, year: 2026 })).authorSummary;
     }
 
     await t.test('standard sheets preserve paper and author data', () => withSyntheticWorkspace(async () => {
@@ -152,5 +152,32 @@ test('EasyChair XLSX imports reconcile against PostgreSQL', {
         await assert.rejects(runImporter(file, { name: 'Unreadable EasyChair', year: 2026 }));
         const result = await db.query('SELECT id FROM conference_series');
         assert.deepEqual(result.rows, []);
+    }));
+
+    await t.test('a cancelled import leaves no conference data', () => withSyntheticWorkspace(async () => {
+        const workbook = new ExcelJS.Workbook();
+        workbook.addWorksheet('Submissions').addRows([['#', 'Title'], [1, 'Cancelled paper']]);
+        const file = join(directory, 'cancelled.xlsx');
+        await workbook.xlsx.writeFile(file);
+        const controller = new AbortController();
+        controller.abort();
+
+        await assert.rejects(
+            runImporter(file, { name: 'Cancelled import', year: 2026 }, undefined, { signal: controller.signal }),
+            /cancelled/i
+        );
+        assert.equal((await db.query('SELECT count(*)::int AS total FROM edition')).rows[0].total, 0);
+    }));
+
+    await t.test('failed durable finalization rolls back the imported dataset', () => withSyntheticWorkspace(async () => {
+        const workbook = new ExcelJS.Workbook();
+        workbook.addWorksheet('Submissions').addRows([['#', 'Title'], [1, 'Atomic paper']]);
+        const file = join(directory, 'atomic-finalization.xlsx');
+        await workbook.xlsx.writeFile(file);
+
+        await assert.rejects(runImporter(file, { name: 'Atomic import', year: 2026 }, undefined, {
+            beforeCommit() { throw new Error('status write failed'); }
+        }), /status write failed/);
+        assert.equal((await db.query('SELECT count(*)::int AS total FROM edition')).rows[0].total, 0);
     }));
 });

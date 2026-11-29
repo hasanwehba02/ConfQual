@@ -3,6 +3,8 @@ const path = require('path');
 const { pipeline, env } = require('@huggingface/transformers');
 
 const MODEL_ID = 'philschmid/MiniLM-L6-H384-uncased-sst2';
+const MODEL_VERSION = 'q8-98d3f28e2f02-v1';
+const RULES_VERSION = 'review-lexicon-v1';
 const LOCAL_MODEL_ROOT = path.resolve(__dirname, '..', 'models');
 const REQUIRED_MODEL_FILES = Object.freeze([
     'config.json',
@@ -135,43 +137,49 @@ async function analyzeReviewSentimentAsync(text) {
  * @param {string[]} texts
  * @returns {Promise<number[]>}
  */
+async function scoreSentimentBatch(texts, {
+    primary = getClassifier,
+    fallback = analyzeReviewSentimentSync,
+    rulesOnly = isModelDisabled()
+} = {}) {
+    const evaluations = texts.map(extractEvaluationText);
+    const validItems = evaluations.flatMap((text, index) => text ? [{ index, text }] : []);
+    const scores = Array(texts.length).fill(null);
+    if (validItems.length === 0) return { scores, method: null, version: null };
+
+    if (!rulesOnly) {
+        try {
+            const classifier = await primary();
+            for (let i = 0; i < validItems.length; i += 64) {
+                const batch = validItems.slice(i, i + 64);
+                const outputs = await classifier(batch.map(({ text }) => text.slice(0, 500)), { truncation: true, max_length: 128 });
+                if (!Array.isArray(outputs) || outputs.length !== batch.length) throw new Error('Invalid sentiment results');
+                batch.forEach(({ index }, j) => {
+                    const { label, score } = outputs[j];
+                    if (!['POSITIVE', 'NEGATIVE'].includes(label) || !Number.isFinite(score) || score <= 0 || score > 1) {
+                        throw new Error('Invalid sentiment result');
+                    }
+                    scores[index] = Number((score * (label === 'POSITIVE' ? 10 : -10)).toFixed(2));
+                });
+            }
+            return { scores, method: 'minilm', version: MODEL_VERSION };
+        } catch {
+            console.warn('Local Transformers.js batch analysis unavailable; using local rule-based sentiment.');
+        }
+    }
+
+    for (const { index, text } of validItems) {
+        const score = fallback(text);
+        if (!Number.isFinite(score) || Math.abs(score) > 10) throw new Error('Local sentiment rules did not produce a valid score');
+        scores[index] = score || null;
+    }
+    return { scores, method: rulesOnly ? 'rules' : 'rules_fallback', version: RULES_VERSION };
+}
+
 async function batchAnalyzeReviewSentiment(texts) {
     if (!Array.isArray(texts) || texts.length === 0) return [];
-    if (isModelDisabled()) return texts.map(text => analyzeReviewSentimentSync(text));
-    
-    try {
-        const classifier = await getClassifier();
-        const results = new Array(texts.length).fill(0);
-        
-        // Find indices of valid non-empty evaluation texts
-        const validItems = [];
-        for (let i = 0; i < texts.length; i++) {
-            const extracted = extractEvaluationText(texts[i]);
-            if (extracted && extracted.length > 0) {
-                validItems.push({ index: i, text: extracted.slice(0, 500) });
-            }
-        }
-
-        const batchSize = 64;
-        for (let i = 0; i < validItems.length; i += batchSize) {
-            const slice = validItems.slice(i, i + batchSize);
-            const batchTexts = slice.map(item => item.text);
-            const batchOutputs = await classifier(batchTexts, { truncation: true, max_length: 128 });
-            
-            for (let j = 0; j < slice.length; j++) {
-                const out = batchOutputs[j];
-                if (out) {
-                    const scaled = (out.score || 0) * 10;
-                    const norm = out.label === 'POSITIVE' ? scaled : -scaled;
-                    results[slice[j].index] = parseFloat(norm.toFixed(2));
-                }
-            }
-        }
-        return results;
-    } catch {
-        console.warn('Local Transformers.js batch analysis unavailable; using local rule-based sentiment.');
-        return texts.map(t => analyzeReviewSentimentSync(t));
-    }
+    const result = await scoreSentimentBatch(texts);
+    return result.scores.map(score => score ?? 0);
 }
 
 module.exports = {
@@ -182,5 +190,6 @@ module.exports = {
     extractEvaluationText,
     analyzeReviewSentimentAsync,
     analyzeReviewSentimentSync,
+    scoreSentimentBatch,
     batchAnalyzeReviewSentiment,
 };

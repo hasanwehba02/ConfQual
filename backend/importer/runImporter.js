@@ -15,19 +15,49 @@ const participantRepository = require("../repositories/participantRepository");
 
 const { runWithFileContext } = require("./workbookReader");
 
-async function runImporter(filePath, meta = {}, layout) {
+async function runImporter(filePath, meta = {}, layout, options = {}) {
     const workspaceId = client.getWorkspaceId();
+    const checkpoint = () => {
+        if (options.signal?.aborted) {
+            const { ImportCancelledError } = require('../services/importStatusStore');
+            throw new ImportCancelledError();
+        }
+    };
     const executeImport = async () => {
         console.log("Starting ConfQual import...\n");
         
         try {
-            const authorSummary = await client.withTransaction(async () => {
+            const result = await client.withTransaction(async () => {
+                checkpoint();
                 const conference = await importConference(meta);
+                if (options.beforeCommit) {
+                    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [7272, conference.id]);
+                    const { rows: [edition] } = await client.query(`
+                        SELECT EXISTS (SELECT 1 FROM paper WHERE edition_id = $1)
+                            OR EXISTS (SELECT 1 FROM participant WHERE edition_id = $1)
+                            OR EXISTS (SELECT 1 FROM import_run WHERE edition_id = $1 AND status = 'done') AS populated`, [conference.id]);
+                    if (edition.populated) {
+                        const { ImportFormatError } = require('../utils/appError');
+                        throw new ImportFormatError('This edition already has data. Choose a different conference year or delete this edition before replacing it.');
+                    }
+                }
 
                 console.log("");
 
                 // Validate the paper layout before processing dependent sheets.
+                checkpoint();
                 await importSubmissions(conference, layout);
+                for (const field of layout?.customFields ?? []) {
+                    await client.query(
+                        `INSERT INTO submission_custom_field (edition_id, name, type, visibility, paper_values)
+                         VALUES ($1, $2, $3, $4, $5)
+                         ON CONFLICT (workspace_id, edition_id, lower(name)) DO UPDATE SET
+                           name = excluded.name, type = excluded.type, visibility = excluded.visibility,
+                           paper_values = excluded.paper_values`,
+                        [conference.id, field.name, field.type, field.visibility, field.paperValues]
+                    );
+                }
+                checkpoint();
                 await importProgramCommittee(conference);
                 const summary = await importAuthors(conference, layout);
 
@@ -39,38 +69,42 @@ async function runImporter(filePath, meta = {}, layout) {
                     deferSentiment: true
                 };
 
-                await importAssignments(conference, context);
-                await importBids(conference, context);
-                await importConflicts(conference, context);
-                await importReviews(conference, context);
-                await importComments(conference, context);
-                await importMetaReviews(conference, context);
-                await importTopics(conference, context);
-
-                return summary;
+                for (const importer of [importAssignments, importBids, importConflicts, importReviews,
+                    importComments, importMetaReviews, importTopics]) {
+                    checkpoint();
+                    await importer(conference, context);
+                }
+                checkpoint();
+                const { rows: [counts] } = await client.query(
+                    `SELECT
+                        (SELECT count(*)::int FROM paper WHERE edition_id = $1) AS papers,
+                        (SELECT count(*)::int FROM participant WHERE edition_id = $1) AS participants,
+                        (SELECT count(*)::int FROM paper_author_new pa JOIN paper p ON p.id = pa.paper_id WHERE p.edition_id = $1) AS author_links,
+                        (SELECT count(*)::int FROM assignment a JOIN paper p ON p.id = a.paper_id WHERE p.edition_id = $1) AS assignments,
+                        (SELECT count(*)::int FROM bid b JOIN paper p ON p.id = b.paper_id WHERE p.edition_id = $1) AS bids,
+                        (SELECT count(*)::int FROM conflict c JOIN paper p ON p.id = c.paper_id WHERE p.edition_id = $1) AS conflicts,
+                        (SELECT count(*)::int FROM review r JOIN paper p ON p.id = r.paper_id WHERE p.edition_id = $1) AS reviews,
+                        (SELECT count(*)::int FROM comment c JOIN paper p ON p.id = c.paper_id WHERE p.edition_id = $1) AS comments,
+                        (SELECT count(*)::int FROM meta_review m JOIN paper p ON p.id = m.paper_id WHERE p.edition_id = $1) AS metareviews`,
+                    [conference.id]
+                );
+                const reconciliation = {
+                    editionId: conference.id,
+                    authorSummary: summary,
+                    reconciliation: { totals: counts, authors: summary }
+                };
+                checkpoint();
+                if (options.beforeCommit) await options.beforeCommit(reconciliation);
+                return reconciliation;
             });
             console.log("\nImport Complete! All data committed to database.");
-
-            // Deferred sentiment enrichment — runs after COMMIT so HTTP response is not blocked
-            setImmediate(async () => {
-                try {
-                    await client.withWorkspace(workspaceId, async () => {
-                        const { batchAnalyzeReviewSentiment } = require("../utils/analyticsMath");
-                        const rows = await client.query(`SELECT id, review_text FROM review WHERE sentiment_score IS NULL OR sentiment_score = 0 ORDER BY id`);
-                        if (rows.rows.length > 0) {
-                            const scores = await batchAnalyzeReviewSentiment(rows.rows.map(r => r.review_text || ''));
-                            for (let i = 0; i < rows.rows.length; i++) {
-                                const sc = scores[i] || 0;
-                                if (sc !== 0) await client.query(`UPDATE review SET sentiment_score=$1 WHERE id=$2`, [sc, rows.rows[i].id]);
-                            }
-                            console.log(`Deferred sentiment updated ${rows.rows.length} reviews`);
-                        }
-                    });
-                } catch {
-                    console.warn('Deferred sentiment failed');
-                }
-            });
-            return authorSummary;
+            try {
+                const { scheduleImportedSentiment } = require('../services/sentimentJobs');
+                scheduleImportedSentiment(workspaceId, result.editionId);
+            } catch (error) {
+                console.error('Could not schedule post-import sentiment analysis', error);
+            }
+            return result;
         } catch (error) {
             console.error("\nImport failed");
             throw error;

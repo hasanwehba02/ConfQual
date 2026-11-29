@@ -28,6 +28,7 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
             message: `Reviewer ${coi.reviewer_first_name} ${coi.reviewer_last_name} is assigned to Paper #${coi.external_submission_id} despite having a recorded Conflict of Interest.`,
             action: "Reassign paper immediately.",
             affectedIds: [coi.external_submission_id],
+            evidenceIds: [`assignment:${coi.assignment_id}`],
             target: "tab-papers",
             filterKey: "paper",
             customTitle: "COI Violations",
@@ -46,8 +47,11 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
 
     // 2. High Variance Debates with 0 Discussion
     const papers = prefetched?.papers || await getPaperDebates({ conferenceId: cid });
+    const highSpreadRuleEnabled = rules['paper.high_spread_min']?.enabled !== false;
     const highSpreadMin = t('paper.high_spread_min') ?? 2.0;
-    const silentDebates = papers.filter(p => Number(p.score_spread) > highSpreadMin && parseInt(p.total_comments) === 0);
+    const silentDebates = highSpreadRuleEnabled
+        ? papers.filter(p => Number(p.score_spread) > highSpreadMin && parseInt(p.total_comments) === 0)
+        : [];
     if (silentDebates.length > 0) {
         let debateContext = null;
         const debateSlice = silentDebates.slice(0, MAX_EMAIL_PAPERS);
@@ -137,6 +141,7 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
             message: `Found reviews where reviewer profile topics have zero overlap with submission topics.`,
             action: "Review assignments for domain-specific accuracy.",
             affectedIds: [...new Set(mismatches.details.map(m => m.external_submission_id))],
+            evidenceIds: mismatches.details.map(m => `review:${m.review_id}`),
             target: "tab-papers",
             filterKey: "paper",
             customTitle: "Expertise Mismatches",
@@ -181,8 +186,11 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
 
     // 5. Short / Low Effort Reviews
     const reviewers = prefetched?.reviewers || await getReviewerQuality({ conferenceId: cid, settings });
+    const lowWordRuleEnabled = rules['review.low_word_threshold']?.enabled !== false;
     const lowWordThreshold = t('review.low_word_threshold') ?? 60;
-    const lowEffortReviewers = reviewers.filter(r => parseInt(r.avg_word_count) < lowWordThreshold && parseInt(r.total_reviews_completed) > 0);
+    const lowEffortReviewers = lowWordRuleEnabled
+        ? reviewers.filter(r => parseInt(r.avg_word_count) < lowWordThreshold && parseInt(r.total_reviews_completed) > 0)
+        : [];
     if (lowEffortReviewers.length > 0) {
         const MAX_EMAIL_RECIPIENTS = 10;
         const recipients = lowEffortReviewers.slice(0, MAX_EMAIL_RECIPIENTS).map(r => ({
@@ -279,6 +287,7 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
             message: `Found reviews where the numerical score contradicts the review text sentiment (e.g. rejection with positive praise or strong accept with critical evaluation).`,
             action: "Check for miscalibrated scoring or sarcastic review text.",
             affectedIds: [...new Set(sentimentMismatches.map(m => m.external_submission_id))],
+            evidenceIds: sentimentMismatches.map(m => `review:${m.id}`),
             target: "tab-papers",
             filterKey: "paper",
             customTitle: "Sentiment Mismatches",

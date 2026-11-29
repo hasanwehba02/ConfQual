@@ -34,12 +34,17 @@ export function wireUploadView() {
     const mappingName = document.getElementById('import-mapping-name');
     const saveMappingButton = document.getElementById('save-import-mapping');
     const mappingStatus = document.getElementById('import-mapping-status');
+    const progressStage = document.getElementById('import-progress-stage');
+    const cancelImportButton = document.getElementById('cancel-import');
+    const importHistory = document.getElementById('import-history');
+    let customFields = [];
     let previewData = null;
     let previewFile = null;
     let previewValidatedMapping = null;
     let previewRequest = null;
     let requestGeneration = 0;
     let finalImporting = false;
+    let activeImportId = null;
     let savingMapping = false;
 
     const showPreviewError = (message = '') => {
@@ -47,9 +52,62 @@ export function wireUploadView() {
         previewError.classList.toggle('hidden', !message);
     };
 
+    const setImportBusy = (busy, stage = 'Preparing import…') => {
+        finalImporting = busy;
+        submitBtn.classList.toggle('hidden', busy);
+        dropZone.classList.toggle('hidden', busy);
+        loadingState.classList.toggle('hidden', !busy);
+        cancelImportButton.classList.toggle('hidden', !busy || !activeImportId);
+        cancelImportButton.disabled = false;
+        progressStage.textContent = stage;
+    };
+
+    const renderImportHistory = (runs = []) => {
+        importHistory.replaceChildren();
+        if (!runs.length) {
+            importHistory.textContent = 'No imports recorded yet.';
+            return;
+        }
+        const list = document.createElement('ul');
+        for (const run of runs.slice(0, 5)) {
+            const item = document.createElement('li');
+            const totals = run.reconciliation?.totals;
+            const counts = totals ? ` · ${totals.papers} papers, ${totals.reviews} reviews` : '';
+            item.textContent = `${run.sourceName} · ${run.status} · ${run.stage}${counts}`;
+            list.append(item);
+        }
+        importHistory.append(list);
+    };
+
+    const loadImportHistory = async () => {
+        const response = await fetch('/api/analytics/import-status');
+        if (!response.ok) return [];
+        const { runs = [] } = await response.json();
+        renderImportHistory(runs);
+        return runs;
+    };
+
+    const pollImport = async (pollUrl) => {
+        while (true) {
+            const response = await fetch(pollUrl);
+            if (!response.ok) throw new Error('Could not confirm the import result.');
+            const result = await response.json();
+            progressStage.textContent = result.stage || 'Importing workbook…';
+            if (result.status === 'done') return result;
+            if (['error', 'cancelled', 'interrupted'].includes(result.status)) {
+                throw new Error(result.error || `Import ${result.status}.`);
+            }
+            if (!['queued', 'running', 'cancel_requested'].includes(result.status)) {
+                throw new Error('Could not confirm the import result.');
+            }
+            await new Promise(resolve => setTimeout(resolve, 800));
+        }
+    };
+
     const clearPreview = () => {
         previewRequest?.abort();
         previewRequest = null;
+        customFields = [];
         previewData = null;
         previewFile = null;
         previewValidatedMapping = null;
@@ -66,16 +124,26 @@ export function wireUploadView() {
         submitBtn.disabled = !fileInput.files.length || savingMapping;
     };
 
-    const currentMapping = () => Object.fromEntries(
-        ['submissions', 'authors'].map((sheet) => [sheet, Object.fromEntries(
-            [...previewContent.querySelectorAll(`[data-sheet="${sheet}"] select[data-field]`)].map((select) => [
-                select.dataset.field,
-                select.value === '' ? null : Number(select.value)
-            ])
-        )])
-    );
+    const currentMapping = () => {
+        const mapping = Object.fromEntries(['submissions', 'authors'].map(sheet => [
+            sheet, Object.fromEntries(
+                [...previewContent.querySelectorAll(`[data-sheet="${sheet}"] select[data-field]`)].map(select => [
+                    select.dataset.field,
+                    select.value === '' ? null : Number(select.value)
+                ])
+            )
+        ]));
+        if (customFields.length) mapping.customFields = customFields;
+        return mapping;
+    };
 
-    const mappingMatchesValidated = () => [...previewContent.querySelectorAll('[data-sheet] select[data-field]')].every((select) => {
+    const customFieldsMatch = () => {
+        const validated = previewValidatedMapping?.customFields || [];
+        return validated.length === customFields.length && customFields.every((field, index) =>
+            ['column', 'name', 'type', 'visibility'].every(key => field[key] === validated[index][key]));
+    };
+
+    const mappingMatchesValidated = () => customFieldsMatch() && [...previewContent.querySelectorAll('[data-sheet] select[data-field]')].every((select) => {
         const value = select.value === '' ? null : Number(select.value);
         const validated = previewValidatedMapping?.[select.closest('[data-sheet]').dataset.sheet]?.[select.dataset.field] ?? null;
         return value === validated;
@@ -112,6 +180,7 @@ export function wireUploadView() {
     };
 
     const renderPreview = (data) => {
+        customFields = (data.mapping?.customFields || []).map(field => ({ ...field }));
         previewContent.replaceChildren();
         previewSummary.replaceChildren();
         mappingDetails.open ||= !data.canImport;
@@ -122,6 +191,9 @@ export function wireUploadView() {
             line.textContent = message;
             previewSummary.append(line);
         };
+        if (data.canImport && customFields.length) {
+            addSummaryLine(`Custom fields: ${customFields.map(field => field.name).join(', ')}.`);
+        }
         const globalIssues = Array.isArray(data.issues) ? data.issues : [];
         for (const issue of globalIssues) addSummaryLine(issue, 'import-preview-warning');
         for (const sheet of data.sheets || []) {
@@ -184,6 +256,13 @@ export function wireUploadView() {
                 fields.append(group);
             }
             section.append(fields);
+            if (sheet.key === 'submissions' && sheet.columns?.length) {
+                const editor = customFieldEditor(sheet.columns, sheet.standardColumns ?? [], customFields, fields, () => {
+                    excludedCheckbox.checked = false;
+                    updateConfirmState();
+                });
+                section.append(editor);
+            }
             previewContent.append(section);
         }
         if (data.canImport && data.sheets.some(sheet => sheet.key === 'authors' && sheet.rows.ready > 0)) {
@@ -253,6 +332,20 @@ export function wireUploadView() {
     excludedCheckbox.addEventListener('change', updateConfirmState);
     savedMappingSelect.addEventListener('change', updateConfirmState);
     mappingName.addEventListener('input', updateConfirmState);
+    cancelImportButton.addEventListener('click', async () => {
+        if (!activeImportId) return;
+        cancelImportButton.disabled = true;
+        progressStage.textContent = 'Requesting cancellation…';
+        try {
+            const response = await fetch(`/api/analytics/import-status/${activeImportId}`, { method: 'DELETE' });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.error || 'Could not cancel this import.');
+            progressStage.textContent = result.stage || 'Cancelling…';
+        } catch (error) {
+            cancelImportButton.disabled = false;
+            progressStage.textContent = error.message;
+        }
+    });
 
     const requestPreview = async (selectedFile, savedMappingName) => {
         const generation = ++requestGeneration;
@@ -358,14 +451,10 @@ export function wireUploadView() {
         if (confYear) formData.append('conferenceYear', confYear);
         formData.append('mapping', JSON.stringify(previewValidatedMapping));
         if (hasExcludedRows) formData.append('confirmExcluded', 'true');
-        finalImporting = true;
-        submitBtn.classList.add('hidden');
-        dropZone.classList.add('hidden');
-        loadingState.classList.remove('hidden');
+        activeImportId = null;
+        setImportBusy(true);
         uploadResult.classList.add('hidden');
         uploadResult.textContent = '';
-        const globalLoadingOverlay = document.getElementById('global-loading-overlay');
-        if (globalLoadingOverlay) globalLoadingOverlay.classList.remove('hidden');
 
         try {
             const response = await fetch('/api/analytics/process-conference', {
@@ -379,19 +468,11 @@ export function wireUploadView() {
             }
 
             const data = await response.json().catch(() => ({}));
-            let authorSummary;
+            let result;
             if (data.importId && data.pollUrl) {
-                let status = 'running';
-                while (status === 'running') {
-                    await new Promise(r => setTimeout(r, 800));
-                    const statusResponse = await fetch(data.pollUrl);
-                    if (!statusResponse.ok) throw new Error('Could not confirm the import result.');
-                    const result = await statusResponse.json();
-                    status = result.status;
-                    if (status === 'error') throw new Error(result.error || 'Import failed in background');
-                    if (status === 'done') authorSummary = result.authorSummary;
-                    else if (status !== 'running') throw new Error('Could not confirm the import result.');
-                }
+                activeImportId = data.importId;
+                cancelImportButton.classList.remove('hidden');
+                result = await pollImport(data.pollUrl);
             }
 
             uploadDrawer.classList.remove('open');
@@ -402,21 +483,18 @@ export function wireUploadView() {
             // Refresh conference list and reload with newest conference
             await loadConferences();
             await loadDashboardData();
-            if (authorSummary !== undefined) {
+            if (result) {
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatAuthorSummary(authorSummary);
+                uploadResult.textContent = formatReconciliation(result);
             }
+            await loadImportHistory();
 
         } catch (error) {
             alert(error.message || "An error occurred during processing. Please try again.");
             console.error(error);
         } finally {
-            finalImporting = false;
-            submitBtn.classList.remove('hidden');
-            dropZone.classList.remove('hidden');
-            loadingState.classList.add('hidden');
-            const globalLoadingOverlay = document.getElementById('global-loading-overlay');
-            if (globalLoadingOverlay) globalLoadingOverlay.classList.add('hidden');
+            activeImportId = null;
+            setImportBusy(false);
             if (uploadDrawer.classList.contains('closed')) {
                 uploadForm.reset();
                 dropZone.querySelector('p').textContent = 'DRAG & DROP .XLSX HERE';
@@ -424,6 +502,130 @@ export function wireUploadView() {
             }
         }
     });
+
+    void (async () => {
+        try {
+            const runs = await loadImportHistory();
+            const active = runs.find(run => ['queued', 'running', 'cancel_requested'].includes(run.status));
+            if (!active) return;
+            activeImportId = active.id;
+            uploadDrawer.classList.remove('closed');
+            uploadDrawer.classList.add('open');
+            setImportBusy(true, active.stage);
+            try {
+                const result = await pollImport(`/api/analytics/import-status/${active.id}`);
+                uploadResult.classList.remove('hidden');
+                uploadResult.textContent = formatReconciliation(result);
+                await loadConferences();
+                await loadDashboardData();
+            } catch (error) {
+                uploadResult.classList.remove('hidden');
+                uploadResult.textContent = error.message;
+            } finally {
+                activeImportId = null;
+                setImportBusy(false);
+                await loadImportHistory();
+            }
+        } catch (error) {
+            console.error('Could not restore import progress', error);
+        }
+    })();
+}
+
+function customFieldEditor(columns, standardColumns, selected, requiredControls, onChange) {
+    const container = document.createElement('div');
+    container.className = 'import-mapping-group';
+    const sourceLabel = document.createElement('label');
+    sourceLabel.htmlFor = 'import-custom-column';
+    sourceLabel.textContent = 'Custom submission fields (optional)';
+    const source = document.createElement('select');
+    source.className = 'form-select';
+    source.id = sourceLabel.htmlFor;
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn';
+    add.textContent = 'Add field';
+    const actions = document.createElement('div');
+    actions.className = 'import-mapping-actions';
+    actions.append(source, add);
+    const cards = document.createElement('div');
+    container.append(sourceLabel, actions, cards);
+
+    const updateChoices = () => {
+        const required = [...requiredControls.querySelectorAll('select[data-field]')].map(control => Number(control.value));
+        const used = new Set([...standardColumns, ...required]);
+        for (const field of selected) used.add(field.column);
+        source.replaceChildren(new window.Option('Choose a column', ''));
+        for (const column of columns) {
+            if (!used.has(column.index)) source.add(new window.Option(column.label || `Column ${column.index}`, column.index));
+        }
+        source.disabled = selected.length >= 16 || source.options.length === 1;
+        add.disabled = !source.value;
+    };
+
+    const addCard = (field) => {
+        const column = columns.find(entry => entry.index === field.column);
+        const card = document.createElement('fieldset');
+        card.className = 'import-custom-field';
+        const legend = document.createElement('legend');
+        legend.textContent = `Column ${field.column}${column?.label ? ` · ${column.label}` : ''}`;
+        card.append(legend);
+        const addControl = (key, caption, options) => {
+            const label = document.createElement('label');
+            label.textContent = caption;
+            const control = document.createElement(options ? 'select' : 'input');
+            control.className = 'form-select';
+            if (options) {
+                for (const [value, text] of options) control.add(new window.Option(text, value));
+            } else {
+                control.type = 'text';
+                control.maxLength = 80;
+            }
+            control.value = field[key];
+            control.addEventListener(options ? 'change' : 'input', () => {
+                field[key] = control.value;
+                onChange();
+            });
+            label.append(control);
+            card.append(label);
+            return control;
+        };
+        const name = addControl('name', 'Field name');
+        addControl('type', 'Value type', [['text', 'Text'], ['number', 'Number'], ['boolean', 'Yes / No']]);
+        addControl('visibility', 'Visible to', [['chairs', 'Chairs and admins'], ['workspace', 'Workspace members']]);
+        const sample = document.createElement('p');
+        sample.className = 'import-mapping-sample text-muted';
+        const examples = column?.samples?.filter(value => value.trim());
+        sample.textContent = examples?.length ? `Examples: ${examples.join(' · ')}` : 'No values in the sampled rows.';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'btn';
+        remove.textContent = 'Remove field';
+        remove.addEventListener('click', () => {
+            selected.splice(selected.indexOf(field), 1);
+            card.remove();
+            updateChoices();
+            onChange();
+            source.focus();
+        });
+        card.append(sample, remove);
+        cards.append(card);
+        return name;
+    };
+    for (const field of selected) addCard(field);
+    updateChoices();
+    requiredControls.addEventListener('change', updateChoices);
+    source.addEventListener('change', () => { add.disabled = !source.value; });
+    add.addEventListener('click', () => {
+        const column = columns.find(entry => entry.index === Number(source.value));
+        if (!column) return;
+        const field = { column: column.index, name: (column.label || `Column ${column.index}`).slice(0, 80), type: 'text', visibility: 'chairs' };
+        selected.push(field);
+        addCard(field).focus();
+        updateChoices();
+        onChange();
+    });
+    return container;
 }
 
 function formatAuthorSummary(summary) {
@@ -439,4 +641,12 @@ function formatAuthorSummary(summary) {
     ].filter(([count]) => count > 0).map(([count, reason]) => `${count} ${reason}`);
     const totals = `Last import checked ${rows} author rows. Paper–author links (${linksAdded} added, ${duplicateLinks} duplicates).`;
     return reasons.length ? `${totals} Skipped rows (${reasons.join(', ')}).` : totals;
+}
+
+function formatReconciliation(result) {
+    const totals = result.reconciliation?.totals;
+    const counts = totals
+        ? `Imported ${totals.papers} papers, ${totals.participants} participants, ${totals.reviews} reviews, and ${totals.comments} comments.`
+        : 'Import complete.';
+    return result.authorSummary === undefined ? counts : `${counts} ${formatAuthorSummary(result.authorSummary)}`;
 }

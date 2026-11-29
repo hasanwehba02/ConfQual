@@ -165,64 +165,6 @@ describe('getSystemAnalytics data reuse', () => {
     });
 });
 
-// ─── Profile service: ranking logic unit tests ──────────────────────────────
-
-describe('profileService ranking logic (inline)', () => {
-    // Extract the rank logic from profileService so we can test it in isolation
-    // without a database connection.
-    function classifyRank(acceptanceRate) {
-        if (acceptanceRate > 0 && acceptanceRate <= 20) return 'A* / Top-Tier Elite';
-        if (acceptanceRate > 20 && acceptanceRate <= 28) return 'A / Leading International';
-        if (acceptanceRate > 28 && acceptanceRate <= 38) return 'B / Good International';
-        if (acceptanceRate > 38) return 'C / Regional';
-        return 'Unranked / Regional';
-    }
-
-    test('0% acceptance → Unranked', () => {
-        assert.equal(classifyRank(0), 'Unranked / Regional');
-    });
-
-    test('15% acceptance → A*', () => {
-        assert.equal(classifyRank(15), 'A* / Top-Tier Elite');
-    });
-
-    test('25% acceptance → A', () => {
-        assert.equal(classifyRank(25), 'A / Leading International');
-    });
-
-    test('35% acceptance → B', () => {
-        assert.equal(classifyRank(35), 'B / Good International');
-    });
-
-    test('50% acceptance → C', () => {
-        assert.equal(classifyRank(50), 'C / Regional');
-    });
-
-    test('boundary: exactly 20% → A*', () => {
-        assert.equal(classifyRank(20), 'A* / Top-Tier Elite');
-    });
-
-    test('boundary: 20.1% → A', () => {
-        assert.equal(classifyRank(20.1), 'A / Leading International');
-    });
-
-    test('boundary: exactly 28% → A', () => {
-        assert.equal(classifyRank(28), 'A / Leading International');
-    });
-
-    test('boundary: 28.1% → B', () => {
-        assert.equal(classifyRank(28.1), 'B / Good International');
-    });
-
-    test('boundary: exactly 38% → B', () => {
-        assert.equal(classifyRank(38), 'B / Good International');
-    });
-
-    test('boundary: 38.1% → C', () => {
-        assert.equal(classifyRank(38.1), 'C / Regional');
-    });
-});
-
 // ─── Importer: conference name detection logic ─────────────────────────────
 
 describe('conference importer name extraction (inline)', () => {

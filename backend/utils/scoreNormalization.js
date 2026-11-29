@@ -40,7 +40,7 @@ function computeReviewerStats(reviews) {
  * @returns {number[]} one adjusted score per review (in input order)
  */
 function applyNormalization(reviews, reviewerStats, confStats) {
-    if (!Number.isFinite(confStats?.mean) || !Number.isFinite(confStats?.std)) {
+    if (!Number.isFinite(confStats?.mean) || !Number.isFinite(confStats?.std) || confStats.std <= 0) {
         return reviews.map((r) => (r.totalScore == null ? null : r.totalScore));
     }
     return reviews.map((r) => {

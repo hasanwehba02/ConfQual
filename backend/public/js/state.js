@@ -1,5 +1,6 @@
 // Shared mutable application state.
 export const state = {
+    paperCustomFields: [],
     allPapers: [],
     allReviewers: [],
     activePaperFilter: null,

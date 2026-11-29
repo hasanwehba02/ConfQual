@@ -157,6 +157,10 @@ window.openPaperModal = async function(externalId) {
                 const mismatchBadge = r.isMismatch
                     ? `<span style="background: #e63946; color: white; font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: bold; margin-left: 8px;">MISMATCH</span>`
                     : '';
+                const sentimentMethod = { minilm: 'MiniLM', rules: 'Local rules', rules_fallback: 'Local rules fallback' }[r.sentiment_method];
+                const sentiment = sentimentMethod
+                    ? `<small class="text-muted">${sentimentMethod} sentiment ${r.sentiment_score == null ? 'unavailable' : escapeHtml(r.sentiment_score)}</small>`
+                    : '';
 
                 html += `
                     <div class="detail-item" style="${r.isMismatch ? 'border-left: 3px solid #e63946;' : ''}">
@@ -168,6 +172,7 @@ window.openPaperModal = async function(externalId) {
                             <strong>REVIEWER EXPERTISE:</strong> ${escapeHtml(r.topics) || 'None'}
                         </div>
                         <div class="detail-text">${escapeHtml(r.review_text) || 'No review text'}</div>
+                        ${sentiment}
                         <div class="review-notes" style="margin-top:8px;border-top:1px dashed #e2e8f0;padding-top:6px;">
                             <div id="review-notes-${r.id}" class="text-muted" style="font-size:0.8rem;">Loading notes…</div>
                             <div style="display:flex;gap:4px;margin-top:4px;">

@@ -1,38 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import statusModule from '../services/importStatusStore.js';
-import appErrors from '../utils/appError.js';
 
-const { ImportStatusStore } = statusModule;
+const { ImportCancelledError, ImportStatusStore } = statusModule;
 
-test('import status is visible only inside owning workspace', () => {
-    const store = new ImportStatusStore();
-    const importId = store.start('workspace-alice');
+test('restart recovery looks for expired progress within the requested workspace', async () => {
+    const calls = [];
+    const database = {
+        async query(sql, parameters) {
+            calls.push({ sql, parameters });
+            return { rows: [] };
+        }
+    };
+    const store = new ImportStatusStore(database);
 
-    assert.equal(store.get(importId, 'workspace-bob'), null);
-    assert.equal(store.finish(importId, 'workspace-bob'), false);
-    assert.equal(store.get(importId, 'workspace-alice').status, 'running');
+    await store.recover('workspace-alice');
+    await store.recover('workspace-alice');
+    await store.recover('workspace-bob');
 
-    const authorSummary = { rows: 2, linksAdded: 1, duplicateLinks: 1, skipped: {} };
-    assert.equal(store.finish(importId, 'workspace-alice', authorSummary), true);
-    assert.equal(store.get(importId, 'workspace-alice').status, 'done');
-    assert.deepEqual(store.get(importId, 'workspace-alice').authorSummary, authorSummary);
-    assert.equal(store.get(importId, 'workspace-bob'), null);
-    assert.equal('workspaceId' in store.get(importId, 'workspace-alice'), false);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls.map(call => call.parameters[0]), ['workspace-alice', 'workspace-alice', 'workspace-bob']);
+    assert.ok(calls.every(call => /workspace_id = \$1/.test(call.sql)));
+    assert.ok(calls.every(call => /updated_at < now\(\) - interval '90 seconds'/.test(call.sql)));
 });
 
-test('import failures do not expose internal error details', () => {
-    const store = new ImportStatusStore();
-    const id = store.start('workspace-alice');
-    store.fail(id, 'workspace-alice', new Error('secret record at /private/path'));
-    assert.equal(store.get(id, 'workspace-alice').error, 'Import failed');
+test('public import history exposes provenance and reconciliation without worker internals', () => {
+    const store = new ImportStatusStore({});
+    const result = store.publicStatus({
+        id: 17, status: 'done', stage: 'Complete', source_name: 'conference.xlsx',
+        source_sha256: 'a'.repeat(64), source_format: 'easychair-xlsx',
+        requested_metadata: { name: 'Example', year: 2026 }, edition_id: 9,
+        reconciliation: { totals: { papers: 2 }, authors: { rows: 3 } }, error: null,
+        created_at: 'created', started_at: 'started', finished_at: 'finished', updated_at: 'updated',
+        worker_id: 'private-worker'
+    });
+
+    assert.equal(result.id, '17');
+    assert.deepEqual(result.authorSummary, { rows: 3 });
+    assert.equal(result.workerId, undefined);
+    assert.equal(result.sourceName, 'conference.xlsx');
 });
 
-test('import status exposes actionable workbook-format errors', () => {
-    const store = new ImportStatusStore();
-    const id = store.start('workspace-alice');
-    const message = 'Name the paper worksheet Submissions and upload the workbook again.';
-    store.fail(id, 'workspace-alice', new appErrors.ImportFormatError(message));
-    assert.equal(store.get(id, 'workspace-alice').error, message);
-    assert.equal(store.get(id, 'workspace-bob'), null);
+test('cancelled in-process imports fail at the next checkpoint', () => {
+    const store = new ImportStatusStore({});
+    const controller = new AbortController();
+    store.controllers.set('4', controller);
+    controller.abort();
+
+    assert.throws(() => store.throwIfCancelled('4'), ImportCancelledError);
 });

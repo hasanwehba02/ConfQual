@@ -234,6 +234,39 @@ export function wireSettingsView() {
         }
     });
 
+    async function loadRuleHistory(cid) {
+        const historyList = document.getElementById('alert-rule-history');
+        if (!historyList) return;
+        if (!cid) {
+            historyList.textContent = 'Select a conference to view rule history.';
+            return;
+        }
+        historyList.textContent = 'Loading…';
+        try {
+            const response = await fetch(`/api/analytics/alert-rule-history?conferenceId=${encodeURIComponent(cid)}`);
+            if (!response.ok) throw new Error('Failed to load rule history');
+            const changes = await response.json();
+            if (!changes.length) {
+                historyList.textContent = 'No rule changes yet.';
+                return;
+            }
+            historyList.innerHTML = changes.slice(0, 10).map(change => {
+                const enabledChange = change.oldEnabled !== change.newEnabled
+                    ? ` · ${change.newEnabled ? 'enabled' : 'disabled'}`
+                    : '';
+                const prior = change.oldValue === null ? 'created' : change.oldValue;
+                const when = new Date(change.changedAt).toLocaleString();
+                return `<div class="settings-rule-history-item">
+                    <strong>${escapeHtml(change.key)}</strong>
+                    <span>${escapeHtml(prior)} → ${escapeHtml(change.newValue)}${escapeHtml(enabledChange)}</span>
+                    <time>${escapeHtml(when)}</time>
+                </div>`;
+            }).join('');
+        } catch (error) {
+            historyList.textContent = error.message;
+        }
+    }
+
     async function loadThresholds() {
         let cid = state.activeConferenceId;
         if (!cid && state.loadedConferences && state.loadedConferences.length > 0) {
@@ -248,6 +281,13 @@ export function wireSettingsView() {
             if (!res.ok) throw new Error('Failed to load thresholds');
             const rules = await res.json();
             list.innerHTML = '';
+            const canManage = rules.some(rule => rule.canManage);
+            const saveButton = document.getElementById('save-thresholds');
+            const resetButton = document.getElementById('reset-thresholds');
+            const historySection = document.querySelector('.settings-rule-history');
+            if (saveButton) saveButton.hidden = !canManage;
+            if (resetButton) resetButton.hidden = !canManage;
+            if (historySection) historySection.hidden = !canManage;
             const thresholdTips = {
                 'paper.high_spread_min': 'Threshold for a paper\'s score spread (max − min review score) to trigger a high-variance alert.',
                 'paper.unanimous_reject_avg': 'Average review score below which all reviews must fall to flag a unanimous reject.',
@@ -263,14 +303,15 @@ export function wireSettingsView() {
                 row.setAttribute('data-tip', tip);
                 row.innerHTML = `
                     <label class="toggle" style="margin-right:4px;">
-                        <input type="checkbox" data-enabled="${r.key}" ${r.enabled ? 'checked' : ''}>
+                        <input type="checkbox" data-enabled="${r.key}" ${r.enabled ? 'checked' : ''} ${canManage ? '' : 'disabled'}>
                         <span class="toggle-slider"></span>
                     </label>
                     <label style="flex:1;">${escapeHtml(r.label || r.name || r.key)}</label>
-                    <input type="number" step="0.1" value="${r.value}" data-key="${r.key}" style="width:80px;padding:4px;border:1px solid var(--border);border-radius:var(--radius);">
+                    <input type="number" min="${r.min}" max="${r.max}" step="${r.step}" value="${r.value}" data-key="${r.key}" ${canManage ? '' : 'disabled'} style="width:80px;padding:4px;border:1px solid var(--border);border-radius:var(--radius);">
                 `;
                 list.appendChild(row);
             }
+            if (canManage) await loadRuleHistory(cid);
         } catch (e) {
             list.innerHTML = `<span class="text-danger">${escapeHtml(e.message)}</span>`;
         }
@@ -327,7 +368,11 @@ export function wireSettingsView() {
             const orig = btn.innerHTML;
             btn.innerHTML = '<i class="ph ph-check"></i> Saved!';
             setTimeout(() => { btn.innerHTML = orig; }, 1500);
+            await loadThresholds();
             await loadDashboardData();
+        } else {
+            const body = await res.json().catch(() => ({}));
+            window.alert(body.error || 'Unable to save alert rules');
         }
     });
 

@@ -4,6 +4,7 @@ const mapCommitteeMember = require('./mappers/programCommitteeMapper');
 const { extractValue } = require('../utils/excelHelper');
 const { ValidationError } = require('../utils/appError');
 const { createHash } = require('node:crypto');
+const { ValueType } = require('exceljs');
 
 const AUTHOR_SHEETS = ['Authors', 'authors', 'Author', 'author', 'Authors sheet'];
 const FIELDS = {
@@ -17,12 +18,37 @@ const FIELDS = {
     ]
 };
 
+function validateCustomFields(fields) {
+    if (!Array.isArray(fields) || fields.length > 16) throw new ValidationError('Choose up to 16 custom fields.');
+    const columns = new Set();
+    const names = new Set();
+    for (const field of fields) {
+        if (!field || Object.keys(field).some(key => !['column', 'name', 'type', 'visibility'].includes(key)) ||
+            !Number.isInteger(field.column) || field.column < 1 || field.column > 128 ||
+            !['text', 'number', 'boolean'].includes(field.type) || !['chairs', 'workspace'].includes(field.visibility)) {
+            throw new ValidationError('Choose a source column, type and visibility for each custom field.');
+        }
+        const name = typeof field.name === 'string' ? field.name.trim() : '';
+        if (!name || name.length > 80 || /\p{Cc}/u.test(name)) throw new ValidationError('Enter a field name of 1 to 80 characters.');
+        if (names.has(name.toLowerCase()) || columns.has(field.column)) {
+            throw new ValidationError('Give each custom field its own name and source column.');
+        }
+        field.name = name;
+        names.add(name.toLowerCase());
+        columns.add(field.column);
+    }
+}
+
 function parseMapping(value) {
     if (value === undefined) return undefined;
     try {
         const mapping = JSON.parse(value);
         if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) throw new Error();
         for (const [sheetKey, columns] of Object.entries(mapping)) {
+            if (sheetKey === 'customFields') {
+                validateCustomFields(columns);
+                continue;
+            }
             if (!Object.hasOwn(FIELDS, sheetKey) || !columns || typeof columns !== 'object' || Array.isArray(columns)) {
                 throw new Error();
             }
@@ -32,7 +58,8 @@ function parseMapping(value) {
             }
         }
         return mapping;
-    } catch {
+    } catch (error) {
+        if (error instanceof ValidationError) throw error;
         throw new ValidationError('Invalid workbook mapping. Preview the workbook again and choose columns from the list.');
     }
 }
@@ -112,8 +139,23 @@ function paperColumns(headers, selected) {
     };
 }
 
-function collectMappedPapers(sheet, columns, exclude) {
+function customCellValue(cell, type) {
+    if (cell.type === ValueType.Formula || cell.type === ValueType.Error) return undefined;
+    const text = cell.text.trim();
+    if (!text) return null;
+    if (type === 'text') return text.includes('\0') ? undefined : text;
+    if (type === 'number') {
+        const value = Number(text);
+        return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(value) ? value : undefined;
+    }
+    if (/^(true|yes|1|✓|✔)$/i.test(text)) return true;
+    if (/^(false|no|0)$/i.test(text)) return false;
+    return undefined;
+}
+
+function collectMappedPapers(sheet, columns, exclude, customFields, issues) {
     const papers = new Map();
+    const invalidFields = new Set();
     sheet.eachRow((row, number) => {
         if (number < 2) return;
         const paper = mapPaper(row, null, undefined, columns);
@@ -123,6 +165,17 @@ function collectMappedPapers(sheet, columns, exclude) {
         else if (papers.has(id)) exclude(number, 'Duplicate submission number');
         else {
             papers.set(id, { ...paper, externalSubmissionId: id });
+            for (const field of customFields) {
+                const value = customCellValue(row.getCell(field.column), field.type);
+                if (value === undefined) {
+                    if (!invalidFields.has(field.column)) {
+                        issues.push(`${field.name} has an invalid ${field.type} value at row ${number}. Correct the cell or skip this field.`);
+                        invalidFields.add(field.column);
+                    }
+                } else if (value !== null) {
+                    field.paperValues[id] = value;
+                }
+            }
         }
     });
     return papers;
@@ -190,6 +243,8 @@ function inspectWorkbook(workbook, requested = {}) {
         submissions: { submissionId: null, title: null },
         authors: { submissionId: null, personId: null }
     };
+    const customFields = (requested.customFields ?? []).map(field => ({ ...field, paperValues: {} }));
+    if (requested.customFields) mapping.customFields = requested.customFields;
     const sourceSheets = mappedSheets(workbook);
     const [[, paperSheet], [, authorSheet]] = sourceSheets;
     let papers = new Map();
@@ -201,13 +256,20 @@ function inspectWorkbook(workbook, requested = {}) {
         const { selected, columns, issues: sheetIssues, complete, populated, headers } =
             describeSheet(sheet, FIELDS[key], requested[key] ?? {});
         mapping[key] = selected;
+        const standardColumns = key === 'submissions' ? paperColumns(headers, {}) : {};
         let ready = 0;
         const excludedRows = [];
         const exclude = (row, reason) => {
             if (excludedRows.length < 5) excludedRows.push({ row, reason });
         };
         if (key === 'submissions' && complete) {
-            papers = collectMappedPapers(sheet, paperColumns(headers, selected), exclude);
+            const reserved = new Set([...Object.values(selected), ...Object.values(standardColumns)]);
+            const validFields = customFields.filter(field => {
+                if (field.column <= columns.length && !reserved.has(field.column)) return true;
+                sheetIssues.push(`Choose an additional Submissions column for ${field.name}.`);
+                return false;
+            });
+            papers = collectMappedPapers(sheet, paperColumns(headers, selected), exclude, validFields, sheetIssues);
             ready = papers.size;
             if (ready === 0) sheetIssues.push('No rows have a valid submission number and title.');
         }
@@ -238,7 +300,9 @@ function inspectWorkbook(workbook, requested = {}) {
                 key: fieldKey, label, required: key === 'submissions' || populated > 0
             })),
             rows: { ready, excluded: populated - ready },
-            ...(key === 'authors' ? { personNumberConflicts: conflictingAuthorRows.size } : {}),
+            ...(key === 'authors'
+                ? { personNumberConflicts: conflictingAuthorRows.size }
+                : { standardColumns: Object.values(standardColumns).filter(Number.isInteger) }),
             excludedRows,
             issues: sheetIssues
         });
@@ -247,7 +311,7 @@ function inspectWorkbook(workbook, requested = {}) {
     if (!paperSheet) issues.push('Name the paper worksheet Submissions and preview the workbook again.');
     const otherSheets = workbook.worksheets.filter(sheet => sheet !== paperSheet && sheet !== authorSheet).map(sheet => sheet.name);
     const canImport = issues.length === 0 && sheets.every(sheet => sheet.issues.length === 0);
-    return { preview: { sheets, issues, otherSheets, mapping, canImport }, papers, authorHeaders, conflictingAuthorRows };
+    return { preview: { sheets, issues, otherSheets, mapping, canImport }, papers, authorHeaders, conflictingAuthorRows, customFields };
 }
 
 module.exports = { AUTHOR_SHEETS, parseMapping, externalId, chosenAuthorIds, inspectWorkbook, workbookSignature };
