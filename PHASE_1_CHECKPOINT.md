@@ -161,7 +161,7 @@ PostgreSQL TLS and synthetic write/read-back checks remain open.
 | P1-03 Private Linux deployment | Oracle staging ran privately over verified HTTPS with isolated Auth and PostgreSQL, CPU and memory limits, and verified upload cleanup. The actual Coolify proxy passed a temporary certificate-protected route smoke and rejected requests outside the private bridge. | Apply the verified routing pattern to the selected release. Staging had no temporary PDF, XLSX or upload-name files after the drill and restart; Chromium profile residue and interruption/retention checks remain open. |
 | P1-04 Scoped support | Oracle staging passed grant, scope, write denial, natural expiry, revocation and audit. The hosted synthetic drill also passed. | Record the support-audit retention policy and owner. Repeat the release smoke if the selected artifact differs from staging. |
 | P1-05 Recovery | Separate-host encrypted recovery matched 73 table counts, 126 foreign keys, 51 policies and four model hashes; recovered identity/MFA, acknowledged note read-back and PDF passed in 296 seconds. | Repeat with the exact release app artifact and independent operator key retrieval. Reconcile acknowledged and interrupted writes for each covered failure and rehearse notifying affected stakeholders. |
-| P1-06 Quality | Disposable database suites and lint passed. The patched lockfile had zero OSV findings in the local scan. | Select the exact candidate revision and run CI, Gitleaks, jscpd, OSV and advisory Knip on it. Record results, skipped coverage, and remaining finding owners. |
+| P1-06 Quality | On local commit `79ae69f`, ESLint passed and the full PostgreSQL-backed suite passed 297 tests with zero failures or skips. Gitleaks found no leaks in the committed source snapshot; jscpd measured 1.15%; OSV found no issues after the `semver` patch. | Run GitHub Actions on the exact commit after the other Phase 1 gates pass. Record Knip advisory owners and any remaining finding owners. |
 
 Use the existing private Oracle staging stack for the final release acceptance
 checks. Record retention, backup
@@ -180,6 +180,24 @@ hosted probe still needs verified PostgreSQL TLS and an authenticated synthetic
 SQL round trip. Writable failover also needs the application integration and
 hosted takeover and failback drill. A shared database failure needs its own
 durability and recovery evidence before stakeholder writes are enabled.
+
+## Local quality verification — 2026-12-21
+
+- The full suite ran against a fresh disposable PostgreSQL 16 database with the
+  CI schema and migrations 001–009. Result: 297 passed, zero failed, zero
+  skipped. ESLint also passed.
+- Gitleaks found no leaks in the committed source snapshot. A scan of the whole
+  workspace found one generic-key match in ignored `backend/.env`; that local
+  file is not tracked. The numbered copies and Playwright captures are stale
+  local artifacts. `.gitignore` now excludes them; they remain on disk.
+- jscpd measured 1.15% duplicated lines against the 5% limit.
+- OSV initially flagged `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6). The lockfile now
+  pins the transitive package to 7.8.6. A fresh scan of 426 locked packages
+  found no issues. [Advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+- Advisory Knip still reports five unused files, one runtime dependency, one
+  development dependency, and 171 exports. These findings were not deleted or
+  suppressed. The repository maintainer owns their review.
+- GitHub Actions has not run on the local commits because they are not pushed.
 
 ## Dependency and deployment work — 2026-12-13
 
