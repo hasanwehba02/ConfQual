@@ -1,24 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-/**
- * Pure-function unit tests for helpers.js utilities.
- *
- * These are extracted from the source so they run without a database connection.
- * The goal is to catch regressions in the pure logic (sorting, filtering, masking,
- * validation) independently of the query layer.
- */
-
-// ─── assertSafeNumber ──────────────────────────────────────────────────────
-
-// Re-implement the exact logic from helpers.js for isolated testing
-function assertSafeNumber(val, name = 'value') {
-    const num = Number(val);
-    if (!Number.isFinite(num)) {
-        throw new Error(`Invalid numeric threshold for ${name}: ${val}`);
-    }
-    return num;
-}
+import { assertSafeNumber, buildOrderBy, getFilterModes, maskNames } from '../repositories/analytics/helpers.js';
 
 describe('assertSafeNumber', () => {
     test('returns the number for valid inputs', () => {
@@ -54,31 +37,6 @@ describe('assertSafeNumber', () => {
 
 // ─── buildOrderBy ──────────────────────────────────────────────────────────
 
-function buildOrderBy(sort, order, defaultSortClause = 'avg_word_count DESC NULLS LAST') {
-    const validSorts = {
-        'reviewer_name': 'r.last_name',
-        'name': 'r.last_name',
-        'email': 'r.email',
-        'total_reviews_completed': 'total_reviews_completed',
-        'reviews_count': 'total_reviews_completed',
-        'avg_score_given': 'avg_score_given',
-        'avg_score': 'avg_score_given',
-        'avg_confidence': 'avg_confidence',
-        'avg_word_count': 'avg_word_count',
-        'calibration_index': 'calibration_index',
-        'normalized_avg_score': 'normalized_avg_score'
-    };
-    let clause;
-    if (sort && validSorts[sort]) {
-        const col = validSorts[sort];
-        const dir = (order && order.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
-        clause = `ORDER BY ${col} ${dir} NULLS LAST`;
-    } else {
-        clause = `ORDER BY ${defaultSortClause}`;
-    }
-    return { clause };
-}
-
 describe('buildOrderBy', () => {
     test('returns default clause when sort is null', () => {
         const result = buildOrderBy(null, null);
@@ -113,20 +71,6 @@ describe('buildOrderBy', () => {
 });
 
 // ─── getFilterModes ────────────────────────────────────────────────────────
-
-function getFilterModes(options = {}) {
-    if (Array.isArray(options.modes)) return options.modes;
-    if (Array.isArray(options.filter)) return options.filter;
-    if (typeof options.filter === 'string') return [options.filter];
-    const modes = [];
-    if (options.no_comments || options.filter_no_comments) modes.push('no_comments');
-    if (options.has_comments || options.filter_has_comments) modes.push('has_comments');
-    if (options.high_variance || options.filter_high_variance) modes.push('high_variance');
-    if (options.missed_assignments || options.filter_missed_assignments) modes.push('missed_assignments');
-    if (options.has_subreviews || options.filter_has_subreviews) modes.push('has_subreviews');
-    if (options.no_subreviews || options.filter_no_subreviews) modes.push('no_subreviews');
-    return modes;
-}
 
 describe('getFilterModes', () => {
     test('returns empty array when no filters given', () => {
@@ -170,45 +114,6 @@ describe('getFilterModes', () => {
 });
 
 // ─── maskNames ─────────────────────────────────────────────────────────────
-
-function maskNames(rows, settings, idKey = 'id') {
-    const isAnonymized = settings && settings.is_anonymized;
-    const prefix = (settings && settings.anonymization_prefix) ? `${settings.anonymization_prefix}_` : '';
-    const shortenSubName = (value) =>
-        typeof value === 'string'
-            ? value.replace(/Sub-reviewer\s*#?(\d+)/gi, 'Sub #$1')
-            : value;
-    const maskRow = (row) => {
-        if (!row || typeof row !== 'object') return row;
-        const newRow = { ...row };
-        if (isAnonymized) {
-            const role = (newRow.role || newRow.evaluator_role || '').toLowerCase();
-            const isSub = role === 'sub-reviewer' || role === 'subreviewer';
-            const subId = newRow.external_person_id || newRow[idKey] || newRow.reviewer_id || newRow.id;
-            const regId = newRow[idKey] || newRow.reviewer_id || newRow.participant_id || newRow.author_participant_id || newRow.id;
-            if (isSub) {
-                newRow.first_name = `subnom${subId}`;
-                newRow.last_name = `cognom${subId}`;
-                newRow.email = `subreviewer_${subId}@example.com`;
-                if ('reviewer_name' in newRow) newRow.reviewer_name = `${newRow.first_name} ${newRow.last_name}`;
-                if ('reviewer_email' in newRow) newRow.reviewer_email = newRow.email;
-            } else {
-                newRow.first_name = `${prefix}Reviewer_${regId}`;
-                newRow.last_name = '';
-                newRow.email = `${prefix}reviewer_${regId}@example.com`;
-                if ('reviewer_name' in newRow) newRow.reviewer_name = `${newRow.first_name} ${newRow.last_name}`;
-                if ('reviewer_email' in newRow) newRow.reviewer_email = newRow.email;
-            }
-        } else {
-            if (newRow.first_name) newRow.first_name = shortenSubName(newRow.first_name);
-            if (newRow.last_name) newRow.last_name = shortenSubName(newRow.last_name);
-            if (newRow.reviewer_name) newRow.reviewer_name = shortenSubName(newRow.reviewer_name);
-        }
-        return newRow;
-    };
-    if (Array.isArray(rows)) return rows.map(maskRow);
-    return maskRow(rows);
-}
 
 describe('maskNames', () => {
     const anonSettings = { is_anonymized: true, anonymization_prefix: 'ICLR_2026' };

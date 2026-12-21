@@ -1,14 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const db = require('../config/database');
 const { ImportFormatError } = require('../utils/appError');
-
-function stableJson(value) {
-    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-    if (value && typeof value === 'object') {
-        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
-    }
-    return JSON.stringify(value);
-}
+const stableJson = require('../utils/stableJson');
 
 class ImportCancelledError extends ImportFormatError {
     constructor() {

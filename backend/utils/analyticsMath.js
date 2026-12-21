@@ -1,18 +1,3 @@
-const {
-    analyzeReviewSentimentAsync,
-    analyzeReviewSentimentSync,
-    batchAnalyzeReviewSentiment,
-} = require('./sentimentEngine');
-
-/**
- * Analyzes the sentiment of a given text synchronously.
- * @param {string} reviewText 
- * @returns {number} Normalized sentiment score (-10 to +10)
- */
-function analyzeReviewSentiment(reviewText) {
-    return analyzeReviewSentimentSync(reviewText);
-}
-
 /**
  * Calculates reviewer calibration index
  * @param {number} givenScore 
@@ -43,10 +28,6 @@ function isSentimentMismatch(numericalScore, sentimentScore) {
 }
 
 module.exports = {
-    analyzeReviewSentiment,
-    analyzeReviewSentimentSync,
-    analyzeReviewSentimentAsync,
-    batchAnalyzeReviewSentiment,
     calculateCalibration,
     isSentimentMismatch
 };

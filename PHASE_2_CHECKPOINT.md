@@ -31,7 +31,26 @@ The Phase 2 features and acceptance checks are implemented locally. The guided u
 
 ## Resume here
 
-1. Apply migrations 006 through 009 to the hosted database before merging the Phase 2 release branch into the auto-deploy branch. Verify Heroku with a signed-in chair and viewer after release.
+1. The newer Phase 3 worktree checkpoint records that migrations 006–009 were applied and the release merged at `27203b8f` on 2026-11-30. The hosted chair and viewer acceptance remains pending. Consult `.worktrees/phase-3/PHASE_2_CHECKPOINT.md` for the recorded release evidence before making further hosted changes.
 2. Resume Phase 3 with conference setup and the role assignment screen and API. Phase 2 field visibility and action permissions use the existing `admin`, `chair`, and `viewer` workspace roles. [Phase 3 roadmap](PRODUCT_ROADMAP.md#phase-3--conference-setup-identities-and-submission)
 
+On 2026-12-20 the Phase 3 worktree's conference access and chair action queue
+integration tests both passed against a disposable PostgreSQL database with
+migrations 001–015. This verifies local grant-scoped access, MFA, revocation,
+imports, and action queue behavior. A local Chrome smoke using the shipped
+shared-conference UI and mocked API responses also passed chair and viewer
+field visibility, import and action button visibility, and formula-safe CSV
+export. Hosted browser acceptance remains pending.
+
 Phase 1 acceptance remains deferred. Use synthetic or anonymized workbooks while acceptance is pending. [Phase 1 checkpoint](PHASE_1_CHECKPOINT.md)
+
+On 2026-12-21, a focused run against the current root working tree passed 47 tests covering import mapping and status, analytics evidence, and sentiment; one import preview integration test was skipped because no disposable migrated test database was configured. This does not replace hosted acceptance. The Phase 3 checkpoint records the deployed merge, hosted migrations, and owner-confirmed admin import; separate signed-in chair and viewer acceptance is still outstanding and requires a dedicated test workspace and authorized test accounts.
+
+On 2026-12-21, the previously skipped preview integration test was rerun with a fresh disposable PostgreSQL database and migrations 001–009. The focused import, preview, action queue, and sentiment suite passed 27 tests with no failures or skips. The synthetic preview scenario took approximately 455 ms and the whole suite 12.0 seconds locally; these single-run test timings are a functional reference, not a capacity or latency benchmark. The disposable server was stopped afterward. An initial run failed to connect because local TLS was enabled; rerunning with DB_SSL=false resolved the setup error. Hosted chair/viewer acceptance remains blocked on authorized separate accounts and a dedicated test workspace; existing recorded admin access does not establish those prerequisites.
+
+Synthetic preview load reference, 2026-12-21: a local HTTP app with test authentication and disposable PostgreSQL processed a generated 100-submission, 7,938-byte XLSX. On an Apple M3 (8 cores, 8 GB RAM), Node 26.8.2, after one warm-up, 50 requests at each concurrency yielded: concurrency 1, 50 HTTP 200, p50 5.46 ms, p95 9.50 ms; concurrency 5, 10 HTTP 200 and 40 HTTP 503, p50 2.07 ms, p95 8.26 ms; concurrency 10, 5 HTTP 200 and 45 HTTP 503, p50 3.22 ms, p95 7.65 ms. Latencies include rejections and are not successful-request latency at higher concurrency. Process RSS at the end of each run was 192, 204, and 211 MiB respectively. This is a small local burst experiment, not a hosted capacity result. A proposed acceptance target for discussion is 100% successful sequential synthetic previews with p95 under 1 second, and explicit 503 responses for requests above the configured processing capacity; concurrent throughput and retry expectations need product agreement and a representative hosted measurement. Backend lint passed. Hosted synthetic account access is authorized by the owner, but account identifiers, authentication, and the dedicated workspace have not yet been located in the available checkpoint documentation.
+
+The owner authorized creating new dedicated hosted synthetic accounts, but
+no authenticated hosted operator session or secure administration access
+was available. The owner explicitly requested leaving hosted acceptance
+pending on 2026-12-21. This does not waive the chair/viewer acceptance gate.

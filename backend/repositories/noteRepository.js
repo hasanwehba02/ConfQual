@@ -215,11 +215,6 @@ async function listNotes({
     return res.rows;
 }
 
-async function getNoteById(id) {
-    const res = await db.query('SELECT * FROM note WHERE id = $1', [id]);
-    return res.rows[0] || null;
-}
-
 async function updateNote(id, text) {
     const res = await db.query(
         'UPDATE note SET text = $1 WHERE id = $2 RETURNING *',
@@ -241,7 +236,6 @@ async function deleteNotesByEdition(editionId) {
 module.exports = {
     createNote,
     listNotes,
-    getNoteById,
     updateNote,
     deleteNote,
     deleteNotesByEdition

@@ -38,4 +38,4 @@ async function coalesce(editionId, anonymized, fn) {
   return p;
 }
 
-module.exports = { get, set, del, coalesce, TTL_MS };
+module.exports = { get, set, del, coalesce };

@@ -43,7 +43,18 @@ function findWorksheet(workbook, candidateNames = []) {
     return null;
 }
 
+function getHeaderMap(sheet) {
+    const headerMap = {};
+    sheet.getRow(1).eachCell((cell, colNumber) => {
+        if (cell.value) {
+            headerMap[String(cell.value).trim().toLowerCase()] = colNumber;
+        }
+    });
+    return headerMap;
+}
+
 module.exports = {
+    getHeaderMap,
     extractValue,
     findWorksheet
 };

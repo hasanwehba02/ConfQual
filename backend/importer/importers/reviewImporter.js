@@ -3,7 +3,7 @@ const mapReview = require("../mappers/reviewMapper");
 const reviewRepository = require("../../repositories/reviewRepository");
 const paperRepository = require("../../repositories/paperRepository");
 const participantRepository = require("../../repositories/participantRepository");
-const { batchAnalyzeReviewSentiment } = require("../../utils/analyticsMath");
+const { batchAnalyzeReviewSentiment } = require("../../utils/sentimentEngine");
 
 async function importReviewsForSheet(workbook, sheetName, edition, isSuperseded = false, context = {}) {
     const sheet = workbook.getWorksheet(sheetName);

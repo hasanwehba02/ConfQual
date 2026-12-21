@@ -25,10 +25,10 @@ The application already imports conference data and offers review analytics, ale
 
 **Goal:** Make the existing analytics product suitable for carefully controlled use with confidential data.
 
-**Current scope decision (2026-11-20):** Hosted Supabase Auth is the interim
-acceptance target for synthetic hosted-auth checks. Home-server deployment,
-self-hosted authentication, and offline acceptance are deferred until the home
-server is set up; this deferral does not waive those Phase 1 finish criteria.
+**Current scope decision (2026-12-13):** Oracle with Coolify is the primary
+deployment target, with AWS Amplify as the planned writable standby. Hosted Supabase Auth
+is the interim target for synthetic hosted-auth checks. Use an isolated Linux
+environment with local authentication for the offline acceptance drill.
 Phase 1 remains incomplete and real conference data is out of scope until the
 remaining security, deployment, backup, and recovery criteria pass.
 
@@ -45,9 +45,18 @@ remaining security, deployment, backup, and recovery criteria pass.
 
 **Scope boundary:** This phase secures current capabilities. New conference roles and submission permissions are designed and tested in Phases 3–4. Successful local testing alone does not approve public hosting.
 
-**Entry decisions:** Authentication approach, threat model, backup location, recovery targets, and the intended home-server access model must be documented before their corresponding work is accepted.
+**Entry decisions:** Authentication approach, threat model, backup location, recovery targets, and the private Linux access model must be documented before their corresponding work is accepted.
 
-**Depends on:** Existing app and schema assessment. Validate locally on a home server with synthetic data first; decide later whether the stakeholder and colleagues receive private access. The laptop's final specifications and deployment setup remain open.
+**Stakeholder data protection (2026-12-13):** The owner requires zero loss of
+acknowledged saves for the failures covered by the release. Report success
+only after durable commit. If a request is interrupted or its result is
+uncertain, show that state and give the user a way to verify the saved result
+before retrying. The operator must promptly notify affected stakeholders if
+saves may be missing or recovery is in progress, then confirm what was
+recovered. Verify these behaviors in a synthetic drill before inviting
+stakeholders to write real data. Set the maximum acceptable downtime separately.
+
+**Depends on:** Existing app and schema assessment. Validate the private deployment with synthetic data first and record its host specifications and access controls. Decide separately who receives private access after acceptance.
 
 ## Phase 2 — Imports and trustworthy analytics
 
@@ -172,7 +181,7 @@ Every phase must also pass these common gates:
 - **Acceptance:** Record a stakeholder demonstration or review against the agreed scenarios. Privacy breaches, broken conflict/anonymity enforcement, data loss, and unmet mandatory finish criteria block phase completion. Lower-risk findings may be tracked only if they do not contradict those criteria.
 - **Scope changes:** Amend a requirement explicitly with its reason and stakeholder agreement before treating it as deferred. Never declare an incomplete phase finished because time ran out.
 
-The home server begins with synthetic data and restricted access. Real-data use and internet exposure require the deployment/privacy gates for that use; a home test is not evidence that a rented production server has been secured. Progress is measured by accepted requirements, not a delivery date.
+The first deployment begins with synthetic data and restricted access. Real-data use and internet exposure require the deployment and privacy gates for the target environment. Progress is measured by accepted requirements.
 
 ## Questions for the stakeholder
 

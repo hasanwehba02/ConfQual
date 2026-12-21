@@ -6,6 +6,7 @@ const { renderPdf } = require("../utils/pdfRenderer");
 const { NotFoundError, ServiceUnavailableError, ForbiddenError, ValidationError, ImportFormatError } = require("../utils/appError");
 const { asyncHandler } = require("../middleware/errorHandler");
 const fs = require('fs/promises');
+const stableJson = require('../utils/stableJson');
 
 function auditActorId(req) {
     const value = req.user?.sub || req.authUser?.id;
@@ -195,14 +196,6 @@ async function removeTempUpload(filePath) {
         console.error('Temporary upload cleanup failed');
         return false;
     }
-}
-
-function stableJson(value) {
-    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-    if (value && typeof value === 'object') {
-        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
-    }
-    return JSON.stringify(value);
 }
 
 async function inspectUpload(filePath, mapping, savedSignature) {

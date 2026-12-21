@@ -1,3 +1,4 @@
+const { getHeaderMap } = require("../../utils/excelHelper");
 const { readWorkbook } = require("../workbookReader");
 const mapAuthor = require("../mappers/authorMapper");
 const researcherRepository = require("../../repositories/researcherRepository");
@@ -15,12 +16,7 @@ async function importAuthors(edition, layout) {
     }
     const authorsSheet = workbook.getWorksheet(sheetName);
 
-    const headerMap = {};
-    authorsSheet.getRow(1).eachCell((cell, colNumber) => {
-        if (cell.value) {
-            headerMap[String(cell.value).trim().toLowerCase()] = colNumber;
-        }
-    });
+    const headerMap = getHeaderMap(authorsSheet);
 
     const skipped = {
         blankRow: 0,
