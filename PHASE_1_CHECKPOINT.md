@@ -195,6 +195,12 @@ durability and recovery evidence before stakeholder writes are enabled.
 - OSV initially flagged `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6). The lockfile now
   pins the transitive package to 7.8.6. A fresh scan of 426 locked packages
   found no issues. [Advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+- Docker built local ARM64 image `confqual-phase1:10c74ef`, image ID
+  `sha256:c4a856c5c0e8812090a28a357c85386e041a93bc755fe9475c91b3366c66d9c5`,
+  size 2.75 GB. With container networking disabled and the checksum-verified
+  Chromium seccomp profile, MiniLM returned a real `minilm` result and Chromium
+  produced a valid 8,950-byte PDF. This image is not deployed to Oracle; final
+  Auth, proxy, browser, and recovery checks remain pending.
 - Advisory Knip still reports five unused files, one runtime dependency, one
   development dependency, and 171 exports. These findings were not deleted or
   suppressed. The repository maintainer owns their review.
