@@ -20,11 +20,12 @@ router, gateway, and network attachment were removed after the proof. Use
 synthetic data and existing free-tier capacity only.
 
 **Next:** Verify an exact-artifact recovery with a second authorized operator
-retrieving the key independently. The separate-host synthetic rehearsal measured
-296 seconds to recovery verification and 320 seconds of recovered-data age.
-Agree on key custody, backup storage and retention, acceptable downtime and the
-failure-specific durability requirements. Rehearse reconciliation of interrupted
-saves and the stakeholder notification procedure.
+retrieving the key independently. The chair is a possible second operator once
+access is granted; retrieval is not yet verified. The separate-host synthetic
+rehearsal measured 296 seconds to recovery verification and 320 seconds of
+recovered-data age. The owner aims for zero downtime and accepts the current
+15-minute emergency restore target. Retention remains open. Rehearse
+reconciliation of interrupted saves and the stakeholder notification procedure.
 
 **Before sign-off:** Verify the private Coolify route and report cleanup on the
 selected release, review final Auth and proxy logs after deploying the selected release, and
@@ -156,7 +157,7 @@ PostgreSQL TLS and synthetic write/read-back checks remain open.
 
 | Requirement | Evidence so far | Remaining acceptance evidence |
 |---|---|---|
-| P1-01 Data boundary and offline use | Synthetic sign-in, import, analytics and PDF passed on the isolated Oracle stack. App capture observed only internal packets, and the core Chromium workflow had no cross-origin requests. Authentication email was tested separately through a private inbox. | Review the data-flow inventory against the final release configuration. |
+| P1-01 Data boundary and offline use | Synthetic sign-in, import, analytics and PDF passed on the isolated Oracle stack. App capture observed only internal packets, and the core Chromium workflow had no cross-origin requests. Authentication email was tested separately through a private inbox. The [Phase 1 data-flow inventory](docs/PHASE_1_DATA_FLOW.md) records these paths. | Review the inventory against the selected deployment configuration and repeat the network check on that deployment. |
 | P1-02 Authentication and authorization | Staged sign-in, MFA, logout and invalidated-token rejection passed. Two workspaces were isolated for edition updates, reviewer PDFs and notes. Synthetic invitation and reset delivery, redirects, expiry and replay checks passed. Hosted synthetic lost-factor and recovery checks passed previously. | Repeat the successful desktop Settings note and Auth smoke on the final release, and review that release’s Auth and Coolify logs. The older staging Auth logs contained synthetic emails and need an approved retention policy. |
 | P1-03 Private Linux deployment | Oracle staging ran privately over verified HTTPS with isolated Auth and PostgreSQL, CPU and memory limits, and verified upload cleanup. The actual Coolify proxy passed a temporary certificate-protected route smoke and rejected requests outside the private bridge. | Apply the verified routing pattern to the selected release. Staging had no temporary PDF, XLSX or upload-name files after the drill and restart; Chromium profile residue and interruption/retention checks remain open. |
 | P1-04 Scoped support | Oracle staging passed grant, scope, write denial, natural expiry, revocation and audit. The hosted synthetic drill also passed. | Record the support-audit retention policy and owner. Repeat the release smoke if the selected artifact differs from staging. |

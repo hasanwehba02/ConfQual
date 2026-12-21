@@ -2,12 +2,13 @@
 
 This is a proposed procedure, not evidence of a successful backup or restore.
 Use synthetic data until a recovery drill and the remaining Phase 1 checks pass.
-The owner targets zero downtime and zero loss of acknowledged saves. The owner
-has chosen one recovery operator for now and may add another later. This is an interim operating
-choice, not evidence that an independent key custodian exists. Independent key
-retrieval remains an unverified acceptance gate. Neither target is proven by
-the current architecture. A daily backup alone cannot guarantee zero loss of
-acknowledged saves; failures, upload delays, and detection must be monitored.
+The owner aims for zero downtime and accepts up to 15 minutes for the current
+emergency restore target. This is not evidence of zero-downtime failover. Zero
+loss of acknowledged saves remains a goal for tested database-failure scenarios.
+The owner proposes the conference chair as a second recovery operator once the
+owner receives access. Access and independent key retrieval are not yet verified.
+A daily backup alone cannot guarantee zero loss of acknowledged saves; failures,
+upload delays, and detection must be monitored.
 
 ## Owner-approved provisional targets — 2026-12-21
 
@@ -19,6 +20,15 @@ The measured synthetic restore took 296 seconds with recovered data aged
 320 seconds. This met the time and snapshot-age targets. It used a cached
 application image with a different digest. Zero-loss failure drills remain
 unverified.
+
+## Owner decisions — 2026-12-21
+
+- Aim for zero downtime. Accept up to 15 minutes for the current emergency
+  restore target while working to reduce recovery time.
+- The conference chair is a possible second recovery operator after the owner
+  receives access. Do not count this as independent key retrieval until the
+  chair retrieves and verifies the key without help from the primary operator.
+- Auth log, support-audit, and backup retention periods remain open.
 
 ## Decisions and prerequisites
 
