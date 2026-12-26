@@ -189,7 +189,7 @@ test('operator recovery revokes the database factor binding and legacy approval 
     });
 
     assert.match(message, /all remaining authenticator factors were removed/i);
-    assert.deepEqual(revocations, [[userId, 'operator_factor_recovery']]);
+    assert.deepEqual(revocations, [[userId, 'operator_factor_recovery', { email: 'synthetic.user@example.test' }]]);
     assert.deepEqual(calls.updateUserById[0].attributes.app_metadata, {
         role: 'admin', confqual_access_approved: false,
         confqual_approved_totp_factor_id: null,

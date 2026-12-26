@@ -9,6 +9,8 @@ const issuerUserId = randomUUID();
 const subjectUserId = randomUUID();
 const otherSubjectId = randomUUID();
 const factorId = randomUUID();
+const sessionId = randomUUID();
+const otherSessionId = randomUUID();
 const otherFactorId = randomUUID();
 const email = 'reviewer@example.test';
 
@@ -20,6 +22,17 @@ function fakeDatabase() {
         async query(sql, params) {
             const normalized = sql.replace(/\s+/g, ' ').trim();
             queries.push({ sql: normalized, params });
+            if (normalized.startsWith('UPDATE public.trusted_activation_proof SET revoked_at') && normalized.includes('claimed_by = $1')) {
+                const matched = proofs.filter(row => !row.completed_at && !row.revoked_at &&
+                    (row.claimed_by === params[0] || row.recipient_email === params[1]));
+                for (const row of matched) row.revoked_at = new Date();
+                return { rowCount: matched.length, rows: [] };
+            }
+            if (normalized.startsWith('UPDATE public.trusted_activation_proof SET claimed_session_id')) {
+                const row = proofs.find(candidate => candidate.id === params[0]);
+                row.claimed_session_id = params[1];
+                return { rowCount: 1, rows: [] };
+            }
             if (normalized.startsWith('UPDATE public.trusted_activation_proof SET revoked_at') && params.length === 3) {
                 let rowCount = 0;
                 for (const row of proofs) {
@@ -55,19 +68,22 @@ function fakeDatabase() {
                     row.claimed_by = params[1];
                     row.claimed_at = new Date();
                     row.activation_expires_at = params[2];
+                    row.claimed_session_id = params[3];
                 }
                 return { rowCount: row ? 1 : 0, rows: [] };
             }
             if (normalized.startsWith('SELECT id, scope_kind, scope_id, recipient_email')) {
                 const selected = proofs.filter(row => row.claimed_by === params[0] && row.claimed_at &&
-                    !row.completed_at && !row.revoked_at && row.activation_expires_at > params[1]);
+                    !row.completed_at && !row.revoked_at && row.activation_expires_at > params[1] &&
+                    row.claimed_session_id === params[2]);
                 return { rowCount: selected.length, rows: selected.map(({ id, scope_kind, scope_id,
                     recipient_email, issuer_user_id, claimed_at, activation_expires_at }) => ({ id,
                     scope_kind, scope_id, recipient_email, issuer_user_id, claimed_at, activation_expires_at })) };
             }
             if (normalized.startsWith('SELECT id, activation_expires_at')) {
                 const row = proofs.filter(candidate => candidate.scope_kind === params[0] &&
-                    candidate.scope_id === params[1] && candidate.claimed_by === params[2] && !candidate.revoked_at)
+                    candidate.scope_id === params[1] && candidate.claimed_by === params[2] && !candidate.revoked_at &&
+                    candidate.claimed_session_id === params[3])
                     .sort((a, b) => b.created_at - a.created_at)[0];
                 return { rowCount: row ? 1 : 0, rows: row ? [{ ...row }] : [] };
             }
@@ -168,7 +184,7 @@ test('replacement revokes the previous uncompleted proof for the same invitation
     assert.ok(proofs[0].revoked_at instanceof Date);
     assert.equal(proofs[1].revoked_at, null);
     assert.deepEqual(await service.claim({
-        scopeKind: 'conference_invitation', scopeId, email, subjectUserId, proof: first.proof
+        scopeKind: 'conference_invitation', scopeId, email, subjectUserId, sessionId, proof: first.proof
     }), { claimed: false, alreadyClaimed: false, completed: false });
 });
 
@@ -180,14 +196,14 @@ test('claim is single-use, resumes for the same subject, and exposes pending wor
     });
     const input = { scopeKind: 'native_chair_invitation', scopeId, email, proof: issued.proof };
 
-    assert.deepEqual(await service.claim({ ...input, subjectUserId }), { claimed: true, alreadyClaimed: false, completed: false });
-    assert.deepEqual(await service.claim({ ...input, subjectUserId }), { claimed: true, alreadyClaimed: true, completed: false });
-    assert.deepEqual(await service.claim({ ...input, subjectUserId: otherSubjectId }), { claimed: false, alreadyClaimed: false, completed: false });
-    const pending = await service.getPending(subjectUserId);
+    assert.deepEqual(await service.claim({ ...input, subjectUserId, sessionId }), { claimed: true, alreadyClaimed: false, completed: false });
+    assert.deepEqual(await service.claim({ ...input, subjectUserId, sessionId }), { claimed: true, alreadyClaimed: true, completed: false });
+    assert.deepEqual(await service.claim({ ...input, subjectUserId: otherSubjectId, sessionId }), { claimed: false, alreadyClaimed: false, completed: false });
+    const pending = await service.getPending(subjectUserId, sessionId);
     assert.equal(pending.length, 1);
     assert.equal(pending[0].scope_id, scopeId);
     assert.equal('proof_digest' in pending[0], false);
-    assert.equal((await service.getPending(otherSubjectId)).length, 0);
+    assert.equal((await service.getPending(otherSubjectId, sessionId)).length, 0);
     assert.ok(queries.some(query => query.sql.includes('FOR UPDATE')));
 });
 
@@ -197,7 +213,7 @@ test('claim rejects wrong proof, scope, recipient, expiry, and revocation', asyn
         scopeKind: 'workspace_provision', scopeId, email, issuerUserId,
         expiresAt: new Date('2026-12-25T13:00:00.000Z')
     });
-    const input = { scopeKind: 'workspace_provision', scopeId, email, subjectUserId, proof: issued.proof };
+    const input = { scopeKind: 'workspace_provision', scopeId, email, subjectUserId, sessionId, proof: issued.proof };
 
     assert.deepEqual(await service.claim({ ...input, proof: 'invalid' }), { claimed: false, alreadyClaimed: false, completed: false });
     assert.deepEqual(await service.claim({ ...input, scopeId: randomUUID() }), { claimed: false, alreadyClaimed: false, completed: false });
@@ -212,7 +228,7 @@ test('claim rejects wrong proof, scope, recipient, expiry, and revocation', asyn
     });
     await service.revokeScope({ scopeKind: 'native_reviewer_invitation', scopeId });
     assert.deepEqual(await service.claim({
-        scopeKind: 'native_reviewer_invitation', scopeId, email, subjectUserId, proof: revoked.proof
+        scopeKind: 'native_reviewer_invitation', scopeId, email, subjectUserId, sessionId, proof: revoked.proof
     }), { claimed: false, alreadyClaimed: false, completed: false });
 });
 
@@ -222,11 +238,11 @@ test('claimed activation resumes only within its activation window', async () =>
         scopeKind: 'native_chair_invitation', scopeId, email, issuerUserId,
         expiresAt: new Date('2026-12-25T13:00:00.000Z')
     });
-    const input = { scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, proof: issued.proof };
+    const input = { scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, sessionId, proof: issued.proof };
     assert.equal((await service.claim(input)).claimed, true);
     setNow(new Date('2026-12-25T12:16:00.000Z'));
-    assert.deepEqual(await service.getPending(subjectUserId), []);
-    assert.deepEqual(await service.complete({ scopeKind: input.scopeKind, scopeId, subjectUserId, factorId }),
+    assert.deepEqual(await service.getPending(subjectUserId, sessionId), []);
+    assert.deepEqual(await service.complete({ scopeKind: input.scopeKind, scopeId, subjectUserId, sessionId, factorId }),
         { completed: false, alreadyCompleted: false });
     assert.deepEqual(await service.claim(input), { claimed: false, alreadyClaimed: true, completed: false });
 });
@@ -237,15 +253,15 @@ test('complete records one exact active factor and supports transaction-client r
         scopeKind: 'native_chair_invitation', scopeId, email, issuerUserId,
         expiresAt: new Date('2026-12-25T13:00:00.000Z')
     });
-    await service.claim({ scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, proof: issued.proof });
-    const input = { scopeKind: 'native_chair_invitation', scopeId, subjectUserId, factorId };
+    await service.claim({ scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, sessionId, proof: issued.proof });
+    const input = { scopeKind: 'native_chair_invitation', scopeId, subjectUserId, sessionId, factorId };
 
     assert.deepEqual(await service.complete(input, client), { completed: true, alreadyCompleted: false });
     assert.deepEqual(await service.complete(input), { completed: true, alreadyCompleted: true });
     assert.deepEqual(await service.complete({ ...input, factorId: otherFactorId }), { completed: false, alreadyCompleted: false });
     assert.equal(await service.getPinnedFactorId(subjectUserId), factorId);
     assert.equal(factors.length, 1);
-    assert.deepEqual(await service.getPending(subjectUserId), []);
+    assert.deepEqual(await service.getPending(subjectUserId, sessionId), []);
 });
 
 test('a user cannot complete another active factor binding without explicit revocation', async () => {
@@ -254,17 +270,17 @@ test('a user cannot complete another active factor binding without explicit revo
         scopeKind: 'native_chair_invitation', scopeId, email, issuerUserId,
         expiresAt: new Date('2026-12-25T13:00:00.000Z')
     });
-    await service.claim({ scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, proof: first.proof });
-    await service.complete({ scopeKind: 'native_chair_invitation', scopeId, subjectUserId, factorId });
+    await service.claim({ scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, sessionId, proof: first.proof });
+    await service.complete({ scopeKind: 'native_chair_invitation', scopeId, subjectUserId, sessionId, factorId });
 
     const nextScopeId = randomUUID();
     const second = await service.issue({
         scopeKind: 'conference_invitation', scopeId: nextScopeId, email, issuerUserId,
         expiresAt: new Date('2026-12-25T13:00:00.000Z')
     });
-    await service.claim({ scopeKind: 'conference_invitation', scopeId: nextScopeId, email, subjectUserId, proof: second.proof });
+    await service.claim({ scopeKind: 'conference_invitation', scopeId: nextScopeId, email, subjectUserId, sessionId, proof: second.proof });
     assert.deepEqual(await service.complete({
-        scopeKind: 'conference_invitation', scopeId: nextScopeId, subjectUserId, factorId: otherFactorId
+        scopeKind: 'conference_invitation', scopeId: nextScopeId, subjectUserId, sessionId, factorId: otherFactorId
     }), { completed: false, alreadyCompleted: false });
     assert.equal(await service.getPinnedFactorId(subjectUserId), factorId);
     assert.equal(factors.filter(row => !row.revoked_at).length, 1);
@@ -276,8 +292,8 @@ test('factor revocation is explicit and does not occur when an invitation scope 
         scopeKind: 'native_chair_invitation', scopeId, email, issuerUserId,
         expiresAt: new Date('2026-12-25T13:00:00.000Z')
     });
-    await service.claim({ scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, proof: issued.proof });
-    await service.complete({ scopeKind: 'native_chair_invitation', scopeId, subjectUserId, factorId });
+    await service.claim({ scopeKind: 'native_chair_invitation', scopeId, email, subjectUserId, sessionId, proof: issued.proof });
+    await service.complete({ scopeKind: 'native_chair_invitation', scopeId, subjectUserId, sessionId, factorId });
     assert.equal(await service.revokeScope({ scopeKind: 'native_chair_invitation', scopeId }), 0);
     assert.equal(await service.getPinnedFactorId(subjectUserId), factorId);
     assert.equal(await service.revokeUserFactor(subjectUserId, ' lost_factor '), 1);
@@ -304,4 +320,40 @@ test('invalid activation parameters fail before storage is touched', async () =>
         expiresAt: new Date('2026-12-25T14:00:00.000Z')
     }), /lifetime cannot exceed one hour/);
     assert.equal(queries.length, 0);
+});
+
+test('only the session that presented the code can finish activation', async () => {
+    const { service } = setup();
+    const scope = { scopeKind: 'conference_invitation', scopeId };
+    const issued = await service.issue({ ...scope, email, issuerUserId, expiresAt: new Date('2026-12-25T13:00:00.000Z') });
+    await service.claim({ ...scope, email, subjectUserId, sessionId, proof: issued.proof });
+
+    assert.deepEqual(await service.getPending(subjectUserId, otherSessionId), []);
+    assert.deepEqual(await service.complete({ ...scope, subjectUserId, sessionId: otherSessionId, factorId: otherFactorId }),
+        { completed: false, alreadyCompleted: false });
+    assert.equal(await service.getPinnedFactorId(subjectUserId), null);
+
+    // Signing in again and presenting the code moves the activation to the new session.
+    assert.deepEqual(await service.claim({ ...scope, email, subjectUserId, sessionId: otherSessionId, proof: issued.proof }),
+        { claimed: true, alreadyClaimed: true, completed: false });
+    assert.deepEqual(await service.getPending(subjectUserId, sessionId), []);
+    assert.equal((await service.complete({ ...scope, subjectUserId, sessionId: otherSessionId, factorId })).completed, true);
+});
+
+test('recovery revokes every outstanding code for the account', async () => {
+    const { service } = setup();
+    const expiresAt = new Date('2026-12-25T13:00:00.000Z');
+    const claimedScope = { scopeKind: 'conference_invitation', scopeId };
+    const unusedScope = { scopeKind: 'native_chair_invitation', scopeId };
+    const claimed = await service.issue({ ...claimedScope, email, issuerUserId, expiresAt });
+    const unused = await service.issue({ ...unusedScope, email, issuerUserId, expiresAt });
+    const unrelated = await service.issue({ ...unusedScope, scopeId: otherFactorId, email: 'other@example.test', issuerUserId, expiresAt });
+    await service.claim({ ...claimedScope, email, subjectUserId, sessionId, proof: claimed.proof });
+
+    await service.revokeUserFactor(subjectUserId, 'operator_factor_recovery', { email: ' Reviewer@Example.Test ' });
+    assert.deepEqual(await service.getPending(subjectUserId, sessionId), []);
+    assert.equal((await service.complete({ ...claimedScope, subjectUserId, sessionId, factorId })).completed, false);
+    assert.equal((await service.claim({ ...unusedScope, email, subjectUserId, sessionId, proof: unused.proof })).claimed, false);
+    assert.equal((await service.claim({ ...unusedScope, scopeId: otherFactorId, email: 'other@example.test',
+        subjectUserId: otherSubjectId, sessionId, proof: unrelated.proof })).claimed, true);
 });

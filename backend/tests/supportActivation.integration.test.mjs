@@ -72,11 +72,11 @@ test('customer-authorized support grant opens identity-bound MFA activation and 
         });
         await activationService.claim({
             scopeKind: 'workspace_provision', scopeId: workspaceId,
-            email: `admin-${adminId}@example.test`, subjectUserId: adminId, proof: adminProof.proof
+            email: `admin-${adminId}@example.test`, subjectUserId: adminId, sessionId: adminSessionId, proof: adminProof.proof
         });
         await activationService.complete({
             scopeKind: 'workspace_provision', scopeId: workspaceId,
-            subjectUserId: adminId, factorId
+            subjectUserId: adminId, sessionId: adminSessionId, factorId
         });
         const adminApp = appModule.createApp({
             authMiddleware(req, _res, next) {
@@ -134,7 +134,7 @@ test('customer-authorized support grant opens identity-bound MFA activation and 
         assert.equal((await request('/claim', 'other', { proof: grant.activationProof.proof })).status, 404);
         const claim = await request('/claim', 'support', { proof: grant.activationProof.proof });
         assert.equal(claim.status, 200);
-        assert.equal((await activationService.getPending(supportId)).length, 1);
+        assert.equal((await activationService.getPending(supportId, sessionId)).length, 1);
 
         sessionFactors.set(sessionId, supportFactorId);
         const complete = await request('/complete', 'support', { factorId: supportFactorId });

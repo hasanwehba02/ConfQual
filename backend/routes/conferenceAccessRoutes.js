@@ -447,14 +447,23 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                     WHERE (lead.workspace_id, lead.conference_id) = (i.workspace_id, i.conference_id)
                       AND lead.user_id = i.invited_by AND lead.role = 'lead_chair'
                   )
-                RETURNING i.workspace_id, i.conference_id, i.role`,
+                RETURNING i.workspace_id, i.conference_id, i.role, i.invited_by`,
             [invitationId, email, req.user.sub]);
             if (!invite) throw new NotFoundError('Invitation not found');
             const result = await client.query(`
                 INSERT INTO conference_member (workspace_id, conference_id, user_id, role)
                 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
             [invite.workspace_id, invite.conference_id, req.user.sub, invite.role]);
-            if (!result.rowCount) throw new AppError('You already have a role in this conference', 409);
+            if (result.rowCount) return;
+            const member = [invite.workspace_id, invite.conference_id, req.user.sub];
+            const upgraded = invite.role === 'chair' && (await client.query(`
+                UPDATE conference_member SET role = 'chair'
+                WHERE workspace_id = $1 AND conference_id = $2 AND user_id = $3 AND role = 'viewer'`, member)).rowCount;
+            if (!upgraded) throw new AppError('You already have a role in this conference', 409);
+            await client.query(`
+                INSERT INTO conference_member_change
+                    (workspace_id, conference_id, member_user_id, actor_user_id, previous_role, new_role)
+                VALUES ($1, $2, $3, $4, 'viewer', 'chair')`, [...member, invite.invited_by]);
         });
         res.status(204).end();
     }));

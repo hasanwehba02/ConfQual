@@ -67,7 +67,7 @@ async function changeTrustedAuth(admin, { action, userId, factorId, confirmIdent
             recoveryFailures.push(error);
         }
         try {
-            await activationService.revokeUserFactor(userId, 'operator_factor_recovery');
+            await activationService.revokeUserFactor(userId, 'operator_factor_recovery', { email: user.email || null });
         } catch (error) {
             recoveryFailures.push(error);
         }

@@ -40,7 +40,7 @@ async function getAuthContext(req, res, next) {
             ? await db.getSessionFactorId(req.user.session_id, req.user.sub)
             : null;
         const pendingActivation = mfaRequired && !approvedFactorId && !factorConflict
-            ? await activationProofService.getPending(req.user.sub)
+            ? await activationProofService.getPending(req.user.sub, req.user.session_id)
             : [];
         res.json({
             id: req.user.sub,

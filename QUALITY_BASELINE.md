@@ -5,9 +5,9 @@
 The access work was integrated onto `phase-2-complete` (`537c0f9`), including its
 dependency fixes. This supersedes the December 25 release blocker below.
 
-- Backend suite: **401 passed, 0 failed, 0 skipped** on a fresh disposable
-  PostgreSQL 16 database with migrations 001–022, on Node 26.8.2 only. CI covers
-  Node 22 and 24 and has not run on this candidate. ESLint passed.
+- Backend suite: **404 passed, 0 failed, 0 skipped** on a fresh disposable
+  PostgreSQL 16 database with migrations 001–022. ESLint passed. GitHub CI has
+  not run on this candidate.
 - OSV-Scanner: no known vulnerabilities in 426 npm and nine Python packages. The
   December 25 scan covered only npm; the hook and both workflows now scan
   both files explicitly.

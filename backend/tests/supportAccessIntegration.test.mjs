@@ -33,6 +33,9 @@ test('support grants enforce identity, scope, revocation and database read-only 
         assert.deepEqual(activation.rows[0], {
             scope_kind: 'support_grant', scope_id: grant.id, recipient_email: 'support@example.test', issuer_user_id: adminUserId
         });
+        await db.query("UPDATE workspace_member SET role = 'viewer' WHERE workspace_id = $1 AND user_id = $2", [workspaceId, adminUserId]);
+        assert.equal(await support.authorizeRequest(request), null, 'a grant must not outlive its issuer\'s admin role');
+        await db.query("UPDATE workspace_member SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2", [workspaceId, adminUserId]);
         await assert.rejects(db.withReadOnlyWorkspace(workspaceId, () => db.query(
             'INSERT INTO conference_series (name, acronym) VALUES ($1, $2)', ['denied', 'D']
         )), /read-only/i);

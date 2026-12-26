@@ -14,6 +14,23 @@ Integrated onto `phase-2-complete` (`537c0f9`) on branch `phase-3`. Test evidenc
   request still requires the bound factor on the server.
 - Support operators who also hold a workspace or conference role can open the
   support view after MFA. Leaving that view signs them out.
+- Only the sign-in session that presented an activation code can bind an
+  authenticator. Previously, another session with the same password could bind
+  its own during the 15-minute window.
+- Operator recovery cancels the account's outstanding activation codes.
+- A viewer who accepts a chair invitation is upgraded, with an audit record.
+- A support grant stops working when its issuer loses the admin role.
+
+Owner decisions still open:
+
+- A code from any conference invitation binds an authenticator for the whole
+  account, including a workspace admin role. Someone who can issue an invitation
+  and also knows an unenrolled admin's password could use this. After recovery,
+  a new invitation can likewise enroll without operator setup.
+- Accounts that signed in to the Phase 2 app may own an automatically created
+  admin workspace. They need an activation code even when invited as viewers.
+- Lead-chair roles have no transfer or removal in the app, including for a
+  removed workspace admin. The README documents the database step.
 
 Chrome journeys passed against the real app and PostgreSQL with a simulated Auth
 provider: viewer, first-time chair, returning chair, viewer with a pending chair

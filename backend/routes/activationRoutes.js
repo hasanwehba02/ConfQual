@@ -139,6 +139,7 @@ function createActivationRouter({
                 scopeId: scope.scope_id,
                 email,
                 subjectUserId,
+                sessionId: req.user.session_id,
                 proof
             }, client);
             if (!claimed.claimed) throw invalidActivation();
@@ -163,7 +164,7 @@ function createActivationRouter({
         if (sessionFactorId !== factorId) throw new AppError('A verified authenticator session is required.', 403);
 
         const completed = await database.withTransaction(async client => {
-            const pending = await activationService.getPending(subjectUserId, client);
+            const pending = await activationService.getPending(subjectUserId, req.user.session_id, client);
             for (const scope of pending) {
                 if (scope.recipient_email !== email || !await liveScope(client, scope, email, subjectUserId)) {
                     await activationService.revokeScope({ scopeKind: scope.scope_kind, scopeId: scope.scope_id }, client);
@@ -173,6 +174,7 @@ function createActivationRouter({
                     scopeKind: scope.scope_kind,
                     scopeId: scope.scope_id,
                     subjectUserId,
+                    sessionId: req.user.session_id,
                     factorId
                 }, client);
                 if (result.completed) return true;

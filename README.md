@@ -51,8 +51,9 @@ Users can create an email/password sign-in identity from ConfQual. Registration
 does not create a workspace or grant a conference role. Access comes from a
 verified conference invitation and its admission rules. Workspace
 administrators are provisioned explicitly with
-`node backend/scripts/provisionWorkspace.js <auth-user-uuid>` after the
-workspace schema is installed. The CLI checks the confirmed Auth identity and
+`node --env-file=backend/.env backend/scripts/provisionWorkspace.js <auth-user-uuid>`
+from the repository root after the workspace schema is installed, with
+`SUPABASE_SECRET_KEY` set only in that shell. The CLI checks the confirmed Auth identity and
 workspace ownership, then prints a one-hour MFA activation code once for
 handoff through a separate trusted channel. Workspace memberships hold
 `admin`, `chair`, or `viewer` roles. Conference invitation access is separate
@@ -103,7 +104,7 @@ Ctrl+C when finished. Treat its launch link as private while it is running.
 The Terminal commands remain available if needed. First authorize setup:
 
 ```bash
-node backend/scripts/manageTrustedAuth.js setup <supabase-user-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js setup <supabase-user-id>
 ```
 
 Stay with the identity-verified user through authenticator enrollment and code
@@ -111,17 +112,17 @@ verification. Then list their verified factor IDs and approve the exact factor
 they enrolled:
 
 ```bash
-node backend/scripts/manageTrustedAuth.js factors <supabase-user-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js factors <supabase-user-id>
 
-node backend/scripts/manageTrustedAuth.js approve <supabase-user-id> <verified-totp-factor-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js approve <supabase-user-id> <verified-totp-factor-id>
 ```
 
 If an authenticator is lost, verify the person again through that separate
-channel. This clears access and setup approval and removes any remaining
-factors, including when the lost factor is already absent:
+channel. This clears access and setup approval, cancels unused activation codes, and
+removes any remaining factors, including when the lost factor is already absent:
 
 ```bash
-node backend/scripts/manageTrustedAuth.js recover <supabase-user-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js recover <supabase-user-id>
 ```
 
 Then repeat `setup`, supervise replacement enrollment, and run `approve` with
@@ -163,12 +164,23 @@ psql "$DATABASE_URL" -f database/migrations/021_native_reviewers_up.sql
 psql "$DATABASE_URL" -f database/migrations/022_trusted_activation_proofs_up.sql
 ```
 
-Migration 010 creates the conference membership table for Phase 3 development.
-The application continues to use workspace membership for access.
+To upgrade an existing database, back it up, apply the migrations it is missing
+in order, and only then deploy this version. Sign-in reads tables created by
+migrations 010-022, so deploying first makes every sign-in fail. These migrations
+have no downgrade scripts. To roll back, redeploy the previous version and leave
+the new tables in place; people who enrolled with an activation code then need
+operator approval again.
+
+The tables added by migrations 010-022 use forced row-level security without
+policies. The base role in `DATABASE_URL` must be able to bypass row-level
+security, as Supabase's `postgres` role can. `confqual_app` cannot read them.
+
+Removing a workspace admin does not remove a lead-chair role they hold in a
+conference. Delete their `conference_member` rows for that workspace as well.
 
 The workspace migration preserves existing rows inside a legacy workspace.
 Ordinary sign-in does not provision new workspaces or memberships. Use
-`node backend/scripts/provisionWorkspace.js <auth-user-uuid>` only after an
+`node --env-file=backend/.env backend/scripts/provisionWorkspace.js <auth-user-uuid>` only after an
 operator verifies the intended identity. Run the migration before deploying
 workspace-aware code.
 

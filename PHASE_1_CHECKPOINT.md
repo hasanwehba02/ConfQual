@@ -4,7 +4,7 @@
 
 The revised invitation-based access path, single-use activation proof,
 exact-factor MFA checks, and restricted operator recovery are implemented
-locally. The full PostgreSQL-backed suite passed **401 tests with no failures
+locally. The full PostgreSQL-backed suite passed **404 tests with no failures
 or skips**, and ESLint passed. This does not complete P1-02 hosted Auth and
 browser acceptance. Provider signup/redirect configuration and the deployed
 session-factor lookup remain unverified.

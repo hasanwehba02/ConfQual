@@ -211,7 +211,7 @@ test('auth context reads only active identity-bound grants without creating work
             if (req.get('authorization') !== 'Bearer chair') {
                 return res.status(401).json({ error: 'Authentication required' });
             }
-            req.user = { sub: identities.legacyChair, aal: 'aal1', amr: [] };
+            req.user = { sub: identities.legacyChair, session_id: randomUUID(), aal: 'aal1', amr: [] };
             req.authUser = {
                 id: identities.legacyChair,
                 email: 'chair-context@example.test',

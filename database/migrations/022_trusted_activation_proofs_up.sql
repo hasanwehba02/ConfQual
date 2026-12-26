@@ -16,6 +16,8 @@ CREATE TABLE public.trusted_activation_proof (
     proof_digest BYTEA NOT NULL UNIQUE CHECK (octet_length(proof_digest) = 32),
     expires_at TIMESTAMPTZ NOT NULL,
     claimed_by UUID,
+    -- Only the sign-in session that presented the code may bind an authenticator.
+    claimed_session_id UUID,
     claimed_at TIMESTAMPTZ,
     activation_expires_at TIMESTAMPTZ,
     completed_factor_id UUID,
@@ -23,6 +25,7 @@ CREATE TABLE public.trusted_activation_proof (
     revoked_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CHECK ((claimed_by IS NULL) = (claimed_at IS NULL)),
+    CHECK ((claimed_by IS NULL) = (claimed_session_id IS NULL)),
     CHECK ((claimed_at IS NULL) = (activation_expires_at IS NULL)),
     CHECK ((completed_factor_id IS NULL) = (completed_at IS NULL)),
     CHECK (completed_at IS NULL OR claimed_at IS NOT NULL),

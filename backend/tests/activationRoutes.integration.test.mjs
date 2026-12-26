@@ -29,6 +29,7 @@ test('activation proof routes bind to the live invite and exact verified session
     const subjectId = randomUUID();
     const otherId = randomUUID();
     const sessionId = randomUUID();
+    const attackerSessionId = randomUUID();
     const factorId = randomUUID();
     const workspaceName = `activation-route-${workspaceId}`;
     const inviteIds = [];
@@ -75,15 +76,16 @@ test('activation proof routes bind to the live invite and exact verified session
     app.use(express.json());
     app.use('/api/auth/activation', (req, res, next) => {
         const token = req.get('authorization')?.slice('Bearer '.length);
-        if (!['chair', 'other', 'unverified', 'aal1'].includes(token)) {
+        if (!['chair', 'other', 'unverified', 'aal1', 'attacker'].includes(token)) {
             return res.status(401).json({ error: 'Authentication required' });
         }
-        const isChair = token === 'chair' || token === 'aal1';
+        const isChair = ['chair', 'aal1', 'attacker'].includes(token);
+        const hasTotp = ['chair', 'attacker'].includes(token);
         req.user = {
             sub: isChair ? subjectId : otherId,
-            session_id: sessionId,
-            aal: token === 'chair' ? 'aal2' : 'aal1',
-            amr: token === 'chair' ? [{ method: 'totp' }] : []
+            session_id: token === 'attacker' ? attackerSessionId : sessionId,
+            aal: hasTotp ? 'aal2' : 'aal1',
+            amr: hasTotp ? [{ method: 'totp' }] : []
         };
         req.authUser = {
             id: req.user.sub,
@@ -94,7 +96,7 @@ test('activation proof routes bind to the live invite and exact verified session
     }, createActivationRouter({
         database: db,
         activationService,
-        getSessionFactorId: async () => sessionFactors.get(sessionId) || null
+        getSessionFactorId: async id => sessionFactors.get(id) || null
     }));
     app.use(errorHandler);
     server = http.createServer(app);
@@ -123,9 +125,15 @@ test('activation proof routes bind to the live invite and exact verified session
     const claim = await request('/claim', 'chair', { proof: issued.proof });
     assert.equal(claim.status, 200);
     assert.deepEqual(await claim.json(), { claimed: true, alreadyClaimed: false, completed: false });
-    assert.equal((await activationService.getPending(subjectId)).length, 1);
+    assert.equal((await activationService.getPending(subjectId, sessionId)).length, 1);
     assert.deepEqual(await (await request('/claim', 'other', { proof: issued.proof })).json(),
         { error: 'Activation proof not found or no longer valid.' });
+
+    // Someone who knows the password can hold a second session with their own authenticator.
+    const attackerFactorId = randomUUID();
+    sessionFactors.set(attackerSessionId, attackerFactorId);
+    assert.equal((await request('/complete', 'attacker', { factorId: attackerFactorId })).status, 404);
+    assert.equal(await activationService.getPinnedFactorId(subjectId), null);
 
     const noMfa = await request('/complete', 'aal1', { factorId });
     assert.equal(noMfa.status, 403);

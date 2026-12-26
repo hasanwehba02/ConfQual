@@ -674,9 +674,27 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.ok(new Date(chairInvite.activationProof.expiresAt).getTime() - Date.now() > 59 * 60 * 1000);
     const listedChairInvite = await fetch(outgoing, { headers: leadHeaders }).then(response => response.json());
     assert.equal(Object.hasOwn(listedChairInvite.find(row => row.id === chairInvite.id), 'activationProof'), false);
-    assert.equal((await fetch(`${outgoing}/${chairInvite.id}`, { method: 'DELETE', headers: leadHeaders })).status, 204);
+    // An existing viewer who accepts a chair invitation is upgraded, with an audit record.
+    assert.equal((await accept(chairInvite.id)).status, 204);
+    const memberRole = async () => (await db.query(`SELECT role FROM conference_member
+        WHERE workspace_id = $1 AND conference_id = $2 AND user_id = $3`,
+    [sharedWorkspaceId, primary.conferenceId, viewerUserId])).rows[0].role;
+    assert.equal(await memberRole(), 'chair');
+    const { rows: [upgrade] } = await db.query(`SELECT actor_user_id, previous_role, new_role FROM conference_member_change
+        WHERE workspace_id = $1 AND conference_id = $2 AND member_user_id = $3 ORDER BY changed_at DESC LIMIT 1`,
+    [sharedWorkspaceId, primary.conferenceId, viewerUserId]);
+    assert.deepEqual(upgrade, { actor_user_id: chairUserId, previous_role: 'viewer', new_role: 'chair' });
+    assert.equal((await createInvite(leadHeaders, 'viewer')).status, 204);
+    const [downgrade] = await listIncoming();
+    assert.equal((await accept(downgrade.id)).status, 409);
+    assert.equal(await memberRole(), 'chair');
+    assert.equal((await fetch(`${outgoing}/${downgrade.id}`, { method: 'DELETE', headers: leadHeaders })).status, 204);
+    assert.equal((await edit(primary, viewerUserId, 'PATCH', 'viewer')).status, 204);
+
+    const revocable = await (await createInvite(leadHeaders, 'chair')).json();
+    assert.equal((await fetch(`${outgoing}/${revocable.id}`, { method: 'DELETE', headers: leadHeaders })).status, 204);
     const { rows: [revokedChairProof] } = await db.query(`SELECT revoked_at FROM trusted_activation_proof
-        WHERE scope_kind = 'conference_invitation' AND scope_id = $1`, [chairInvite.id]);
+        WHERE scope_kind = 'conference_invitation' AND scope_id = $1`, [revocable.id]);
     assert.ok(revokedChairProof.revoked_at instanceof Date);
 
     const setupUrl = `${accessUrl}/lead-chair-setup`;

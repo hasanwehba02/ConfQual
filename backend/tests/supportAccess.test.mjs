@@ -134,6 +134,20 @@ test('access requires matching actor, active grant, and scope and writes an audi
         assert.equal(queries.length, 3);
 });
 
+test('a maximum-length support grant tolerates a database clock ahead of the app', async () => {
+    const client = { query: async sql => sql.includes('FROM workspace_member')
+        ? { rowCount: 1, rows: [] }
+        : { rows: [{ id: grantId, expires_at: new Date(Date.now() + 60 * 60 * 1000 + 5000) }] } };
+    let lifetime;
+    await createGrant({
+        workspaceId, actorUserId: adminUserId,
+        input: { supportUserId, supportUserEmail: 'support@example.test', expiresInMinutes: 60, scopes: ['analytics:read'] }
+    }, { withTransaction: async callback => callback(client) }, {
+        issue: async input => { lifetime = input.expiresAt.getTime() - Date.now(); return { proof: 'p' }; }
+    });
+    assert.ok(lifetime > 59 * 60 * 1000 && lifetime <= 60 * 60 * 1000);
+});
+
 test('revocation is scoped to the customer workspace and audited', async () => {
     const queries = [];
     const transactionClient = {

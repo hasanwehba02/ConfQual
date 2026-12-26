@@ -124,7 +124,7 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
             if (!signal.aborted) {
                 if (options.method === 'POST') inviteForm.reset();
                 await loadRoster();
-                if (options.method === 'POST') status.textContent = activationStatus(result, 'Invitation sent.');
+                if (options.method === 'POST') status.textContent = activationStatus(result, 'Invitation created. ConfQual does not email it, so ask them to sign in with this address.');
             }
         } catch (error) {
             if (!signal.aborted) status.textContent = error.message;

@@ -50,7 +50,8 @@ async function createGrant({ workspaceId, actorUserId, input }, database = db, a
             scopeId: row.id,
             email: recipientEmail,
             issuerUserId: actorUserId,
-            expiresAt: new Date(row.expires_at)
+            // The database clock may be slightly ahead of this one.
+            expiresAt: new Date(Math.min(new Date(row.expires_at).getTime(), Date.now() + 60 * 60 * 1000))
         }, client);
         return { ...row, activationProof };
     });
@@ -116,6 +117,11 @@ async function authorizeRequest({ token, actorUserId, scope, method, path }, dat
              FROM support_grant
              WHERE token_hash = $1 AND support_user_id = $2
                AND revoked_at IS NULL AND expires_at > now()
+               AND EXISTS (
+                   SELECT 1 FROM workspace_member issuer
+                   WHERE issuer.workspace_id = support_grant.workspace_id
+                     AND issuer.user_id = support_grant.created_by_user_id AND issuer.role = 'admin'
+               )
              FOR UPDATE`,
             [hash, actorUserId]
         );
