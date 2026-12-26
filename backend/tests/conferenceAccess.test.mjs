@@ -691,6 +691,19 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.equal((await fetch(`${outgoing}/${downgrade.id}`, { method: 'DELETE', headers: leadHeaders })).status, 204);
     assert.equal((await edit(primary, viewerUserId, 'PATCH', 'viewer')).status, 204);
 
+    // A role decision cancels invitations sent before it, so an old one cannot undo it.
+    for (const [method, role] of [['PATCH', 'viewer'], ['DELETE', null]]) {
+        const stale = await (await createInvite(leadHeaders, 'chair')).json();
+        assert.equal((await edit(primary, viewerUserId, 'PATCH', 'chair')).status, 200);
+        assert.equal((await edit(primary, viewerUserId, method, role)).status, 204);
+        assert.deepEqual(await listIncoming(), []);
+        assert.equal((await accept(stale.id)).status, 404, `stale invitation after ${method}`);
+        assert.equal((await claimCode(stale.activationProof.proof)).status, 404);
+    }
+    assert.equal((await createInvite(leadHeaders)).status, 204);
+    const [rejoin] = await listIncoming();
+    assert.equal((await accept(rejoin.id)).status, 204);
+
     const revocable = await (await createInvite(leadHeaders, 'chair')).json();
     assert.equal((await fetch(`${outgoing}/${revocable.id}`, { method: 'DELETE', headers: leadHeaders })).status, 204);
     const { rows: [revokedChairProof] } = await db.query(`SELECT revoked_at FROM trusted_activation_proof

@@ -18,7 +18,8 @@ Integrated onto `phase-2-complete` (`537c0f9`) on branch `phase-3`. Test evidenc
   authenticator. Previously, another session with the same password could bind
   its own during the 15-minute window.
 - Operator recovery cancels the account's outstanding activation codes.
-- A viewer who accepts a chair invitation is upgraded, with an audit record.
+- A viewer who accepts a chair invitation is upgraded, with an audit record. A
+  later role change or removal cancels that person's pending invitations.
 - A support grant stops working when its issuer loses the admin role.
 
 Owner decisions still open:

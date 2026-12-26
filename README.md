@@ -168,15 +168,19 @@ To upgrade an existing database, back it up, apply the migrations it is missing
 in order, and only then deploy this version. Sign-in reads tables created by
 migrations 010-022, so deploying first makes every sign-in fail. These migrations
 have no downgrade scripts. To roll back, redeploy the previous version and leave
-the new tables in place; people who enrolled with an activation code then need
-operator approval again.
+the new tables in place. The previous version requires operator approval for
+everyone, including viewers and people who enrolled with an activation code. It
+does not recognize conference-only access, and it creates an admin workspace for
+anyone who signs in without one. Turn off public signup before rolling back.
 
 The tables added by migrations 010-022 use forced row-level security without
 policies. The base role in `DATABASE_URL` must be able to bypass row-level
 security, as Supabase's `postgres` role can. `confqual_app` cannot read them.
 
 Removing a workspace admin does not remove a lead-chair role they hold in a
-conference. Delete their `conference_member` rows for that workspace as well.
+conference. Delete their `conference_member` rows for that workspace as well,
+and revoke any pending invitations, accepted chair invitations and reviewer
+appointments they hold there.
 
 The workspace migration preserves existing rows inside a legacy workspace.
 Ordinary sign-in does not provision new workspaces or memberships. Use

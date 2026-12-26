@@ -554,6 +554,20 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         res.json(rows);
     }));
 
+    // A role change or removal settles the member's access. Cancel invitations sent
+    // before it, so accepting an old one cannot restore the previous role.
+    async function revokePendingInvitations(client, target) {
+        const { rows } = await client.query(`
+            UPDATE conference_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+            WHERE workspace_id = $1 AND conference_id = $2 AND status = 'pending' AND email IN (
+                SELECT email FROM conference_invitation
+                WHERE workspace_id = $1 AND conference_id = $2 AND accepted_by = $3 AND status = 'accepted'
+            ) RETURNING id`, target);
+        for (const { id } of rows) {
+            await activationProofService.revokeScope({ scopeKind: 'conference_invitation', scopeId: id }, client);
+        }
+    }
+
     // A promoted viewer needs the same one-time code as an invited chair to bind
     // their authenticator. Record the promotion as an accepted chair invitation so
     // activation rechecks the lead's authority and the member's current role.
@@ -613,6 +627,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 INSERT INTO conference_member_change
                     (workspace_id, conference_id, member_user_id, actor_user_id, previous_role, new_role)
                 VALUES ($1, $2, $3, $4, $5, $6)`, [...target, actorId, member.role, role]);
+            await revokePendingInvitations(client, target);
             return role === 'chair' ? issuePromotionProof(client, target, actorId) : null;
         });
         if (!activationProof) return res.status(204).end();
