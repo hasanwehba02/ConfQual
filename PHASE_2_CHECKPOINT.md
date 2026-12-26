@@ -1,6 +1,6 @@
 # Phase 2 checkpoint — 2026-11-28
 
-The Phase 2 features and acceptance checks are implemented locally. The guided upload workflow and reusable mappings are live on Heroku at `07b9802`. The full Phase 2 release requires migrations 006 through 009. [Phase 2 roadmap](PRODUCT_ROADMAP.md#phase-2--imports-and-trustworthy-analytics)
+Phase 2 merged to `main` at `27203b8f` with the same source tree as the tested release candidate `ca5d3f1`. Hosted Supabase has migrations 006 through 009. Heroku serves the Phase 2 upload script. [Phase 2 roadmap](PRODUCT_ROADMAP.md#phase-2--imports-and-trustworthy-analytics)
 
 ## Completed
 
@@ -29,8 +29,19 @@ The Phase 2 features and acceptance checks are implemented locally. The guided u
 - The combined Phase 2 Chrome smoke test covered confirmed upload, import history after reload, action resolution and reopening, local sentiment settings, chair/viewer field visibility, filtering, and formula-safe CSV.
 - The final release snapshot passed all 297 backend tests on both Node 22.23.2 and Node 24.3.0, with zero failures or skips. PostgreSQL 16 verified the upgrade from a seeded migration 005 database and a fresh installation. All new data tables use forced row-level security and deny reads by the public Data API roles. Gitleaks, the duplication check, and OSV-Scanner passed. Knip findings remain advisory.
 
-## Resume here
+- On 2026-11-30, the release candidate passed all 297 backend tests on Node 22 with a seeded PostgreSQL 17 upgrade and on Node 24 with a fresh PostgreSQL 16 installation. Both runs had zero failures and zero skips. Lint, Gitleaks, jscpd, and OSV-Scanner passed. A local Playwright smoke test with synthetic chair and viewer roles covered guided import, persistent import history, action resolution and reopening, sentiment settings, and custom field visibility, filtering, and CSV export.
+- After the local checks passed, migrations 006–009 committed to hosted Supabase in one transaction. A separate connection verified forced row-level security on all six new tables, application grants, and denial of access to the public Data API roles. The application role still uses the existing legacy workspace fallback when no workspace is set. Explicitly selecting a different workspace hid the fallback workspace's roster and Phase 2 data.
+- GitHub CI, Gitleaks, Knip, and jscpd passed on merge commit `27203b8f`. Heroku returned HTTP 200 for the upload script, and it matched the tested source. [Merge PR](https://github.com/hasanwehba02/ConfQual/pull/4) · [GitHub CI](https://github.com/hasanwehba02/ConfQual/actions/runs/46311523177)
 
+## Deferred hosted acceptance
+
+On 2026-11-30, the owner confirmed the live admin view and a completed import with 111 papers and 207 reviews. The signed-in chair and viewer checks are pending. The owner chose to start Phase 3 and return to this test once the Members page can assign both roles from ConfQual.
+
+1. In a dedicated test workspace, use Members to grant separate test accounts chair and viewer access to the same synthetic conference. Complete operator approval and sign in as each account in separate browser sessions.
+2. As chair, preview and confirm a synthetic workbook with a chairs-only custom field. After reloading, confirm the final counts in Recent imports and the field in Paper Explorer and CSV. Resolve and reopen a test alert and confirm both events in History.
+3. As viewer, open the same edition. Confirm that the chairs-only field is absent from Paper Explorer and CSV and that the viewer cannot change Action Center items. Record the deployed commit and results here before closing Phase 2 acceptance.
+
+[Phase 3 Members implementation](PHASE_3_CHECKPOINT.md)
 1. The newer Phase 3 worktree checkpoint records that migrations 006–009 were applied and the release merged at `27203b8f` on 2026-11-30. The hosted chair and viewer acceptance remains pending. Consult `.worktrees/phase-3/PHASE_2_CHECKPOINT.md` for the recorded release evidence before making further hosted changes.
 2. Resume Phase 3 with conference setup and the role assignment screen and API. Phase 2 field visibility and action permissions use the existing `admin`, `chair`, and `viewer` workspace roles. [Phase 3 roadmap](PRODUCT_ROADMAP.md#phase-3--conference-setup-identities-and-submission)
 
@@ -44,6 +55,14 @@ export. Hosted browser acceptance remains pending.
 
 Phase 1 acceptance remains deferred. Use synthetic or anonymized workbooks while acceptance is pending. [Phase 1 checkpoint](PHASE_1_CHECKPOINT.md)
 
+## 2026-12-21 continuation
+
+The root Phase 2 checkpoint records 27 passing database-backed synthetic
+integration tests and a local 100-submission preview workload baseline.
+Hosted chair/viewer acceptance remains pending by owner instruction because
+no authenticated hosted operator session or secure administration access
+was available. The owner authorized dedicated synthetic accounts when
+access becomes available.
 On 2026-12-21, a focused run against the current root working tree passed 47 tests covering import mapping and status, analytics evidence, and sentiment; one import preview integration test was skipped because no disposable migrated test database was configured. This does not replace hosted acceptance. The Phase 3 checkpoint records the deployed merge, hosted migrations, and owner-confirmed admin import; separate signed-in chair and viewer acceptance is still outstanding and requires a dedicated test workspace and authorized test accounts.
 
 On 2026-12-21, the previously skipped preview integration test was rerun with a fresh disposable PostgreSQL database and migrations 001–009. The focused import, preview, action queue, and sentiment suite passed 27 tests with no failures or skips. The synthetic preview scenario took approximately 455 ms and the whole suite 12.0 seconds locally; these single-run test timings are a functional reference, not a capacity or latency benchmark. The disposable server was stopped afterward. An initial run failed to connect because local TLS was enabled; rerunning with DB_SSL=false resolved the setup error. Hosted chair/viewer acceptance remains blocked on authorized separate accounts and a dedicated test workspace; existing recorded admin access does not establish those prerequisites.

@@ -1,5 +1,22 @@
 # Phase 1 checkpoint — 2026-11-10
 
+## Resume update — 2026-12-25
+
+The revised invitation-based access path, single-use activation proof,
+exact-factor MFA checks, and restricted operator recovery are implemented
+locally. The full PostgreSQL-backed suite passed **401 tests with no failures
+or skips**, and ESLint passed. This does not complete P1-02 hosted Auth and
+browser acceptance. Provider signup/redirect configuration and the deployed
+session-factor lookup remain unverified.
+
+Current Knip, jscpd, and OSV findings are recorded in
+[`QUALITY_BASELINE.md`](QUALITY_BASELINE.md). The December 26 integration
+with `phase-2-complete` brought in its reviewed dependency fixes, and
+OSV-Scanner now reports no known vulnerabilities in the npm or Python
+requirements. An independent security review is still required before release. P1-01/P1-03 privacy and deployment, P1-05 backup/recovery
+targets and independent key custody, hosted acceptance, and stakeholder review
+remain open.
+
 ## Resume here — Phase 1 handoff
 
 **Status:** Product Phase 1 is open. The owner completed the synthetic browser
