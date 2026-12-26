@@ -83,7 +83,7 @@ th, .metric-value, .brand {
 .auth-mark { width: 14px; height: 14px; background: var(--primary); display: inline-block; }
 .auth-card h1 { margin-bottom: 0.25rem; }
 .auth-form { display: grid; gap: 1rem; margin-top: 1.5rem; }
-.auth-card [hidden] { display: none !important; }
+[hidden] { display: none !important; }
 .auth-card code { overflow-wrap: anywhere; }
 .auth-form label { display: grid; gap: 0.4rem; font-size: 0.875rem; font-weight: 500; }
 .auth-form input {
@@ -94,8 +94,33 @@ th, .metric-value, .brand {
     font: inherit;
 }
 .auth-form input:focus { outline: 2px solid #94a3b8; outline-offset: 1px; }
+.support-access-result { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .auth-error { min-height: 1.25rem; color: var(--alert-crimson); font-size: 0.875rem; }
 .auth-user { font-size: 0.75rem; }
+
+:is(#members-dialog, #shared-conferences-dialog, #author-portal-dialog, #chair-portal-dialog, #conference-setup-dialog) {
+    margin: auto;
+    padding: 1.5rem;
+    width: min(30rem, calc(100% - 2rem));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text-main);
+}
+:is(#members-dialog, #shared-conferences-dialog, #author-portal-dialog, #chair-portal-dialog, #conference-setup-dialog)::backdrop { background: rgb(15 23 42 / 45%); }
+#shared-conferences-dialog select { display: block; width: 100%; margin-bottom: 0.75rem; }
+#shared-conferences-dialog :is(h2, dl, p:not(:empty)) { margin-bottom: 0.75rem; }
+#shared-conferences-dialog dd { font-weight: 600; }
+#shared-conferences-dialog:has(#shared-papers:not([hidden])) { width: min(56rem, calc(100% - 2rem)); }
+.shared-paper-table { overflow: auto; max-height: 45vh; margin-block: 0.5rem; }
+.shared-paper-table th, .shared-paper-table td { padding: 0.375rem 0.625rem; text-align: start; }
+#members-dialog h2, #members-dialog ul, #members-dialog p:not(:empty) { margin-bottom: 1rem; }
+#members-dialog ul { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+#members-conference { display: block; width: 100%; }
+#member-invite-form[hidden] { display: none; }
+#members-bootstrap[hidden] { display: none; }
+#shared-conference-import[hidden] { display: none; }
+#member-invite-form, #members-pending, #members-incoming { margin-bottom: 1rem; }
+.member-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.25rem 0.75rem; }
 
 /* Buttons */
 .btn {
@@ -1067,4 +1092,29 @@ th.sort-active {
     margin-top: 10px;
     padding-top: 8px;
     font-size: 0.72rem;
+}
+
+#author-portal-dialog { width: min(45rem, calc(100% - 2rem)); }
+#author-portal-dialog :is(select, textarea) { display: block; width: 100%; }
+#author-portal-dialog :is(h2, h3, ul, p:not(:empty), label), #conference-setup-dialog section { margin-block: 0.5rem; }
+#author-portal-dialog ul { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+#author-submission-form[hidden] { display: none; }
+
+#chair-portal-dialog { width: min(45rem, calc(100% - 2rem)); }
+#chair-portal-dialog :is(select, dl) { display: block; width: 100%; }
+#chair-portal-dialog :is(h2, h3, ul, p:not(:empty), label, dl) { margin-block: 0.5rem; }
+#chair-portal-dialog ul { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+#chair-paper-abstract { white-space: pre-wrap; overflow-wrap: anywhere; }
+.header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+}
+#author-file-label[hidden], #chair-download-pdf[hidden] { display: none; }
+@media (max-width: 900px) {
+    .app-header { flex-wrap: wrap; gap: 0.5rem; }
+    .header-actions { width: 100%; justify-content: flex-start; }
 }

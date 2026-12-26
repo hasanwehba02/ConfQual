@@ -1,0 +1,266 @@
+const base = '/api/conference-access/native-chair';
+
+function invitationStatus(result) {
+    const proof = result?.activationProof;
+    if (!proof?.proof) return 'Reviewer invitation sent.';
+    const expiry = new Date(proof.expiresAt).toLocaleString();
+    return `Invitation sent. Share this one-time activation code with the reviewer through a separate trusted channel: ${proof.proof}. It expires ${expiry}. This code is shown only once.`;
+}
+
+export function wireChairPortal() {
+    const dialog = document.getElementById('chair-portal-dialog');
+    const status = document.getElementById('chair-portal-status');
+    const invitations = document.getElementById('chair-invitations');
+    const conference = document.getElementById('chair-conference');
+    const submission = document.getElementById('chair-submission');
+    const detail = document.getElementById('chair-submission-detail');
+    const title = document.getElementById('chair-paper-title');
+    const abstract = document.getElementById('chair-paper-abstract');
+    const metadata = document.getElementById('chair-paper-metadata');
+    const download = document.getElementById('chair-download-pdf');
+    const conflict = document.getElementById('chair-declare-conflict');
+    const previous = document.getElementById('chair-previous');
+    const next = document.getElementById('chair-next');
+    const reviewerForm = document.getElementById('chair-reviewer-invite-form');
+    const reviewerInvitations = document.getElementById('chair-reviewer-invitations');
+    const reviewerAppointment = document.getElementById('chair-reviewer-appointment');
+    const assignReviewer = document.getElementById('chair-assign-reviewer');
+    const reviewerAssignments = document.getElementById('chair-reviewer-assignments');
+    let page = 1;
+    let pageSize = 0;
+    let session;
+    let selected;
+    let busy = false;
+    const itemPath = () => `/${conference.value}/submissions/${submission.value}`;
+
+    async function send(path, method = 'GET', body) {
+        const signal = session.signal;
+        const root = path.startsWith('/drafts/') || path.startsWith('/native-chair/')
+            ? '/api/conference-access' : base;
+        const response = await fetch(root + path, {
+            signal, method,
+            ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+        });
+        const data = response.status === 204 ? null : await response.json();
+        signal.throwIfAborted();
+        if (!response.ok) throw new Error(data?.error || 'Chair request failed.');
+        return data;
+    }
+
+    async function run(task) {
+        if (busy) return;
+        const activeSession = session;
+        busy = true;
+        conference.disabled = submission.disabled = conflict.disabled = download.disabled = previous.disabled = next.disabled = true;
+        reviewerForm.querySelector('button').disabled = reviewerAppointment.disabled = assignReviewer.disabled = true;
+        status.textContent = '';
+        try {
+            await task();
+        } catch (error) {
+            if (!activeSession.signal.aborted) status.textContent = error.message;
+        } finally {
+            if (activeSession === session) {
+                busy = false;
+                conference.disabled = submission.disabled = conflict.disabled = download.disabled = false;
+                reviewerForm.querySelector('button').disabled = reviewerAppointment.disabled = assignReviewer.disabled = false;
+                previous.disabled = page <= 1;
+                next.disabled = pageSize < 100;
+            }
+        }
+    }
+
+    async function loadInvitations() {
+        const rows = await send('/invitations');
+        invitations.replaceChildren();
+        for (const invitation of rows) {
+            const item = document.createElement('li');
+            item.textContent = `${invitation.name} (${invitation.year}) · ${invitation.status} `;
+            if (invitation.status === 'pending') {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-sm';
+                button.textContent = 'Accept chair invitation';
+                button.addEventListener('click', () => void run(async () => {
+                    button.disabled = true;
+                    try {
+                        await send(`/invitations/${invitation.id}/accept`, 'POST');
+                        await loadInvitations();
+                        await loadConferences();
+                        status.textContent = 'Chair invitation accepted.';
+                    } finally {
+                        button.disabled = false;
+                    }
+                }));
+                item.append(button);
+            }
+            invitations.append(item);
+        }
+        if (!rows.length) invitations.textContent = 'No active chair invitations.';
+    }
+
+    async function loadConferences() {
+        const rows = await send('/conferences');
+        conference.replaceChildren(...rows.map(row =>
+            new window.Option(`${row.name} (${row.year}) · ${row.role === 'lead_chair' ? 'Lead chair' : 'Chair'}`, row.draft_id)));
+        page = 1;
+        await loadSubmissions();
+    }
+
+    async function loadSubmissions() {
+        selected = null;
+        pageSize = 0;
+        detail.hidden = true;
+        submission.replaceChildren();
+        if (!conference.value) {
+            status.textContent = 'No native conference chair appointments.';
+            return;
+        }
+        const rows = await send(`/${conference.value}/submissions?page=${page}`);
+        pageSize = rows.length;
+        submission.replaceChildren(...rows.map(row => new window.Option(row.title, row.id)));
+        if (rows.length) await showSubmission();
+        else status.textContent = 'No accessible submissions. A conflicted chair must leave the paper to another eligible chair.';
+        await loadReviewerInvitations();
+    }
+
+    async function loadReviewerInvitations() {
+        reviewerInvitations.replaceChildren();
+        reviewerAppointment.replaceChildren(new window.Option('Choose a reviewer', ''));
+        reviewerAssignments.replaceChildren();
+        if (!conference.value) return;
+        const rows = await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations`);
+        for (const invitation of rows) {
+            const item = document.createElement('li');
+            item.textContent = `${invitation.track} · ${invitation.email} · ${invitation.status} `;
+            if (invitation.appointment_id) {
+                const option = new window.Option(`${invitation.email} · ${invitation.track}`, invitation.appointment_id);
+                option.dataset.track = invitation.track;
+                reviewerAppointment.add(option);
+            }
+            if (invitation.status === 'pending') {
+                const revoke = document.createElement('button');
+                revoke.type = 'button'; revoke.className = 'btn btn-sm'; revoke.textContent = 'Revoke invitation';
+                revoke.addEventListener('click', () => void run(async () => {
+                    await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations/${encodeURIComponent(invitation.id)}`, 'DELETE');
+                    await loadReviewerInvitations();
+                    status.textContent = 'Reviewer invitation revoked.';
+                }));
+                item.append(revoke);
+            }
+            reviewerInvitations.append(item);
+        }
+        await loadReviewerAssignments();
+    }
+
+    async function loadReviewerAssignments() {
+        reviewerAssignments.replaceChildren();
+        if (!conference.value || !selected) return;
+        const rows = await send(`/native-chair/${encodeURIComponent(conference.value)}/reviewers/${encodeURIComponent(selected.track)}/assignments`);
+        for (const assignment of rows.filter(row => row.submission_id === selected.id)) {
+            const item = document.createElement('li');
+            item.textContent = `${assignment.email} `;
+            const revoke = document.createElement('button');
+            revoke.type = 'button'; revoke.className = 'btn btn-sm'; revoke.textContent = 'Revoke assignment';
+            revoke.addEventListener('click', () => void run(async () => {
+                await send(`/native-chair/${encodeURIComponent(conference.value)}/review-assignments/${encodeURIComponent(assignment.id)}`, 'DELETE');
+                await loadReviewerAssignments();
+                status.textContent = 'Reviewer assignment revoked.';
+            }));
+            item.append(revoke);
+            reviewerAssignments.append(item);
+        }
+        if (!reviewerAssignments.children.length) reviewerAssignments.textContent = 'No reviewers assigned to this paper.';
+    }
+
+    async function showSubmission() {
+        detail.hidden = true;
+        selected = await send(itemPath());
+        title.textContent = selected.title;
+        abstract.textContent = selected.abstract;
+        metadata.replaceChildren();
+        const fields = [
+            ['Track', selected.track === 'research' ? 'Research Papers' : 'Invited Demos'],
+            ['Version', String(selected.version)],
+            ['Received', new Date(selected.accepted_at).toLocaleString()],
+            ['Visibility', selected.anonymous ? 'Blind submission' : 'Named submission']
+        ];
+        if (!selected.anonymous) {
+            fields.push(['Author', selected.author_email], ['Coauthors',
+                (selected.coauthors || []).map(person => `${person.name} (${person.email})`).join(', ') || 'None']);
+        }
+        for (const [label, value] of fields) {
+            const term = document.createElement('dt');
+            const definition = document.createElement('dd');
+            term.textContent = label;
+            definition.textContent = value;
+            metadata.append(term, definition);
+        }
+        download.hidden = !selected.file_id;
+        detail.hidden = false;
+        await loadReviewerAssignments();
+    }
+
+    document.getElementById('chair-portal-btn').addEventListener('click', () => {
+        session?.abort();
+        session = new AbortController();
+        busy = false;
+        invitations.replaceChildren();
+        conference.replaceChildren();
+        submission.replaceChildren();
+        detail.hidden = true;
+        selected = null;
+        dialog.showModal();
+        void run(async () => {
+            await loadInvitations();
+            await loadConferences();
+        });
+    });
+    dialog.addEventListener('close', () => session?.abort());
+    conference.addEventListener('change', () => void run(async () => { page = 1; await loadSubmissions(); }));
+    previous.addEventListener('click', () => void run(async () => { page -= 1; await loadSubmissions(); }));
+    next.addEventListener('click', () => void run(async () => { page += 1; await loadSubmissions(); }));
+    submission.addEventListener('change', () => void run(showSubmission));
+    reviewerForm.addEventListener('submit', event => {
+        event.preventDefault();
+        void run(async () => {
+            const created = await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations`, 'POST', {
+                track: reviewerForm.elements.track.value,
+                email: reviewerForm.elements.email.value.trim()
+            });
+            reviewerForm.reset();
+            await loadReviewerInvitations();
+            status.textContent = invitationStatus(created);
+        });
+    });
+    assignReviewer.addEventListener('click', () => void run(async () => {
+        const appointment = reviewerAppointment.selectedOptions[0];
+        if (!selected || !appointment?.value || appointment.dataset.track !== selected.track) {
+            status.textContent = 'Choose an appointed reviewer for this paper’s track.';
+            return;
+        }
+        await send(`/native-chair/${encodeURIComponent(conference.value)}/reviewers/${encodeURIComponent(selected.track)}/assignments`, 'POST', {
+            submissionId: selected.id,
+            appointmentId: appointment.value
+        });
+        await loadReviewerAssignments();
+        status.textContent = 'Reviewer assigned.';
+    }));
+    conflict.addEventListener('click', () => {
+        if (!selected || !window.confirm('Declare a conflict and revoke your access to this submission?')) return;
+        void run(async () => {
+            await send(itemPath() + '/conflict', 'POST');
+            await loadSubmissions();
+            status.textContent = 'Conflict recorded. Access to the submission has been removed.';
+        });
+    });
+    download.addEventListener('click', () => void run(async () => {
+        const response = await fetch(base + itemPath() + `/revisions/${selected.version}/file`, { signal: session.signal });
+        if (!response.ok) throw new Error('File unavailable.');
+        const url = URL.createObjectURL(await response.blob());
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = 'submission.pdf';
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }));
+}

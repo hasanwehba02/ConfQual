@@ -135,12 +135,16 @@ test('requireRole permits matching role and rejects other roles', () => {
     assert.deepEqual(res.body, { error: 'Forbidden' });
 });
 
-test('privileged workspace roles and support access require the approved verified factor', async () => {
+test('privileged workspace roles and support access require a trusted pinned verified factor', async () => {
     const cases = [
         { role: 'admin', aal: 'aal1', allowed: false },
         { role: 'chair', aal: undefined, allowed: false },
         { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', allowed: true },
         { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'other-factor', allowed: false },
+        { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', trusted: false, dbFactorId: 'factor-1', allowed: true },
+        { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', trusted: false, dbFactorId: 'other-factor', allowed: false },
+        { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', trusted: false, allowed: false },
+        { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', dbFactorId: 'other-factor', allowed: false },
         { role: 'admin', aal: 'aal2', amr: [{ method: 'phone' }], factorId: 'factor-1', allowed: false },
         { role: 'viewer', aal: 'aal1', allowed: true },
         { role: undefined, aal: 'aal2', allowed: false },
@@ -149,11 +153,14 @@ test('privileged workspace roles and support access require the approved verifie
         { role: 'viewer', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'other-factor', supportAccess: { grantId: 'grant' }, allowed: false },
         { role: 'viewer', aal: 'aal2', amr: [{ method: 'phone' }], factorId: 'factor-1', supportAccess: { grantId: 'grant' }, allowed: false }
     ];
-    for (const { role, aal, amr, factorId, supportAccess, allowed } of cases) {
-        const middleware = createPrivilegedMfaMiddleware(async () => factorId || null);
+    for (const { role, aal, amr, factorId, trusted = true, dbFactorId = null, supportAccess, allowed } of cases) {
+        const middleware = createPrivilegedMfaMiddleware(async () => factorId || null, async () => dbFactorId);
         const req = {
             user: { sub: 'user', session_id: 'session', aal, amr },
-            authUser: { app_metadata: { confqual_approved_totp_factor_id: 'factor-1' } },
+            authUser: { app_metadata: {
+                confqual_access_approved: trusted,
+                confqual_approved_totp_factor_id: 'factor-1'
+            } },
             workspaceRole: role,
             supportAccess
         };
@@ -187,4 +194,5 @@ test('trusted setup uses current provider metadata instead of stale JWT claims',
 
     requireTrustedSetup({ authUser: { app_metadata: { confqual_access_approved: true } } }, response(), () => { nextCalled = true; });
     assert.equal(nextCalled, true);
+
 });

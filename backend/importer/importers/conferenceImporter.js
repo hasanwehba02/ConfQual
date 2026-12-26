@@ -1,5 +1,7 @@
 const { readWorkbook } = require("../workbookReader");
 const editionRepository = require("../../repositories/editionRepository");
+const db = require('../../config/database');
+const { ImportFormatError } = require('../../utils/appError');
 
 async function importConference(meta = {}) {
     const workbook = await readWorkbook();
@@ -45,10 +47,13 @@ async function importConference(meta = {}) {
     }
 
     // Create or find conference series
-    const series = await editionRepository.findOrCreateConferenceSeries({
+    const series = meta.seriesId ? (await db.query(
+        'SELECT id, name, acronym FROM conference_series WHERE id = $1', [meta.seriesId]
+    )).rows[0] : await editionRepository.findOrCreateConferenceSeries({
         name: conferenceName,
         acronym: shortName
     });
+    if (!series) throw new ImportFormatError('The selected conference no longer exists.');
 
     // Create or find edition
     const edition = await editionRepository.findOrCreateEdition({

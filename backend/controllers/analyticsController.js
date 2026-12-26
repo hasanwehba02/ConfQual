@@ -215,6 +215,7 @@ const previewUpload = asyncHandler(async (req, res) => {
         let mapping = parseMapping(req.body.mapping);
         let savedSignature;
         if (req.body.savedMappingName !== undefined) {
+            if (req.importConference) throw new ValidationError('Map columns in the preview for this conference.');
             if (mapping) throw new ValidationError('Choose either a saved mapping or individual columns.');
             const { rows: [saved] } = await db.query(
                 'SELECT mapping, workbook_signature FROM saved_import_mapping WHERE workspace_id = $1 AND name = $2',
@@ -225,7 +226,7 @@ const previewUpload = asyncHandler(async (req, res) => {
             savedSignature = saved.workbook_signature;
         }
         ({ preview } = await inspectUpload(filePath, mapping, savedSignature));
-        const { rows } = await db.query(
+        const { rows } = req.importConference ? { rows: [] } : await db.query(
             'SELECT name FROM saved_import_mapping WHERE workspace_id = $1 ORDER BY name',
             [req.workspaceId]
         );
@@ -271,27 +272,31 @@ const processUpload = asyncHandler(async (req, res) => {
     let importId;
     let release;
     let heartbeat;
+    const scopedConference = req.importConference;
+    const importBase = scopedConference?.base || '/api/analytics';
     try {
         release = acquireWorkbookSlot();
         console.log('Processing uploaded file');
         const requestedYear = req.body.conferenceYear === undefined || req.body.conferenceYear === ''
             ? null : Number(req.body.conferenceYear);
         const meta = {
-            name: typeof req.body.conferenceName === 'string' ? req.body.conferenceName.trim() : '',
-            shortName: typeof req.body.conferenceShortName === 'string' ? req.body.conferenceShortName.trim() || null : null,
+            name: scopedConference?.name ?? (typeof req.body.conferenceName === 'string' ? req.body.conferenceName.trim() : ''),
+            shortName: !scopedConference && typeof req.body.conferenceShortName === 'string' ? req.body.conferenceShortName.trim() || null : null,
             year: requestedYear
         };
+        if (scopedConference) meta.seriesId = scopedConference.id;
         if (!meta.name) throw new ValidationError('Conference name is required.');
         if (meta.name.length > 200 || /\p{Cc}/u.test(meta.name)) throw new ValidationError('Enter a valid conference name.');
         if (meta.year !== null && (!Number.isInteger(meta.year) || meta.year < 2000 || meta.year > 2099)) {
             throw new ValidationError('Enter a conference year from 2000 to 2099.');
         }
         const mapping = parseMapping(req.body.mapping);
+        if (scopedConference && !mapping) throw new ValidationError('Preview the workbook and confirm the mapping before importing.');
         const mappingSignature = createHash('sha256').update(stableJson(mapping ?? null)).digest('hex');
         const workspaceId = req.workspaceId;
         const sourceSha256 = createHash('sha256').update(await fs.readFile(filePath)).digest('hex');
         const targetKey = createHash('sha256').update(JSON.stringify({
-            name: meta.name.toLowerCase(),
+            ...(scopedConference ? { seriesId: scopedConference.id } : { name: meta.name.toLowerCase() }),
             year: meta.year || new Date().getFullYear()
         })).digest('hex');
         const started = await db.withWorkspace(workspaceId, () => importStatus.start(workspaceId, {
@@ -309,7 +314,7 @@ const processUpload = asyncHandler(async (req, res) => {
             release = null;
             return res.status(202).json({
                 importId, reused: true, message: 'This exact workbook was already imported. Showing its reconciliation report.',
-                pollUrl: `/api/analytics/import-status/${importId}`
+                pollUrl: `${importBase}/import-status/${importId}`
             });
         }
         heartbeat = setInterval(() => {
@@ -332,11 +337,23 @@ const processUpload = asyncHandler(async (req, res) => {
         setImmediate(async () => {
             let failure;
             let uploadRemoved = false;
+            let grantLock;
             try {
                 await db.withWorkspace(workspaceId, () => importStatus.progress(importId, workspaceId, 'Importing workbook'));
                 await db.withWorkspace(workspaceId, () => runImporter(filePath, meta, layout, {
                     signal: importStatus.signal(importId),
                     beforeCommit: async (reconciliation) => {
+                        if (scopedConference) {
+                            // Hold the grant until the dataset transaction commits.
+                            grantLock = await db.connect();
+                            await grantLock.query('BEGIN');
+                            const { rowCount } = await grantLock.query(`
+                                SELECT 1 FROM conference_member
+                                WHERE workspace_id = $1 AND conference_id = $2 AND user_id = $3
+                                  AND role IN ('lead_chair', 'chair') FOR SHARE`,
+                            [workspaceId, scopedConference.id, req.user.sub]);
+                            if (!rowCount) throw new ImportFormatError('Your chair access ended before the import finished.');
+                        }
                         uploadRemoved = await removeTempUpload(filePath);
                         await importStatus.finish(importId, workspaceId, reconciliation);
                     }
@@ -350,6 +367,14 @@ const processUpload = asyncHandler(async (req, res) => {
                 console.error("Error during import");
                 failure = error;
             } finally {
+                if (grantLock) {
+                    try {
+                        await grantLock.query('ROLLBACK');
+                        grantLock.release();
+                    } catch (error) {
+                        grantLock.release(error);
+                    }
+                }
                 clearInterval(heartbeat);
                 if (!uploadRemoved) await removeTempUpload(filePath);
                 release();
@@ -371,11 +396,11 @@ const processUpload = asyncHandler(async (req, res) => {
         }
         throw error;
     }
-    res.status(202).json({ importId, message: "Import started", pollUrl: `/api/analytics/import-status/${importId}` });
+    res.status(202).json({ importId, message: "Import started", pollUrl: `${importBase}/import-status/${importId}` });
 });
 
 const getImportStatus = asyncHandler(async (req, res) => {
-    const status = await importStatus.get(req.params.id, req.workspaceId);
+    const status = await importStatus.get(req.params.id, req.workspaceId, req.importConference?.id);
     if (!status) {
         return res.status(404).json({ error: "Import not found" });
     }
@@ -385,11 +410,11 @@ const getImportStatus = asyncHandler(async (req, res) => {
 
 const listImportRuns = asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    res.json({ runs: await importStatus.list(req.workspaceId) });
+    res.json({ runs: await importStatus.list(req.workspaceId, 20, req.importConference?.id) });
 });
 
 const cancelImport = asyncHandler(async (req, res) => {
-    const status = await importStatus.cancel(req.params.id, req.workspaceId);
+    const status = await importStatus.cancel(req.params.id, req.workspaceId, req.importConference?.id);
     if (!status) throw new ValidationError('This import is no longer running or does not exist.');
     res.status(202).json(status);
 });

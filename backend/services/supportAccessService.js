@@ -1,12 +1,15 @@
 const { createHash, randomBytes } = require('node:crypto');
 const db = require('../config/database');
+const { createActivationProofService } = require('./activationProofService');
 
 const SCOPES = new Set(['analytics:read', 'settings:read']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const activationProofService = createActivationProofService({ database: db });
 
 function validGrantInput(input) {
     return input && UUID.test(input.supportUserId) &&
+        typeof input.supportUserEmail === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.supportUserEmail.trim()) &&
         Number.isInteger(input.expiresInMinutes) &&
         input.expiresInMinutes >= 1 && input.expiresInMinutes <= 60 &&
         Array.isArray(input.scopes) && input.scopes.length >= 1 &&
@@ -15,11 +18,19 @@ function validGrantInput(input) {
         input.scopes.every((scope) => SCOPES.has(scope));
 }
 
-async function createGrant({ workspaceId, actorUserId, input }, database = db) {
+async function createGrant({ workspaceId, actorUserId, input }, database = db, activations = activationProofService) {
     if (!validGrantInput(input)) return null;
+    const recipientEmail = input.supportUserEmail.trim().toLowerCase();
     const token = randomBytes(32).toString('base64url');
     const hash = createHash('sha256').update(token).digest();
-    const grant = await database.withTransaction(async (client) => {
+    const transact = database.withUnscopedServiceTransaction || database.withTransaction;
+    const grant = await transact.call(database, async (client) => {
+        const { rowCount: authorized } = await client.query(
+            `SELECT 1 FROM workspace_member
+             WHERE workspace_id = $1 AND user_id = $2 AND role = 'admin' FOR SHARE`,
+            [workspaceId, actorUserId]
+        );
+        if (!authorized) throw new Error('Workspace administrator access is required');
         const result = await client.query(
             `INSERT INTO support_grant
                 (workspace_id, support_user_id, created_by_user_id, token_hash, scopes, expires_at)
@@ -34,7 +45,14 @@ async function createGrant({ workspaceId, actorUserId, input }, database = db) {
              VALUES ($1, $2, $3, 'grant')`,
             [row.id, workspaceId, actorUserId]
         );
-        return row;
+        const activationProof = await activations.issue({
+            scopeKind: 'support_grant',
+            scopeId: row.id,
+            email: recipientEmail,
+            issuerUserId: actorUserId,
+            expiresAt: new Date(row.expires_at)
+        }, client);
+        return { ...row, activationProof };
     });
     return { ...grant, token };
 }
@@ -60,9 +78,16 @@ async function listAudit(workspaceId, database = db) {
     return result.rows;
 }
 
-async function revokeGrant({ workspaceId, grantId, actorUserId }, database = db) {
+async function revokeGrant({ workspaceId, grantId, actorUserId }, database = db, activations = activationProofService) {
     if (!UUID.test(grantId)) return false;
-    return database.withTransaction(async (client) => {
+    const transact = database.withUnscopedServiceTransaction || database.withTransaction;
+    return transact.call(database, async (client) => {
+        const { rowCount: authorized } = await client.query(
+            `SELECT 1 FROM workspace_member
+             WHERE workspace_id = $1 AND user_id = $2 AND role = 'admin' FOR SHARE`,
+            [workspaceId, actorUserId]
+        );
+        if (!authorized) throw new Error('Workspace administrator access is required');
         const result = await client.query(
             `UPDATE support_grant SET revoked_at = now()
              WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NULL
@@ -70,6 +95,7 @@ async function revokeGrant({ workspaceId, grantId, actorUserId }, database = db)
             [grantId, workspaceId]
         );
         if (!result.rows[0]) return false;
+        await activations.revokeScope({ scopeKind: 'support_grant', scopeId: grantId }, client);
         await client.query(
             `INSERT INTO support_access_audit
                 (grant_id, workspace_id, actor_user_id, event)

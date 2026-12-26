@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+class Element {
+    constructor() {
+        this.handlers = {};
+        this.children = [];
+        this.classes = new Set(['closed']);
+        this.classList = {
+            add: name => this.classes.add(name),
+            remove: name => this.classes.delete(name),
+            toggle: (name, force) => force ? this.classes.add(name) : this.classes.delete(name),
+            contains: name => this.classes.has(name)
+        };
+        this.files = [];
+        this.value = '';
+        this.textContent = '';
+    }
+    addEventListener(name, handler) { this.handlers[name] = handler; }
+    replaceChildren(...children) { this.children = children; }
+    append(...children) { this.children.push(...children); }
+    querySelector() { return new Element(); }
+    querySelectorAll() { return []; }
+    reset() {}
+    focus() { this.focused = true; }
+    close() { this.closed = true; }
+    click() { return this.handlers.click?.(); }
+    setAttribute() {}
+}
+
+const source = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/js/uploadView.js'),
+    'utf8'
+).replace(/^import .*;\n/gm, '').replaceAll('export function ', 'function ');
+
+function setup(fetch, { sharedOnly = true } = {}) {
+    const elements = new Map();
+    const document = {
+        body: new Element(),
+        getElementById(id) {
+            if (!elements.has(id)) elements.set(id, new Element());
+            return elements.get(id);
+        },
+        createElement() { return new Element(); }
+    };
+    const window = { addEventListener(name, handler) { this[name] = handler; }, alert() {} };
+    const context = { document, window, fetch, AbortController, FormData, setTimeout, console };
+    vm.runInNewContext(`${source}\nglobalThis.wireUploadView = wireUploadView;`, context);
+    context.wireUploadView({ sharedOnly });
+    return { elements, window };
+}
+
+const response = data => ({ ok: true, status: 200, json: async () => data });
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('shared-only upload waits for a conference target and closes its drawer', async () => {
+    const requests = [];
+    const { elements, window } = setup(async url => {
+        requests.push(url);
+        return response({ runs: [] });
+    });
+    await flush();
+    assert.deepEqual(requests, []);
+
+    window['open-conference-upload']({ detail: { id: 'conference-7', name: 'Selected conference' } });
+    await flush();
+    assert.deepEqual(requests, ['/api/conference-access/conference-7/import-status']);
+    assert.ok(elements.get('upload-drawer').classList.contains('open'));
+    assert.equal(elements.get('conf-name').value, 'Selected conference');
+    assert.equal(elements.get('excelFile').focused, true);
+
+    await elements.get('close-upload-drawer').click();
+    assert.ok(elements.get('upload-drawer').classList.contains('closed'));
+});
+
+test('default upload still loads legacy import history on initialization', async () => {
+    const requests = [];
+    setup(async url => {
+        requests.push(url);
+        return response({ runs: [] });
+    }, { sharedOnly: false });
+    await flush();
+    assert.deepEqual(requests, ['/api/analytics/import-status']);
+});

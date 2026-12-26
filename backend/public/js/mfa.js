@@ -3,11 +3,18 @@ import { getSession, getSupabase, getWorkspaceAccount, needsMfa, signOut } from 
 const description = document.getElementById('mfa-description');
 const message = document.getElementById('mfa-message');
 const enrollSection = document.getElementById('mfa-enroll');
+const activationSection = document.getElementById('mfa-activation');
+const activationForm = document.getElementById('mfa-activation-form');
 const setupSection = document.getElementById('mfa-setup');
 const form = document.getElementById('mfa-form');
 const enrollButton = document.getElementById('mfa-enroll-btn');
 let supabase;
 let factorId;
+let finishSignIn;
+let continueAsViewer;
+const skipButton = document.getElementById('mfa-skip');
+
+skipButton.addEventListener('click', () => continueAsViewer());
 
 document.getElementById('mfa-signout').addEventListener('click', async () => {
     message.textContent = '';
@@ -18,15 +25,28 @@ document.getElementById('mfa-signout').addEventListener('click', async () => {
     }
 });
 
-async function initialize() {
-    const session = await getSession();
-    if (!session) return window.location.replace('/login.html');
-    const account = await getWorkspaceAccount(session);
-    if (!account.trustedSetupApproved && !account.mfaSetupAuthorized) {
-        description.textContent = 'Workspace access is waiting for an operator to verify your identity through a separate channel and authorize authenticator setup.';
+export async function initializeMfa(account, onVerified, onSkip) {
+    finishSignIn = onVerified;
+    continueAsViewer = onSkip;
+    // The server still requires MFA on every privileged request. This only keeps an
+    // unanswered chair or reviewer invitation from blocking someone's viewer access.
+    skipButton.hidden = !onSkip || account.role !== 'viewer' || account.supportOnly === true;
+    try {
+        await initialize(account);
+    } catch (error) {
+        description.textContent = 'Authenticator setup is unavailable.';
+        message.textContent = error.message || 'Please try again later.';
+    }
+}
+
+async function initialize(account) {
+    const pinnedFactorId = account.approvedTotpFactorId;
+    if (!pinnedFactorId && !account.trustedSetupApproved &&
+        !account.selfServiceActivationPending && !account.mfaSetupAuthorized) {
+        description.textContent = 'A one-time activation code is required to set up your authenticator.';
+        activationSection.hidden = false;
         return;
     }
-    if (account.trustedSetupApproved && !needsMfa(account)) return window.location.replace('/');
     if (!needsMfa(account) && account.mfaSetupAuthorized) {
         description.textContent = 'Your authenticator is verified. Workspace access is waiting for operator approval.';
         return;
@@ -35,16 +55,17 @@ async function initialize() {
     supabase = await getSupabase();
     const { data, error } = await supabase.auth.mfa.listFactors();
     if (error) throw error;
-    const verified = account.trustedSetupApproved
-        ? data.totp?.find(factor => factor.id === account.approvedTotpFactorId)
+    const verified = pinnedFactorId || account.trustedSetupApproved
+        ? data.totp?.find(factor => factor.id === pinnedFactorId)
         : data.totp?.[0];
     if (verified) {
         factorId = verified.id;
         description.textContent = 'Enter the code from your authenticator app.';
         form.hidden = false;
+        form.elements.code.focus();
     } else {
-        if (account.trustedSetupApproved) {
-            description.textContent = 'The operator-approved authenticator is unavailable. Contact the operator to begin account recovery.';
+        if (pinnedFactorId || account.trustedSetupApproved) {
+            description.textContent = 'The authenticator approved for this account is unavailable. Contact the operator to begin account recovery.';
             return;
         }
         if (!account.mfaSetupAuthorized) {
@@ -55,6 +76,35 @@ async function initialize() {
         enrollSection.hidden = false;
     }
 }
+
+activationForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = activationForm.querySelector('button[type="submit"]');
+    const proof = activationForm.elements.proof.value.trim();
+    if (!proof) return;
+    submit.disabled = true;
+    message.textContent = '';
+    try {
+        const session = await getSession();
+        if (!session) throw new Error('Sign in again to activate your account.');
+        const response = await fetch('/api/auth/activation/claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+            body: JSON.stringify({ proof })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Activation code could not be accepted.');
+        activationForm.reset();
+        activationSection.hidden = true;
+        const account = await getWorkspaceAccount(session);
+        if (!account.selfServiceActivationPending) throw new Error('Activation could not be confirmed. Request a new code.');
+        await initialize(account);
+    } catch (error) {
+        message.textContent = error.message || 'Activation failed';
+    } finally {
+        submit.disabled = false;
+    }
+});
 
 enrollButton.addEventListener('click', async () => {
     enrollButton.disabled = true;
@@ -101,15 +151,30 @@ form.addEventListener('submit', async (event) => {
         const verified = await supabase.auth.mfa.verify({ factorId, challengeId: challenge.data.id, code });
         if (verified.error) throw verified.error;
         const session = await getSession();
-        const account = await getWorkspaceAccount(session);
-        if (needsMfa(account)) throw new Error('Verification did not update this session. Try again.');
-        if (!account.trustedSetupApproved) {
+        let account = await getWorkspaceAccount(session);
+        if (account.selfServiceActivationPending) {
+            const response = await fetch('/api/auth/activation/complete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+                body: JSON.stringify({ factorId })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.error || 'Authenticator activation could not be completed.');
+            account = await getWorkspaceAccount(session);
+        }
+        if (account.selfServiceActivationPending || needsMfa(account)) {
+            throw new Error('Verification did not approve this authenticator for the account. Try again.');
+        }
+        form.reset();
+        setupSection.hidden = true;
+        document.getElementById('mfa-qr').removeAttribute('src');
+        document.getElementById('mfa-secret').textContent = '';
+        if (!account.approvedFactorVerified && !account.trustedSetupApproved) {
             description.textContent = 'Your authenticator is verified. Workspace access is waiting for operator approval.';
             form.hidden = true;
-            setupSection.hidden = true;
             return;
         }
-        window.location.replace('/');
+        await finishSignIn(session);
     } catch (error) {
         message.textContent = error.message || 'Verification failed';
         form.elements.code.value = '';
@@ -117,9 +182,4 @@ form.addEventListener('submit', async (event) => {
     } finally {
         submit.disabled = false;
     }
-});
-
-initialize().catch((error) => {
-    description.textContent = 'Authenticator setup is unavailable.';
-    message.textContent = error.message || 'Please try again later.';
 });

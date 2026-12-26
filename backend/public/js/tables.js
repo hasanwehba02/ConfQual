@@ -322,8 +322,13 @@ export function renderQualityProfile(profile) {
     document.getElementById('geographic-breakdown').innerHTML = geoBreakdown;
 }
 
-export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees = []) {
-    const container = document.getElementById('alerts-list');
+export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees = [], options = {}) {
+    const {
+        container = document.getElementById('alerts-list'),
+        queuePath = '/api/analytics/action-queue',
+        showNavigation = true,
+        canRender = () => true
+    } = options;
     container.innerHTML = '';
 
     if (alerts.length === 0) {
@@ -353,6 +358,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
             </div>
         `;
         const btn = card.querySelector('.alert-primary-action');
+        btn.hidden = !showNavigation;
         btn.addEventListener('click', () => {
             window.applyFilterAndNavigate(alert.target, alert.filterKey, alert.affectedIds ? JSON.stringify(alert.affectedIds) : "[]", alert.title);
         });
@@ -363,7 +369,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
             queueControls.className = 'action-queue-controls';
 
             const runTransition = async (action, assigneeUserId) => {
-                const response = await fetch(`/api/analytics/action-queue/${encodeURIComponent(alert.actionItem.id)}`, {
+                const response = await fetch(`${queuePath}/${encodeURIComponent(alert.actionItem.id)}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ action, assigneeUserId })
@@ -373,8 +379,9 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                     window.alert(body.error || 'Unable to update this action item');
                     return;
                 }
+                if (!canRender()) return;
                 alert.actionItem = body;
-                renderAlerts(alerts, isAnonymized, actionQueueAssignees);
+                renderAlerts(alerts, isAnonymized, actionQueueAssignees, options);
             };
 
             if (alert.canManageActionQueue) {
@@ -428,7 +435,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                 historyBox.className = 'action-queue-history text-muted';
                 historyBox.textContent = 'Loading history…';
                 card.appendChild(historyBox);
-                const response = await fetch(`/api/analytics/action-queue/${encodeURIComponent(alert.actionItem.id)}/history`);
+                const response = await fetch(`${queuePath}/${encodeURIComponent(alert.actionItem.id)}/history`);
                 const body = await response.json().catch(() => ({}));
                 if (!response.ok) {
                     historyBox.textContent = body.error || 'Unable to load history';
@@ -444,7 +451,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
             actions.appendChild(queueControls);
         }
 
-        if (alert.emailContext && alert.emailContext.kind === 'coi' && !isAnonymized) {
+        if (showNavigation && alert.emailContext && alert.emailContext.kind === 'coi' && !isAnonymized) {
             const mailBtn = document.createElement('button');
             mailBtn.className = 'btn btn-outline btn-sm w-full';
             mailBtn.innerHTML = '<i class="ph ph-envelope-simple"></i> Draft Email';
