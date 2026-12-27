@@ -61,16 +61,20 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
         const id = randomUUID();
         return { before: { id, email: `old-${id}@example.test` }, after: { id, email: `new-${id}@example.test` } };
     };
-    // Runs an uncommitted access decision, starts an accept against it, then commits.
-    const acceptDuring = async (decide, accept) => {
+    // Runs an uncommitted access decision, starts a request against it, finishes the
+    // decision, then commits.
+    const requestDuring = async (decide, request, finish = async () => {}) => {
         let pending;
         await db.withTransaction(async client => {
             await decide(client);
-            pending = accept();
+            pending = request();
             await new Promise(resolve => setTimeout(resolve, 250));
+            await finish(client);
         });
         return pending;
     };
+    const revokeProof = id => client => client.query(`UPDATE trusted_activation_proof
+        SET revoked_at = clock_timestamp() WHERE scope_id = $1`, [id]);
 
     const accept = (actor, id) => call(actor, `/invitations/${id}/accept`, 'POST');
     async function newConference() {
@@ -138,7 +142,7 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
         const conference = await newConference();
         const { after } = await join(conference, 'chair');
         const stale = await invite(conference, after, 'chair');
-        const response = await acceptDuring(async client => {
+        const response = await requestDuring(async client => {
             await client.query(`SELECT 1 FROM conference_member WHERE conference_id = $1 AND user_id = $2 FOR UPDATE`,
                 [conference, lead.id]);
             await client.query('DELETE FROM conference_member WHERE conference_id = $1 AND user_id = $2', [conference, after.id]);
@@ -148,6 +152,34 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
         }, () => accept(after, stale.id));
         assert.equal(response.status, 409);
         assert.equal(await roleOf(conference, after), null);
+    });
+
+    await t.test('conference removal that waited behind a new invitation still outranks it', async () => {
+        const conference = await newConference();
+        const { after } = await join(conference, 'chair');
+        const removal = await requestDuring(client => client.query(
+            'SELECT 1 FROM conference_member WHERE conference_id = $1 AND user_id = $2 FOR UPDATE', [conference, lead.id]
+        ), () => call(lead, `/${conference}/members/${after.id}`, 'DELETE'), client => client.query(`INSERT INTO conference_invitation
+            (workspace_id, conference_id, email, role, invited_by) VALUES ($1, $2, $3, 'chair', $4)`,
+        [workspace, conference, after.email, lead.id]));
+        assert.equal(removal.status, 204);
+        const [{ id }] = (await call(after, '/invitations')).body;
+        assert.equal((await accept(after, id)).status, 409);
+        assert.equal(await roleOf(conference, after), null);
+    });
+
+    await t.test('claiming a conference code does not deadlock a decision in progress', async () => {
+        const conference = await newConference();
+        const { before } = newAccount();
+        const { id, proof } = await invite(conference, before, 'chair');
+        const response = await requestDuring(client => client.query(
+            'SELECT 1 FROM conference_member WHERE conference_id = $1 AND user_id = $2 FOR UPDATE', [conference, lead.id]
+        ), () => claim(before, proof), async client => {
+            await client.query(`UPDATE conference_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE id = $1`, [id]);
+            await revokeProof(id)(client);
+        });
+        assert.equal(response.status, 404);
     });
 
     const draft = randomUUID();
@@ -189,7 +221,7 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
 
     await t.test('assisting chair accept waits for a revocation in progress', async () => {
         const { after, first, stale } = await joinChair();
-        const response = await acceptDuring(async client => {
+        const response = await requestDuring(async client => {
             await client.query('SELECT 1 FROM conference_draft WHERE id = $1 FOR UPDATE', [draft]);
             await client.query(`UPDATE native_chair_invitation SET status = 'revoked', resolved_at = clock_timestamp()
                 WHERE id = $1`, [first.id]);
@@ -246,11 +278,20 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
     await t.test('reviewer accept waits for a revocation in progress', async () => {
         const { after, appointment } = await joinReviewer();
         const stale = await inviteReviewer('demos', after);
-        const response = await acceptDuring(client => client.query(
+        const response = await requestDuring(client => client.query(
             'UPDATE native_reviewer_appointment SET revoked_at = clock_timestamp() WHERE id = $1', [appointment.id]
         ), () => acceptReviewer(after, stale.id));
         assert.equal(response.status, 409);
         assert.deepEqual(await appointments(after), []);
+    });
+
+    await t.test('claiming a reviewer code does not deadlock a revocation in progress', async () => {
+        const { before } = newAccount();
+        const { id, activationProof } = await inviteReviewer('research', before);
+        const response = await requestDuring(client => client.query(`UPDATE native_reviewer_invitation
+            SET status = 'revoked', resolved_at = clock_timestamp() WHERE id = $1`, [id]),
+        () => claim(before, activationProof.proof), revokeProof(id));
+        assert.equal(response.status, 404);
     });
 
     await t.test('current reviewer accepting a second invitation for the same track gets a clear answer', async () => {

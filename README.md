@@ -168,7 +168,9 @@ psql "$DATABASE_URL" -f database/migrations/023_invitation_created_at_up.sql
 To upgrade an existing database, back it up, apply the migrations it is missing
 in order, and only then deploy this version. Sign-in reads tables created by
 migrations 010-022, so deploying first makes every sign-in fail. Accepting
-invitations also needs migration 023. These migrations have no downgrade scripts. To roll back, redeploy the previous version and leave
+invitations also needs migration 023. Invitations sent before migration 023 count
+as older than any recorded removal, so a member who was removed and invited again
+before the upgrade needs a new invitation. These migrations have no downgrade scripts. To roll back, redeploy the previous version and leave
 the new tables in place. The previous version requires operator approval for
 everyone, including viewers and people who enrolled with an activation code. It
 does not recognize conference-only access, and it creates an admin workspace for

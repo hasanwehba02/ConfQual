@@ -30,6 +30,11 @@ async function liveScope(client, scope, email, subjectUserId) {
     let params;
     switch (scope.scope_kind) {
         case 'conference_invitation':
+            // Member decisions lock the lead first, so wait for them here.
+            await client.query(`SELECT 1 FROM public.conference_member lead
+                JOIN public.conference_invitation i
+                  ON (lead.workspace_id, lead.conference_id, lead.user_id) = (i.workspace_id, i.conference_id, i.invited_by)
+                WHERE i.id = $1 AND lead.role = 'lead_chair' FOR SHARE OF lead`, [scope.scope_id]);
             sql = `SELECT i.id, i.invited_by AS issuer_user_id
                 FROM public.conference_invitation i
                 JOIN public.conference_member lead ON
@@ -131,11 +136,12 @@ function createActivationRouter({
         }
         if (!digest) throw invalidActivation();
 
+        // Lock the grant before the proof, the order revocations use, so a claim cannot
+        // deadlock one. The service locks the proof and rechecks it.
         const result = await database.withTransaction(async client => {
             const { rows: [scope] } = await client.query(`SELECT id, scope_kind, scope_id, issuer_user_id
                 FROM public.trusted_activation_proof
-                WHERE recipient_email = $1 AND proof_digest = $2 AND revoked_at IS NULL
-                FOR UPDATE`, [email, digest]);
+                WHERE recipient_email = $1 AND proof_digest = $2 AND revoked_at IS NULL`, [email, digest]);
             if (!scope) throw invalidActivation();
             if (!await liveScope(client, scope, email, subjectUserId)) throw invalidActivation();
             const claimed = await activationService.claim({
