@@ -5,7 +5,7 @@ const uploadWorkbook = require('../middleware/workbookUpload');
 const actionQueue = require('../services/actionQueueService');
 const analytics = require('../services/analyticsService');
 const { createActivationProofService } = require('../services/activationProofService');
-const { staleConferenceInvitation, staleInvitationError } = require('../services/staleInvitation');
+const { staleConferenceInvitation, staleAuthorInvitation, staleInvitationError } = require('../services/staleInvitation');
 const { trackTemplates, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
 const imports = require('../controllers/analyticsController');
 const { createImportReadinessRouter } = require('./importReadinessRoutes');
@@ -264,13 +264,20 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         const email = verifiedEmail(req);
         const { invitationId } = req.params;
         if (!email || !uuid.test(invitationId)) throw new NotFoundError('Author invitation not found');
-        await db.withTransaction(async client => {
+        const refused = await db.withTransaction(async client => {
+            // Locking the draft waits for any revocation in progress.
             const { rows: [invitation] } = await client.query(`
-                SELECT draft_id FROM native_author_invitation WHERE id = $1 AND email = $2
-                    AND status = 'pending' AND expires_at > clock_timestamp()`, [invitationId, email]);
+                SELECT i.draft_id FROM native_author_invitation i JOIN conference_draft d ON d.id = i.draft_id
+                WHERE i.id = $1 AND i.email = $2 AND i.status = 'pending' AND i.expires_at > clock_timestamp()
+                FOR SHARE OF d`, [invitationId, email]);
             if (!invitation) throw new NotFoundError('Author invitation not found');
             const policy = await readPublishedTrack(client, invitation.draft_id, 'demos');
             if (policy.template.admission !== 'invited') throw new NotFoundError('Author invitation not found');
+            const { rowCount: stale } = await client.query(`
+                UPDATE native_author_invitation i SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE i.id = $1 AND i.email = $2 AND i.status = 'pending'
+                    AND ${staleAuthorInvitation('i', '$3')}`, [invitationId, email, req.user.sub]);
+            if (stale) return true;
             try {
                 const { rowCount } = await client.query(`
                     UPDATE native_author_invitation SET status = 'accepted', accepted_by = $3, resolved_at = clock_timestamp()
@@ -281,7 +288,10 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 if (error.code === '23505') throw new AppError('This account already has an accepted invitation for this track.', 409);
                 throw error;
             }
+            return false;
         });
+        // Raised after the commit, so the cancellation is kept.
+        if (refused) throw staleInvitationError();
         res.status(204).end();
     }));
 

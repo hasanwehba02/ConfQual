@@ -230,6 +230,59 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
         assert.equal(await isChair(after), false);
     });
 
+    const authorInvites = `/drafts/${draft}/author-invitations`;
+    const acceptAuthor = (actor, id) => call(actor, `/native-author/invitations/${id}/accept`, 'POST');
+    const demos = `/native-author/${draft}/tracks/demos`;
+    const paperFields = title => ({ title, abstract: 'Synthetic abstract', coauthors: [] });
+    const submitPaper = (actor, title) => call(actor, `${demos}/submissions`, 'POST',
+        { submissionId: randomUUID(), ...paperFields(title) });
+    const editPaper = (actor, id, version, title) => call(actor, `${demos}/submissions/${id}`, 'PUT',
+        { requestId: randomUUID(), version, ...paperFields(title) });
+    const mayAuthor = async actor => (await call(actor, `${demos}/admission`)).body.allowed;
+    const inviteAuthor = async actor => {
+        const response = await call(lead, authorInvites, 'POST', { email: actor.email });
+        assert.equal(response.status, 201);
+        return response.body;
+    };
+    async function joinAuthor() {
+        const account = newAccount();
+        const first = await inviteAuthor(account.before);
+        assert.equal((await acceptAuthor(account.before, first.id)).status, 204);
+        const paper = await submitPaper(account.before, 'Original');
+        assert.equal(paper.status, 201);
+        const stale = await inviteAuthor(account.after);
+        return { ...account, first, stale, paper: paper.body };
+    }
+
+    await t.test('revoked author, older invitation to a new address', async () => {
+        const { after, first, stale, paper } = await joinAuthor();
+        assert.equal((await call(lead, `${authorInvites}/${first.id}`, 'DELETE')).status, 204);
+        const refused = await acceptAuthor(after, stale.id);
+        assert.equal(refused.status, 409);
+        assert.match(JSON.stringify(refused.body), /before your access changed/);
+        assert.equal(await mayAuthor(after), false);
+        assert.equal((await editPaper(after, paper.id, 1, 'Edited')).status, 409, 'editing stays blocked');
+        assert.equal((await submitPaper(after, 'Another')).status, 409, 'submitting stays blocked');
+        assert.equal((await acceptAuthor(after, stale.id)).status, 404, 'a refused invitation is cancelled');
+
+        const fresh = await inviteAuthor(after);
+        assert.equal((await acceptAuthor(after, fresh.id)).status, 204, 'an invitation sent afterwards still works');
+        assert.equal(await mayAuthor(after), true);
+        assert.equal((await editPaper(after, paper.id, 1, 'Edited')).status, 200);
+        assert.equal((await submitPaper(after, 'Another')).status, 201);
+    });
+
+    await t.test('author accept waits for a revocation in progress', async () => {
+        const { after, first, stale } = await joinAuthor();
+        const response = await requestDuring(async client => {
+            await client.query('SELECT 1 FROM conference_draft WHERE id = $1 FOR UPDATE', [draft]);
+            await client.query(`UPDATE native_author_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE id = $1`, [first.id]);
+        }, () => acceptAuthor(after, stale.id));
+        assert.equal(response.status, 409);
+        assert.equal(await mayAuthor(after), false);
+    });
+
     const reviewerInvites = `/drafts/${draft}/reviewer-invitations`;
     const acceptReviewer = (actor, id) => call(actor, `/native-reviewers/invitations/${id}/accept`, 'POST');
     const inviteReviewer = async (track, actor) => {

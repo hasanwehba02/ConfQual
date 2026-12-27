@@ -49,7 +49,6 @@ operator check.
 | No single removal action or combined view of a person's roles | A role is easy to miss | Follow every step above |
 | No button to revoke an accepted reviewer | Needs the browser console | Step 3 |
 | A chair with a conflict on one of the reviewer's assigned papers cannot revoke that reviewer | The request returns 404, including for a lead chair | Ask an assisting chair without a conflict |
-| A revoked author can accept an older invitation sent to another address | They can submit and edit Invited Demos again | Step 6, straight after step 4 |
 | Revoking an author leaves their papers in place | They and their coauthors can still open them | No removal in the app; ask your operator |
 | Coauthor access cannot be removed by a chair | The coauthor keeps read access | The paper's owner can remove them while editing is open |
 | Research Papers is open to any verified account | They can still submit as an ordinary author | Cannot be blocked for one account |

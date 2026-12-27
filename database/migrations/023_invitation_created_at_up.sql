@@ -7,6 +7,9 @@ BEGIN;
 ALTER TABLE public.conference_invitation ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity';
 ALTER TABLE public.conference_invitation ALTER COLUMN created_at SET DEFAULT clock_timestamp();
 
+ALTER TABLE public.native_author_invitation ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity';
+ALTER TABLE public.native_author_invitation ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+
 ALTER TABLE public.native_chair_invitation ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity';
 ALTER TABLE public.native_chair_invitation ALTER COLUMN created_at SET DEFAULT clock_timestamp();
 

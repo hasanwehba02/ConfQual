@@ -9,6 +9,11 @@ const staleConferenceInvitation = (i, actor) => `EXISTS (
       AND c.member_user_id = ${actor} AND c.new_role IS DISTINCT FROM 'chair'
       AND c.changed_at >= ${i}.created_at)`;
 
+const staleAuthorInvitation = (i, actor) => `EXISTS (
+    SELECT 1 FROM public.native_author_invitation past
+    WHERE past.draft_id = ${i}.draft_id AND past.accepted_by = ${actor}
+      AND past.status = 'revoked' AND past.resolved_at >= ${i}.created_at)`;
+
 const staleChairInvitation = (i, actor) => `EXISTS (
     SELECT 1 FROM public.native_chair_invitation past
     WHERE past.draft_id = ${i}.draft_id AND past.accepted_by = ${actor}
@@ -24,5 +29,5 @@ const staleInvitationError = () => new AppError(
     'This invitation was sent before your access changed. Ask the chair for a new one.', 409);
 
 module.exports = {
-    staleConferenceInvitation, staleChairInvitation, staleReviewerInvitation, staleInvitationError
+    staleConferenceInvitation, staleAuthorInvitation, staleChairInvitation, staleReviewerInvitation, staleInvitationError
 };
