@@ -294,6 +294,39 @@ test('older invitations cannot undo a removal, demotion, or revocation', {
         assert.equal(response.status, 404);
     });
 
+    await t.test('an assisting chair cannot cancel an invitation to chair', async () => {
+        const { after: assistant } = await joinChair();
+        const { before, appointment } = await joinReviewer();
+        const invited = await call(lead, chairInvites, 'POST', { email: before.email });
+        assert.equal(invited.status, 201);
+        const chairInvitationStatus = async () => (await db.query(
+            'SELECT status FROM native_chair_invitation WHERE id = $1', [invited.body.id])).rows[0].status;
+
+        // Directly.
+        assert.equal((await call(assistant, `${chairInvites}/${invited.body.id}`, 'DELETE')).status, 404);
+        assert.equal(await chairInvitationStatus(), 'pending');
+
+        // Indirectly, by revoking the same person as a reviewer. That decision covers the
+        // reviewer role only; just the lead decides who assists as chair.
+        assert.equal((await call(assistant,
+            `/native-chair/${draft}/reviewer-appointments/${appointment.id}`, 'DELETE')).status, 204);
+        assert.deepEqual(await appointments(before), []);
+        assert.equal(await chairInvitationStatus(), 'pending');
+        assert.equal((await claim(before, invited.body.activationProof.proof)).status, 200);
+        assert.equal((await acceptChair(before, invited.body.id)).status, 204);
+        assert.equal(await isChair(before), true);
+        assert.deepEqual(await appointments(before), [], 'accepting it does not restore the reviewer role');
+    });
+
+    await t.test('a conference chair cannot cancel an invitation sent by the lead', async () => {
+        const conference = await newConference();
+        const { after: chair } = await join(conference, 'chair');
+        const { before } = newAccount();
+        const { id } = await invite(conference, before, 'chair');
+        assert.equal((await call(chair, `/${conference}/invitations/${id}`, 'DELETE')).status, 404);
+        assert.equal((await accept(before, id)).status, 204);
+    });
+
     await t.test('current reviewer accepting a second invitation for the same track gets a clear answer', async () => {
         const { before, appointment } = await joinReviewer();
         const second = await inviteReviewer('research', before);

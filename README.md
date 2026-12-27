@@ -180,6 +180,8 @@ The tables added by migrations 010-022 use forced row-level security without
 policies. The base role in `DATABASE_URL` must be able to bypass row-level
 security, as Supabase's `postgres` role can. `confqual_app` cannot read them.
 
+Lead chairs can follow [Removing someone's conference access](docs/REMOVING_CONFERENCE_ACCESS.md).
+
 Removing a workspace admin does not remove a lead-chair role they hold in a
 conference. Delete their `conference_member` rows for that workspace as well,
 and revoke any pending invitations, accepted chair invitations and reviewer
