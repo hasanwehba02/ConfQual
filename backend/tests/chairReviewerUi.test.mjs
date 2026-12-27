@@ -138,6 +138,47 @@ test('chair revokes a pending reviewer invitation and refreshes the list', async
     assert.equal(requests.filter(request => request.url.endsWith('/reviewer-invitations') && request.init.method === 'GET').length, 2);
 });
 
+test('chair confirms before revoking reviewer access, and sees why a revocation was refused', async () => {
+    const elements = new Map(); const requests = []; const prompts = []; let active = true; let confirmed = false; let refuse = true;
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const window = { confirm(text) { prompts.push(text); return confirmed; },
+        Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
+        requests.push({ url, init });
+        if (url.endsWith('/conferences')) return { ok: true, json: async () => [{ draft_id: 'draft-1', name: 'Conf', year: 2028, role: 'chair' }] };
+        if (init.method === 'DELETE') {
+            if (refuse) return { ok: false, status: 404, json: async () => ({ error: 'A conflict may prevent this.' }) };
+            active = false;
+            return { ok: true, status: 204 };
+        }
+        if (url.endsWith('/reviewer-invitations')) return { ok: true, json: async () => active ? [{ id: 'invite-1', track: 'research', email: 'r@example.test', status: 'accepted', appointment_id: 'appt-1' }] : [] };
+        return { ok: true, status: 200, json: async () => [] };
+    } };
+    vm.runInNewContext(`${source}\nglobalThis.wireChairPortal = wireChairPortal;`, context); context.wireChairPortal();
+    const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+    elements.get('chair-portal-btn').handlers.click(); await settle();
+    const list = elements.get('chair-reviewer-invitations');
+    const deletes = () => requests.filter(request => request.init.method === 'DELETE').map(request => request.url);
+    const press = async () => { list.children[0].children[0].handlers.click(); await settle(); };
+
+    assert.equal(list.children[0].children[0].textContent, 'Revoke reviewer access');
+    await press();
+    assert.match(prompts[0], /r@example\.test/);
+    assert.match(prompts[0], /Chair invitations are not affected/);
+    assert.deepEqual(deletes(), [], 'cancelling the prompt changes nothing');
+
+    confirmed = true;
+    await press();
+    assert.deepEqual(deletes(), ['/api/conference-access/native-chair/draft-1/reviewer-appointments/appt-1']);
+    assert.equal(elements.get('chair-portal-status').textContent, 'A conflict may prevent this.');
+    assert.equal(list.children.length, 1);
+
+    refuse = false;
+    await press();
+    assert.equal(list.children.length, 0);
+    assert.match(elements.get('chair-portal-status').textContent, /Reviewer access revoked/);
+});
+
 test('closing and reopening during a paper response cannot render stale data', async () => {
     const elements = new Map(); let itemCalls = 0;
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };

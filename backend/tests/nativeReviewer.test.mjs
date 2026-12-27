@@ -190,6 +190,14 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         assert.deepEqual(await (await request(route)).json(), []);
         assert.equal((await request(`/native-chair/${draft}/review-assignments/${assignmentId}`, { method: 'DELETE' })).status, 404);
         assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' })).status, 404);
+        // The denial must not reveal that this reviewer is assigned to the chair's conflicted paper.
+        const denied = await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' });
+        const missing = await request(`/native-chair/${draft}/reviewer-appointments/${randomUUID()}`, { method: 'DELETE' });
+        assert.deepEqual([denied.status, missing.status], [404, 404]);
+        const reason = await denied.json();
+        assert.match(reason.error, /conflict of interest may prevent you/);
+        assert.deepEqual(reason, await missing.json());
+        assert.equal((await request(`/native-reviewers/${draft}/assignments/${paper}`, { actor: 'reviewer' })).status, 200);
         await db.query('DELETE FROM native_submission_conflict WHERE submission_id = $1 AND account_id = $2', [paper, chair]);
     });
 
@@ -223,6 +231,25 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         reissuedAppointment = accepted.find(row => row.id === reissuedInvitation.id).appointment_id;
         const secondAssignment = await request(route, { method: 'POST', body: { submissionId: secondPaper, appointmentId: reissuedAppointment } });
         assert.equal(secondAssignment.status, 201);
+
+        // Revoking the appointment alone ends access to papers that are still assigned.
+        const reads = async () => Promise.all([`/${secondPaper}`, `/${secondPaper}/file`].map(async item =>
+            (await request(`/native-reviewers/${draft}/assignments${item}`, { actor: 'reviewer' })).status));
+        const listed = async () => (await (await request(`/native-reviewers/${draft}/assignments`, { actor: 'reviewer' })).json()).length;
+        assert.deepEqual([await reads(), await listed()], [[200, 200], 1]);
+        assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${reissuedAppointment}`,
+            { actor: 'reviewer', method: 'DELETE' })).status, 404, 'reviewers cannot revoke appointments');
+        assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${reissuedAppointment}`, { method: 'DELETE' })).status, 204);
+        assert.deepEqual([await reads(), await listed()], [[404, 404], 0]);
+        const again = await (await request(`/drafts/${draft}/reviewer-invitations`, {
+            method: 'POST', body: { track: 'research', email: emails.reviewer } })).json();
+        assert.equal((await request(`/native-reviewers/invitations/${again.id}/accept`, { actor: 'reviewer', method: 'POST' })).status, 204);
+        assert.deepEqual(await reads(), [404, 404], 'a new appointment does not restore old assignments');
+        const renewed = (await (await request('/native-reviewers/invitations', { actor: 'reviewer' })).json())
+            .find(row => row.id === again.id).appointment_id;
+        assert.equal((await request(route, { method: 'POST', body: { submissionId: secondPaper, appointmentId: renewed } })).status, 201);
+        assert.deepEqual(await reads(), [200, 200]);
+
         await db.query('DELETE FROM workspace_member WHERE workspace_id = $1 AND user_id = $2', [workspace, chair]);
         assert.equal((await request(`/native-reviewers/${draft}/assignments/${secondPaper}`, { actor: 'reviewer' })).status, 404);
         assert.equal((await request(`/native-reviewers/${draft}/assignments/${secondPaper}/file`, { actor: 'reviewer' })).status, 404);

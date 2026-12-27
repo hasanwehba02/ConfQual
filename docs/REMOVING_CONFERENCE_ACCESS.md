@@ -15,18 +15,9 @@ not name or email, so confirm the ID with the person or your operator first.
 2. **Assisting chair.** Open **Conference setup** and the published edition. In the
    chair invitations list, select **Revoke invitation** next to their entry, even
    if it says *accepted*. Only the lead chair can do this.
-3. **Reviewer.** An accepted reviewer has no button yet. While signed in with your
-   authenticator, run this in the browser console, once per track:
-
-   ```js
-   const edition = '<draft ID>';
-   const base = '/api/conference-access';
-   const list = await (await fetch(`${base}/drafts/${edition}/reviewer-invitations`)).json();
-   console.table(list); // find the person's appointment_id
-   await fetch(`${base}/native-chair/${edition}/reviewer-appointments/<appointment_id>`, { method: 'DELETE' });
-   ```
-
-   Status 204 means it worked. Their paper assignments stop working with it.
+3. **Reviewer.** Open **Chair submissions**, choose the conference, and select
+   **Revoke reviewer access** next to the person, once for each track. They lose
+   access to their assigned papers and PDFs immediately.
 4. **Author.** In the same edition, revoke their entry in the author invitations
    list. This stops new Invited Demos submissions and edits. It does not remove
    papers they already submitted.
@@ -47,8 +38,7 @@ operator check.
 | Gap | Effect | What to do now |
 |---|---|---|
 | No single removal action or combined view of a person's roles | A role is easy to miss | Follow every step above |
-| No button to revoke an accepted reviewer | Needs the browser console | Step 3 |
-| A chair with a conflict on one of the reviewer's assigned papers cannot revoke that reviewer | The request returns 404, including for a lead chair | Ask an assisting chair without a conflict |
+| A chair with a conflict on one of the reviewer's assigned papers cannot revoke that reviewer | The request is refused, including for a lead chair. The message does not say which paper, to keep reviewers' identities private | Ask an assisting chair without a conflict |
 | Revoking an author leaves their papers in place | They and their coauthors can still open them | No removal in the app; ask your operator |
 | Coauthor access cannot be removed by a chair | The coauthor keeps read access | The paper's owner can remove them while editing is open |
 | Research Papers is open to any verified account | They can still submit as an ordinary author | Cannot be blocked for one account |
