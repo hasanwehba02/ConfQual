@@ -162,12 +162,13 @@ psql "$DATABASE_URL" -f database/migrations/019_native_chair_access_up.sql
 psql "$DATABASE_URL" -f database/migrations/020_native_import_continuation_up.sql
 psql "$DATABASE_URL" -f database/migrations/021_native_reviewers_up.sql
 psql "$DATABASE_URL" -f database/migrations/022_trusted_activation_proofs_up.sql
+psql "$DATABASE_URL" -f database/migrations/023_invitation_created_at_up.sql
 ```
 
 To upgrade an existing database, back it up, apply the migrations it is missing
 in order, and only then deploy this version. Sign-in reads tables created by
-migrations 010-022, so deploying first makes every sign-in fail. These migrations
-have no downgrade scripts. To roll back, redeploy the previous version and leave
+migrations 010-022, so deploying first makes every sign-in fail. Accepting
+invitations also needs migration 023. These migrations have no downgrade scripts. To roll back, redeploy the previous version and leave
 the new tables in place. The previous version requires operator approval for
 everyone, including viewers and people who enrolled with an activation code. It
 does not recognize conference-only access, and it creates an admin workspace for
@@ -180,7 +181,9 @@ security, as Supabase's `postgres` role can. `confqual_app` cannot read them.
 Removing a workspace admin does not remove a lead-chair role they hold in a
 conference. Delete their `conference_member` rows for that workspace as well,
 and revoke any pending invitations, accepted chair invitations and reviewer
-appointments they hold there.
+appointments they hold there, including invitations sent to any other address
+they use. Rows deleted by hand leave no change record, so the app cannot refuse
+those older invitations itself.
 
 The workspace migration preserves existing rows inside a legacy workspace.
 Ordinary sign-in does not provision new workspaces or memberships. Use

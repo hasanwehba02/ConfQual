@@ -4,6 +4,7 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { evaluateTrackPolicy } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
+const { staleChairInvitation, staleInvitationError } = require('../services/staleInvitation');
 const { importedConflict, importedSourceMissing } = require('../services/importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -98,13 +99,21 @@ function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDr
 
     router.post('/native-chair/invitations/:invitationId/accept', ...chairAuth, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.invitationId)) throw new NotFoundError('Chair invitation not found');
-        await db.withTransaction(async client => {
+        const refused = await db.withTransaction(async client => {
+            // Locking the draft waits for any revocation in progress.
             const { rows: [invitation] } = await client.query(`SELECT i.id, d.lead_user_id FROM native_chair_invitation i
                 JOIN conference_draft d ON d.id = i.draft_id
                 JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
                 WHERE i.id = $1 AND i.email = $2 AND i.status = 'pending' AND i.expires_at > clock_timestamp()
-                FOR SHARE OF m`, [req.params.invitationId, req.verifiedEmail]);
+                FOR SHARE OF d, m`, [req.params.invitationId, req.verifiedEmail]);
             if (!invitation || invitation.lead_user_id === req.user.sub) throw new NotFoundError('Chair invitation not found');
+            const { rowCount: stale } = await client.query(`UPDATE native_chair_invitation i
+                SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE i.id = $1 AND i.status = 'pending' AND ${staleChairInvitation('i', '$2')}`, [invitation.id, req.user.sub]);
+            if (stale) {
+                await activationProofService.revokeScope({ scopeKind: 'native_chair_invitation', scopeId: invitation.id }, client);
+                return true;
+            }
             try {
                 const { rowCount } = await client.query(`UPDATE native_chair_invitation SET status = 'accepted',
                     accepted_by = $2, resolved_at = clock_timestamp() WHERE id = $1 AND status = 'pending'
@@ -114,7 +123,10 @@ function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDr
                 if (error.code === '23505') throw new AppError('This account already has chair access.', 409);
                 throw error;
             }
+            return false;
         });
+        // Raised after the commit, so the cancellation is kept.
+        if (refused) throw staleInvitationError();
         res.status(204).end();
     }));
 

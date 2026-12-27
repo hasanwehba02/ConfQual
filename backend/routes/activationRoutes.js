@@ -3,6 +3,7 @@ const express = require('express');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError } = require('../utils/appError');
+const { staleConferenceInvitation, staleChairInvitation, staleReviewerInvitation } = require('../services/staleInvitation');
 const { createActivationProofService } = require('../services/activationProofService');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -37,7 +38,8 @@ async function liveScope(client, scope, email, subjectUserId) {
                 WHERE i.id = $1 AND i.email = $2
                   AND i.role = 'chair'
                   AND i.invited_by = $4
-                  AND ((i.status = 'pending' AND i.expires_at > clock_timestamp())
+                  AND ((i.status = 'pending' AND i.expires_at > clock_timestamp()
+                      AND NOT ${staleConferenceInvitation('i', '$3')})
                     OR (i.status = 'accepted' AND i.accepted_by = $3 AND EXISTS (
                         SELECT 1 FROM public.conference_member member
                         WHERE (member.workspace_id, member.conference_id) = (i.workspace_id, i.conference_id)
@@ -54,7 +56,8 @@ async function liveScope(client, scope, email, subjectUserId) {
                   AND owner.user_id = d.lead_user_id AND owner.role = 'admin'
                 WHERE i.id = $1 AND i.email = $2
                   AND i.invited_by = d.lead_user_id AND i.invited_by = $4
-                  AND ((i.status = 'pending' AND i.expires_at > clock_timestamp())
+                  AND ((i.status = 'pending' AND i.expires_at > clock_timestamp()
+                      AND NOT ${staleChairInvitation('i', '$3')})
                     OR (i.status = 'accepted' AND i.accepted_by = $3))
                 FOR SHARE OF i, owner`;
             params = [scope.scope_id, email, subjectUserId, scope.issuer_user_id];
@@ -67,7 +70,8 @@ async function liveScope(client, scope, email, subjectUserId) {
                   AND owner.user_id = d.lead_user_id AND owner.role = 'admin'
                 WHERE i.id = $1 AND i.email = $2
                   AND i.invited_by = $4
-                  AND ((i.status = 'pending' AND i.expires_at > clock_timestamp())
+                  AND ((i.status = 'pending' AND i.expires_at > clock_timestamp()
+                      AND NOT ${staleReviewerInvitation('i', '$3')})
                     OR (i.status = 'accepted' AND i.accepted_by = $3 AND EXISTS (
                         SELECT 1 FROM public.native_reviewer_appointment a
                         WHERE a.invitation_id = i.id AND a.reviewer_id = $3 AND a.revoked_at IS NULL

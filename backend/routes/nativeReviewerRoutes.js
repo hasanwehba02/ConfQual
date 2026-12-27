@@ -4,6 +4,7 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
+const { staleReviewerInvitation, staleInvitationError } = require('../services/staleInvitation');
 const { importedConflict, importedSourceMissing } = require('../services/importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -115,7 +116,13 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
 
     router.post('/native-reviewers/invitations/:invitationId/accept', ...verifiedRoute, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.invitationId)) throw new NotFoundError('Invitation not found');
-        await db.withTransaction(async client => {
+        const refused = await db.withTransaction(async client => {
+            // Wait for any revocation in progress. Appointments are locked before the
+            // invitation, the same order a revocation uses.
+            await client.query(`SELECT 1 FROM native_reviewer_appointment a
+                JOIN native_reviewer_invitation i ON i.draft_id = a.draft_id
+                WHERE i.id = $1 AND i.email = $2 AND a.reviewer_id = $3
+                ORDER BY a.id FOR SHARE OF a`, [req.params.invitationId, req.verifiedEmail, req.user.sub]);
             const { rows: [invitation] } = await client.query(`SELECT i.id, i.draft_id, i.track FROM native_reviewer_invitation i
                 JOIN conference_draft d ON d.id = i.draft_id
                 JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
@@ -125,16 +132,26 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
                         AND ci.accepted_by = i.invited_by AND ci.status = 'accepted'))
                 FOR UPDATE OF i FOR SHARE OF m`, [req.params.invitationId, req.verifiedEmail, req.user.sub]);
             if (!invitation) throw new NotFoundError('Invitation not found');
-            await client.query(`UPDATE native_reviewer_invitation SET status = 'accepted', accepted_by = $2,
-                resolved_at = clock_timestamp() WHERE id = $1`, [invitation.id, req.user.sub]);
+            const { rowCount: stale } = await client.query(`UPDATE native_reviewer_invitation i
+                SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE i.id = $1 AND ${staleReviewerInvitation('i', '$2')}`, [invitation.id, req.user.sub]);
+            if (stale) {
+                await activationProofService.revokeScope({ scopeKind: 'native_reviewer_invitation', scopeId: invitation.id }, client);
+                return true;
+            }
             try {
+                await client.query(`UPDATE native_reviewer_invitation SET status = 'accepted', accepted_by = $2,
+                    resolved_at = clock_timestamp() WHERE id = $1`, [invitation.id, req.user.sub]);
                 await client.query(`INSERT INTO native_reviewer_appointment (draft_id, track, reviewer_id, invitation_id)
                     VALUES ($1, $2, $3, $4)`, [invitation.draft_id, invitation.track, req.user.sub, invitation.id]);
             } catch (error) {
                 if (error.code === '23505') throw new AppError('You already have reviewer access for this track.', 409);
                 throw error;
             }
+            return false;
         });
+        // Raised after the commit, so the cancellation is kept.
+        if (refused) throw staleInvitationError();
         res.status(204).end();
     }));
 
@@ -238,6 +255,18 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
             await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()
                 WHERE id = (SELECT invitation_id FROM native_reviewer_appointment WHERE id = $1) AND status = 'accepted'`,
             [req.params.appointmentId]);
+            // Cancel pending invitations to the addresses this reviewer is known by, on
+            // every track. Accepting checks the account itself.
+            const { rows: pending } = await client.query(`UPDATE native_reviewer_invitation
+                SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE draft_id = $2 AND status = 'pending' AND email IN (
+                    SELECT known.email FROM native_reviewer_invitation known
+                    JOIN native_reviewer_appointment a ON a.draft_id = known.draft_id AND a.reviewer_id = known.accepted_by
+                    WHERE a.id = $1)
+                RETURNING id`, [req.params.appointmentId, draftId]);
+            for (const { id } of pending) {
+                await activationProofService.revokeScope({ scopeKind: 'native_reviewer_invitation', scopeId: id }, client);
+            }
         });
         res.status(204).end();
     }));

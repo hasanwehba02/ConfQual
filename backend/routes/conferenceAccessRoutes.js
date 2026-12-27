@@ -5,6 +5,7 @@ const uploadWorkbook = require('../middleware/workbookUpload');
 const actionQueue = require('../services/actionQueueService');
 const analytics = require('../services/analyticsService');
 const { createActivationProofService } = require('../services/activationProofService');
+const { staleConferenceInvitation, staleInvitationError } = require('../services/staleInvitation');
 const { trackTemplates, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
 const imports = require('../controllers/analyticsController');
 const { createImportReadinessRouter } = require('./importReadinessRoutes');
@@ -436,7 +437,23 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         if (!uuid.test(invitationId)) throw new ValidationError('Invalid invitation ID');
         const email = verifiedEmail(req);
         if (!email) throw new NotFoundError('Invitation not found');
-        await db.withTransaction(async client => {
+        const refused = await db.withTransaction(async client => {
+            // Wait for any removal or demotion in progress, which holds the lead's row,
+            // so the check below sees its result.
+            await client.query(`
+                SELECT 1 FROM conference_member lead
+                JOIN conference_invitation i
+                  ON (lead.workspace_id, lead.conference_id, lead.user_id) = (i.workspace_id, i.conference_id, i.invited_by)
+                WHERE i.id = $1 AND i.email = $2 AND lead.role = 'lead_chair'
+                FOR SHARE OF lead`, [invitationId, email]);
+            const { rowCount: stale } = await client.query(`
+                UPDATE conference_invitation i SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE i.id = $1 AND i.email = $2 AND i.status = 'pending'
+                  AND ${staleConferenceInvitation('i', '$3')}`, [invitationId, email, req.user.sub]);
+            if (stale) {
+                await activationProofService.revokeScope({ scopeKind: 'conference_invitation', scopeId: invitationId }, client);
+                return true;
+            }
             const { rows: [invite] } = await client.query(`
                 UPDATE conference_invitation i
                 SET status = 'accepted', resolved_at = clock_timestamp(), accepted_by = $3
@@ -454,7 +471,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 INSERT INTO conference_member (workspace_id, conference_id, user_id, role)
                 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
             [invite.workspace_id, invite.conference_id, req.user.sub, invite.role]);
-            if (result.rowCount) return;
+            if (result.rowCount) return false;
             const member = [invite.workspace_id, invite.conference_id, req.user.sub];
             const upgraded = invite.role === 'chair' && (await client.query(`
                 UPDATE conference_member SET role = 'chair'
@@ -464,7 +481,10 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 INSERT INTO conference_member_change
                     (workspace_id, conference_id, member_user_id, actor_user_id, previous_role, new_role)
                 VALUES ($1, $2, $3, $4, 'viewer', 'chair')`, [...member, invite.invited_by]);
+            return false;
         });
+        // Raised after the commit, so the cancellation is kept.
+        if (refused) throw staleInvitationError();
         res.status(204).end();
     }));
 
@@ -555,7 +575,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     }));
 
     // A role change or removal settles the member's access. Cancel invitations sent
-    // before it, so accepting an old one cannot restore the previous role.
+    // before it, so accepting an old one cannot restore the previous role. This finds
+    // the addresses the member is known by; accepting checks the account itself.
     async function revokePendingInvitations(client, target) {
         const { rows } = await client.query(`
             UPDATE conference_invitation SET status = 'revoked', resolved_at = clock_timestamp()
@@ -625,8 +646,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             }
             await client.query(`
                 INSERT INTO conference_member_change
-                    (workspace_id, conference_id, member_user_id, actor_user_id, previous_role, new_role)
-                VALUES ($1, $2, $3, $4, $5, $6)`, [...target, actorId, member.role, role]);
+                    (workspace_id, conference_id, member_user_id, actor_user_id, previous_role, new_role, changed_at)
+                VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())`, [...target, actorId, member.role, role]);
             await revokePendingInvitations(client, target);
             return role === 'chair' ? issuePromotionProof(client, target, actorId) : null;
         });
