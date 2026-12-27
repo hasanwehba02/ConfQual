@@ -48,6 +48,12 @@ operator check.
 | Revoking one role leaves pending invitations for other roles | They could accept, for example, an older chair invitation | Step 6 |
 | Lead chairs cannot be removed or replaced in the app | Needs a database change | See "Database Setup" in the README |
 
+For this rule, being listed as a coauthor counts only after the chair confirms it.
+Conflicts from an imported paper still count after the import is deleted. If an
+import was deleted before migration 024, its conflicts are unknown, so every
+chair is blocked on that track. Ask your operator to restore the conflict record
+from a backup.
+
 An assisting chair can revoke reviewers and any reviewer invitation, including
 one the lead chair sent. They cannot cancel an invitation to become a chair.
 

@@ -24,4 +24,13 @@ function importedSourceMissing(source) {
         AND p.edition_id = ${source}.edition_id AND p.id = ${source}.paper_id AND NOT COALESCE(p.is_deleted, false))`;
 }
 
-module.exports = { importedConflict, importedSourceMissing };
+// For one named chair: uses the conflicts kept by migration 024 once the source is
+// deleted. A deleted source with nothing kept is unknown, so it still counts.
+function importedConflictKept(source, email) {
+    return `(${importedConflict(source, email)} OR (NOT EXISTS (SELECT 1 FROM paper p
+        WHERE p.workspace_id = ${source}.workspace_id AND p.id = ${source}.paper_id) AND
+        COALESCE(encode(sha256(convert_to(${source}.id::text || ${email}::text, 'UTF8')), 'hex')
+            = ANY(${source}.source_conflicts), true)))`;
+}
+
+module.exports = { importedConflict, importedSourceMissing, importedConflictKept };

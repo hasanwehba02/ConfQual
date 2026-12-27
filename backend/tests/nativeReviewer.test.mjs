@@ -5,6 +5,8 @@ import http from 'node:http';
 import db from '../config/database.js';
 import auth from '../middleware/auth.js';
 import appModule from '../app.js';
+import editionRepository from '../repositories/editionRepository.js';
+import resetDatabase from '../utils/resetDatabase.js';
 
 test('native reviewer invitation, assignment, conflict denial, and assigned-only reads', {
     skip: process.env.CONFQUAL_RUN_DESTRUCTIVE_DB_TESTS !== 'true' && 'Requires disposable migrated PostgreSQL'
@@ -58,9 +60,9 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
     await db.query(`INSERT INTO conference_publication (draft_id, workspace_id, name, year, research_version, demos_version)
         VALUES ($1, $2, 'Sibling reviewer test', 2029, 1, 1)`, [sibling, workspace]);
 
-    const insertPaper = async (id, email, coauthors = [], ownerId = author, draftId = draft) => {
+    const insertPaper = async (id, email, coauthors = [], ownerId = author, draftId = draft, track = 'research') => {
         await db.query(`INSERT INTO native_submission (id, draft_id, track, policy_version, author_id)
-            VALUES ($1, $2, 'research', 1, $3)`, [id, draftId, ownerId]);
+            VALUES ($1, $2, $4, 1, $3)`, [id, draftId, ownerId, track]);
         const { rows: [file] } = await db.query(`INSERT INTO native_submission_file (submission_id, content)
             VALUES ($1, $2) RETURNING id`, [id, Buffer.from('%PDF-1.4 synthetic')]);
         await db.query(`INSERT INTO native_submission_revision
@@ -196,21 +198,22 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         await db.query('DELETE FROM native_submission WHERE id = $1', [chairPaper]);
     });
 
+    const appoint = async (actor, track) => {
+        const invited = await (await request(`/drafts/${sibling}/reviewer-invitations`, {
+            method: 'POST', body: { track, email: `${actor}@example.test` } })).json();
+        assert.equal((await request(`/native-reviewers/invitations/${invited.id}/accept`, { actor, method: 'POST' })).status, 204);
+        return (await (await request(`/drafts/${sibling}/reviewer-invitations`)).json()).find(row => row.id === invited.id).appointment_id;
+    };
+    const revoke = async (actor, id) => {
+        const response = await request(`/native-chair/${sibling}/reviewer-appointments/${id}`, { actor, method: 'DELETE' });
+        return { status: response.status, body: response.status === 204 ? null : await response.json() };
+    };
+    const denials = async actor => Object.fromEntries((await (await request(`/drafts/${sibling}/reviewer-invitations`, { actor })).json())
+        .map(row => [row.appointment_id, row.revocation_denied]));
+    const declare = async (actor, id) => assert.equal((await request(
+        `/native-chair/${sibling}/submissions/${id}/conflict`, { actor, method: 'POST' })).status, 204);
+
     await t.test('a conflict blocks a chair from revoking any reviewer on that track only', async () => {
-        const appoint = async (actor, track) => {
-            const invited = await (await request(`/drafts/${sibling}/reviewer-invitations`, {
-                method: 'POST', body: { track, email: `${actor}@example.test` } })).json();
-            assert.equal((await request(`/native-reviewers/invitations/${invited.id}/accept`, { actor, method: 'POST' })).status, 204);
-            return (await (await request(`/drafts/${sibling}/reviewer-invitations`)).json()).find(row => row.id === invited.id).appointment_id;
-        };
-        const revoke = async (actor, id) => {
-            const response = await request(`/native-chair/${sibling}/reviewer-appointments/${id}`, { actor, method: 'DELETE' });
-            return { status: response.status, body: response.status === 204 ? null : await response.json() };
-        };
-        const denials = async actor => Object.fromEntries((await (await request(`/drafts/${sibling}/reviewer-invitations`, { actor })).json())
-            .map(row => [row.appointment_id, row.revocation_denied]));
-        const declare = async (actor, id) => assert.equal((await request(
-            `/native-chair/${sibling}/submissions/${id}/conflict`, { actor, method: 'POST' })).status, 204);
         const conflicted = randomUUID();
         const otherPaper = randomUUID();
         for (const id of [conflicted, otherPaper]) await insertPaper(id, 'author@example.test', [], author, sibling);
@@ -246,6 +249,100 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         await declare('assistant', otherPaper);
         assert.deepEqual(await revoke('assistant', unassigned), denied);
         assert.deepEqual(await denials('assistant'), { [unassigned]: denied.body.error });
+    });
+
+    await t.test('a coauthor listing blocks a chair only once they confirm it', async () => {
+        const appointment = await appoint('unassigned', 'demos');
+        const id = randomUUID();
+        await insertPaper(id, 'author@example.test', [{ name: 'Chair', email: 'chair@example.test' },
+            { name: 'Assistant', email: 'assistant@example.test' }], author, sibling, 'demos');
+        assert.equal((await denials('chair'))[appointment], null);
+        assert.equal((await denials('assistant'))[appointment], null);
+        assert.equal((await request(`/native-chair/${sibling}/submissions/${id}`)).status, 404, 'the paper itself stays hidden');
+
+        const paperPath = `/native-author/${sibling}/tracks/demos/submissions/${id}`;
+        assert.equal((await request(`${paperPath}/coauthor-claim`, { method: 'POST' })).status, 204);
+        assert.equal((await revoke('chair', appointment)).status, 403);
+        await db.query(`INSERT INTO native_submission_revision
+            (submission_id, version, request_id, request_hash, accepted_at, status, author_email, title, abstract, coauthors)
+            VALUES ($1, 2, $2, $3, clock_timestamp(), 'submitted', 'author@example.test', 'Edited', 'A', '[]')`,
+        [id, randomUUID(), 'c'.repeat(64)]);
+        assert.equal((await revoke('chair', appointment)).status, 403, 'removing the listing does not undo it');
+        assert.equal((await revoke('assistant', appointment)).status, 204);
+        await db.query('DELETE FROM native_submission WHERE id = $1', [id]);
+    });
+
+    await t.test('conflicts from an import survive its deletion, and unknown ones still block', async () => {
+        const appointment = await appoint('unassigned', 'demos');
+        const insert = async (sql, params) => (await db.query(`${sql} RETURNING *`, params)).rows[0];
+        const blocked = async () => [await denials('chair'), await denials('assistant')].map(rows => rows[appointment] !== null);
+        const removals = {
+            edition: edition => editionRepository.deleteEdition(edition.id),
+            conference: edition => db.query('DELETE FROM conference_series WHERE id = $1', [edition.conference_id]),
+            purge: () => resetDatabase()
+        };
+        for (const [kind, removal] of [['author', 'edition'], ['conflict', 'conference'], ['person_conflict', 'purge']]) {
+            const series = await insert('INSERT INTO conference_series (workspace_id, name) VALUES ($1, $2)', [workspace, `Import ${kind}`]);
+            const edition = await insert('INSERT INTO edition (workspace_id, conference_id, year) VALUES ($1, $2, 2029)', [workspace, series.id]);
+            const person = async email => (await insert('INSERT INTO participant (workspace_id, researcher_id, edition_id) VALUES ($1, $2, $3)',
+                [workspace, (await insert(`INSERT INTO researcher (workspace_id, first_name, last_name, email)
+                    VALUES ($1, 'Synthetic', 'Person', $2)`, [workspace, email])).id, edition.id])).id;
+            const [owner, conflictedChair] = [await person(`${kind}@example.test`), await person(' Chair@Example.test ')];
+            await person('assistant@example.test');
+            const source = await insert(`INSERT INTO paper (workspace_id, edition_id, external_submission_id, title)
+                VALUES ($1, $2, 1, 'Imported')`, [workspace, edition.id]);
+            for (const participant of kind === 'author' ? [owner, conflictedChair] : [owner]) {
+                await db.query('INSERT INTO paper_author_new (workspace_id, paper_id, participant_id) VALUES ($1, $2, $3)',
+                    [workspace, source.id, participant]);
+            }
+            if (kind === 'conflict') {
+                await db.query('INSERT INTO conflict (workspace_id, paper_id, participant_id) VALUES ($1, $2, $3)', [workspace, source.id, conflictedChair]);
+            } else if (kind === 'person_conflict') {
+                await db.query('INSERT INTO author_participant (workspace_id, participant_id) VALUES ($1, $2)', [workspace, owner]);
+                await db.query('INSERT INTO evaluator (workspace_id, participant_id, evaluator_role) VALUES ($1, $2, $3)', [workspace, conflictedChair, 'pc_chair']);
+                await db.query(`INSERT INTO person_conflict (workspace_id, edition_id, author_participant_id, evaluator_participant_id, declarant)
+                    VALUES ($1, $2, $3, $4, 'author')`, [workspace, edition.id, owner, conflictedChair]);
+            }
+            const submission = randomUUID();
+            await insertPaper(submission, 'author@example.test', [], author, sibling, 'demos');
+            await db.query(`INSERT INTO native_import_continuation (draft_id, workspace_id, year, edition_id, paper_id, participant_id, title,
+                    track, nominated_email, nominated_by, expires_at, status, claimed_by, submission_id, claimed_at, linked_by, linked_at)
+                VALUES ($1, $2, 2029, $3, $4, $5, 'Imported', 'demos', 'author@example.test', $6, now(), 'linked', $7, $8, now(), $6, now())`,
+            [sibling, workspace, edition.id, source.id, owner, chair, author, submission]);
+            assert.deepEqual(await blocked(), [true, false], `${kind} before deletion`);
+
+            const { rows: [{ id: continuation }] } = await db.query(
+                'SELECT id FROM native_import_continuation WHERE submission_id = $1', [submission]);
+            // Deletes the paper after damaging its records, reads what was kept, then rolls back.
+            const keptAfter = async damage => {
+                let kept;
+                await assert.rejects(db.withTransaction(async client => {
+                    await client.query(damage, [workspace]);
+                    await client.query('DELETE FROM paper WHERE id = $1', [source.id]);
+                    ({ rows: [{ kept }] } = await client.query(
+                        'SELECT source_conflicts AS kept FROM native_import_continuation WHERE id = $1', [continuation]));
+                    throw new Error('roll back');
+                }), /roll back/);
+                return kept;
+            };
+            assert.equal(await keptAfter('DELETE FROM researcher WHERE workspace_id = $1'), null, 'no people left is unknown');
+            assert.equal(await keptAfter(`UPDATE researcher SET email = NULL
+                WHERE workspace_id = $1 AND email ILIKE '%chair@%'`), null, 'someone without an email is unknown');
+
+            await db.withWorkspace(workspace, () => removals[removal](edition));
+            assert.equal((await db.query('SELECT 1 FROM paper WHERE id = $1', [source.id])).rowCount, 0);
+            assert.deepEqual(await blocked(), [true, false], `${kind} after deleting the ${removal}`);
+            const { rows: [{ kept }] } = await db.query(
+                'SELECT source_conflicts::text AS kept FROM native_import_continuation WHERE submission_id = $1', [submission]);
+            assert.ok(kept.length > 2 && !kept.includes('@'), 'addresses are not kept');
+
+            // A source deleted before conflicts were kept is unknown, not conflict-free.
+            await db.query('UPDATE native_import_continuation SET source_conflicts = NULL WHERE submission_id = $1', [submission]);
+            assert.deepEqual(await blocked(), [true, true], `${kind} with no record`);
+            await db.query('DELETE FROM native_submission WHERE id = $1', [submission]);
+            await db.query('DELETE FROM researcher WHERE workspace_id = $1', [workspace]);
+        }
+        assert.deepEqual(await blocked(), [false, false]);
     });
 
     await t.test('assigned reads enforce edition scope, conflicts, and revocation', async () => {

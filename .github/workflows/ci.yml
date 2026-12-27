@@ -72,6 +72,7 @@ jobs:
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/021_native_reviewers_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/022_trusted_activation_proofs_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/023_invitation_created_at_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/024_import_conflict_snapshot_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF has_table_privilege('anon', 'workspace', 'SELECT') OR has_table_privilege('authenticated', 'workspace', 'SELECT') OR has_function_privilege('anon', 'public.confqual_current_workspace_id()', 'EXECUTE') OR has_function_privilege('authenticated', 'public.confqual_current_workspace_id()', 'EXECUTE') THEN RAISE EXCEPTION 'Supabase Data API roles can access workspace authorization'; END IF; END \$\$;"
       
     - name: Run Tests

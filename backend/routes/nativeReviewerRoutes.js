@@ -5,7 +5,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleReviewerInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { importedConflict, importedSourceMissing } = require('../services/importedConflict');
+const { importedConflict, importedSourceMissing, importedConflictKept } = require('../services/importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const activationProofService = createActivationProofService();
@@ -47,10 +47,16 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
     }
 
     // Any conflict blocks the whole track. Checking only this reviewer's papers would
-    // show the chair who reviews the paper they have a conflict with.
+    // show the chair who reviews the paper they have a conflict with. Being listed as a
+    // coauthor does not count until the chair confirms it, which records a conflict:
+    // otherwise a reviewer could block their own removal by listing the chairs.
     async function conflictedTracks(client, draftId, req) {
         const { rows } = await client.query(`SELECT DISTINCT s.track FROM native_submission s
-            WHERE s.draft_id = $1 AND ${chairConflict('s')}`, [draftId, req.user.sub, req.verifiedEmail]);
+            WHERE s.draft_id = $1 AND (s.author_id = $2 OR EXISTS (
+                SELECT 1 FROM native_submission_conflict x WHERE x.submission_id = s.id AND x.account_id = $2) OR EXISTS (
+                SELECT 1 FROM native_submission_revision h WHERE h.submission_id = s.id AND h.author_email = $3) OR EXISTS (
+                SELECT 1 FROM native_import_continuation ic WHERE ic.submission_id = s.id AND ic.status IN ('claimed', 'linked')
+                    AND ${importedConflictKept('ic', '$3')}))`, [draftId, req.user.sub, req.verifiedEmail]);
         return rows.map(row => row.track);
     }
 

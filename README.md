@@ -163,12 +163,13 @@ psql "$DATABASE_URL" -f database/migrations/020_native_import_continuation_up.sq
 psql "$DATABASE_URL" -f database/migrations/021_native_reviewers_up.sql
 psql "$DATABASE_URL" -f database/migrations/022_trusted_activation_proofs_up.sql
 psql "$DATABASE_URL" -f database/migrations/023_invitation_created_at_up.sql
+psql "$DATABASE_URL" -f database/migrations/024_import_conflict_snapshot_up.sql
 ```
 
 To upgrade an existing database, back it up, apply the migrations it is missing
 in order, and only then deploy this version. Sign-in reads tables created by
 migrations 010-022, so deploying first makes every sign-in fail. Accepting
-invitations also needs migration 023. Invitations sent before migration 023 count
+invitations also needs migration 023, and revoking reviewers needs 024. Invitations sent before migration 023 count
 as older than any recorded removal, so a member who was removed and invited again
 before the upgrade needs a new invitation. These migrations have no downgrade scripts. To roll back, redeploy the previous version and leave
 the new tables in place. The previous version requires operator approval for
