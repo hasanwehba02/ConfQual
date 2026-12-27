@@ -26,9 +26,11 @@ not name or email, so confirm the ID with the person or your operator first.
 6. **Pending invitations.** Check all four lists again: members (in **Members**),
    chairs and authors (in **Conference setup**), and reviewers (in **Chair
    submissions**). Revoke anything sent to any address the person uses. This also
-   covers a second account, which the app cannot link to the first.
-7. **Workspace role.** If they are a workspace admin, ask your operator to remove
-   that role. It gives access to the whole workspace, and the app has no screen for it.
+   covers a second account, which the app cannot link to the first. An old pending
+   invitation also blocks a new one to the same address until you revoke it.
+7. **Workspace role or support grant.** If they have any workspace role or a
+   temporary support grant, ask your operator to remove it. The app has no screen
+   for either.
 
 Then ask the person to sign in and confirm the conference is gone, or have your
 operator check.
@@ -38,7 +40,7 @@ operator check.
 | Gap | Effect | What to do now |
 |---|---|---|
 | No single removal action or combined view of a person's roles | A role is easy to miss | Follow every step above |
-| A chair with a conflict on one of the reviewer's assigned papers cannot revoke that reviewer | The request is refused, including for a lead chair. The message does not say which paper, to keep reviewers' identities private | Ask an assisting chair without a conflict |
+| A chair with a conflict on one of the reviewer's assigned papers cannot revoke that reviewer | The request is refused, including for a lead chair. The message names no paper, but the chair can work out that this person reviews a paper they have a conflict with | Ask an assisting chair without a conflict |
 | Revoking an author leaves their papers in place | They and their coauthors can still open them | No removal in the app; ask your operator |
 | Coauthor access cannot be removed by a chair | The coauthor keeps read access | The paper's owner can remove them while editing is open |
 | Research Papers is open to any verified account | They can still submit as an ordinary author | Cannot be blocked for one account |

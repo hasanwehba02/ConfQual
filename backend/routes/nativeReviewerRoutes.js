@@ -251,8 +251,8 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
                     SELECT 1 FROM native_review_assignment a JOIN native_submission s ON s.id = a.submission_id
                     WHERE a.appointment_id = p.id AND a.revoked_at IS NULL AND ${chairConflict('s', '$3', '$4')})`,
             [req.params.appointmentId, draftId, req.user.sub, req.verifiedEmail]);
-            // One message for every cause, so it never confirms who reviews a conflicted paper.
-            if (!rowCount) throw new NotFoundError('This reviewer was not revoked. Their appointment may have already ended, or a conflict of interest may prevent you from revoking it. Reopen this window to check, or ask another chair who has no conflict.');
+            // Names no paper. A chair can still infer a conflict when the reviewer stays listed.
+            if (!rowCount) throw new NotFoundError('This reviewer was not revoked. Their appointment may have already ended, or a conflict of interest may prevent you from revoking it. Ask another chair who has no conflict.');
             await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()
                 WHERE id = (SELECT invitation_id FROM native_reviewer_appointment WHERE id = $1) AND status = 'accepted'`,
             [req.params.appointmentId]);

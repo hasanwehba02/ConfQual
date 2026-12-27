@@ -190,7 +190,7 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         assert.deepEqual(await (await request(route)).json(), []);
         assert.equal((await request(`/native-chair/${draft}/review-assignments/${assignmentId}`, { method: 'DELETE' })).status, 404);
         assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' })).status, 404);
-        // The denial must not reveal that this reviewer is assigned to the chair's conflicted paper.
+        // The denial gives the same answer for a conflict and for an appointment that does not exist.
         const denied = await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' });
         const missing = await request(`/native-chair/${draft}/reviewer-appointments/${randomUUID()}`, { method: 'DELETE' });
         assert.deepEqual([denied.status, missing.status], [404, 404]);

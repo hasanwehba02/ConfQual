@@ -140,11 +140,11 @@ export function wireChairPortal() {
                 revoke.type = 'button'; revoke.className = 'btn btn-sm'; revoke.textContent = 'Revoke reviewer access';
                 revoke.ariaLabel = `Revoke reviewer access for ${invitation.email}, ${invitation.track}`;
                 revoke.addEventListener('click', () => {
-                    if (!window.confirm(`Revoke ${invitation.email} as a ${invitation.track} reviewer? They lose access to their assigned papers on this track immediately, and their pending reviewer invitations for this conference are cancelled. Chair invitations are not affected.`)) return;
+                    if (!window.confirm(`Revoke ${invitation.email} as a ${invitation.track} reviewer? They immediately lose reviewer access to their assigned papers on this track. Their older reviewer invitations for this conference are cancelled or will be refused. Chair access is separate. Chair invitations are not affected.`)) return;
                     void run(async () => {
                         await send(`/native-chair/${encodeURIComponent(conference.value)}/reviewer-appointments/${encodeURIComponent(invitation.appointment_id)}`, 'DELETE');
                         await loadReviewerInvitations();
-                        status.textContent = 'Reviewer access revoked. They can no longer open papers assigned on this track.';
+                        status.textContent = 'Reviewer access revoked. They can no longer open papers assigned to them as a reviewer on this track.';
                     });
                 });
                 item.append(revoke);
