@@ -40,7 +40,7 @@ operator check.
 | Gap | Effect | What to do now |
 |---|---|---|
 | No single removal action or combined view of a person's roles | A role is easy to miss | Follow every step above |
-| A chair with a conflict on one of the reviewer's assigned papers cannot revoke that reviewer | The request is refused, including for a lead chair. The message names no paper, but the chair can work out that this person reviews a paper they have a conflict with | Ask an assisting chair without a conflict |
+| A chair with a conflict on any paper in a track cannot revoke any reviewer on that track | This includes the lead chair. It keeps reviewer assignments private. If the lead is the only chair, nobody can revoke those reviewers | Ask a chair without a conflict on the track. If there is none, the lead can appoint one under **Conference setup** |
 | Revoking an author leaves their papers in place | They and their coauthors can still open them | No removal in the app; ask your operator |
 | Coauthor access cannot be removed by a chair | The coauthor keeps read access | The paper's owner can remove them while editing is open |
 | Research Papers is open to any verified account | They can still submit as an ordinary author | Cannot be blocked for one account |

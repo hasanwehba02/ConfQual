@@ -58,9 +58,9 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
     await db.query(`INSERT INTO conference_publication (draft_id, workspace_id, name, year, research_version, demos_version)
         VALUES ($1, $2, 'Sibling reviewer test', 2029, 1, 1)`, [sibling, workspace]);
 
-    const insertPaper = async (id, email, coauthors = [], ownerId = author) => {
+    const insertPaper = async (id, email, coauthors = [], ownerId = author, draftId = draft) => {
         await db.query(`INSERT INTO native_submission (id, draft_id, track, policy_version, author_id)
-            VALUES ($1, $2, 'research', 1, $3)`, [id, draft, ownerId]);
+            VALUES ($1, $2, 'research', 1, $3)`, [id, draftId, ownerId]);
         const { rows: [file] } = await db.query(`INSERT INTO native_submission_file (submission_id, content)
             VALUES ($1, $2) RETURNING id`, [id, Buffer.from('%PDF-1.4 synthetic')]);
         await db.query(`INSERT INTO native_submission_revision
@@ -76,7 +76,7 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
     await db.query('INSERT INTO native_submission_conflict (submission_id, account_id) VALUES ($1, $2)', [declaredConflictPaper, reviewer]);
 
     const unapproved = randomUUID();
-    const actors = { chair, reviewer, alternate, unapproved };
+    const actors = { chair, reviewer, alternate, unapproved, unassigned: randomUUID(), assistant: randomUUID(), otherAdmin: randomUUID() };
     const emails = { chair: 'chair@example.test', reviewer: 'reviewer@example.test', alternate: 'alternate@example.test' };
     const app = appModule.createApp({
         authMiddleware(req, res, next) {
@@ -189,16 +189,63 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         await db.query('INSERT INTO native_submission_conflict (submission_id, account_id) VALUES ($1, $2)', [paper, chair]);
         assert.deepEqual(await (await request(route)).json(), []);
         assert.equal((await request(`/native-chair/${draft}/review-assignments/${assignmentId}`, { method: 'DELETE' })).status, 404);
-        assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' })).status, 404);
-        // The denial gives the same answer for a conflict and for an appointment that does not exist.
-        const denied = await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' });
-        const missing = await request(`/native-chair/${draft}/reviewer-appointments/${randomUUID()}`, { method: 'DELETE' });
-        assert.deepEqual([denied.status, missing.status], [404, 404]);
-        const reason = await denied.json();
-        assert.match(reason.error, /conflict of interest may prevent you/);
-        assert.deepEqual(reason, await missing.json());
+        assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${appointmentId}`, { method: 'DELETE' })).status, 403);
+        assert.equal((await request(`/native-chair/${draft}/reviewer-appointments/${randomUUID()}`, { method: 'DELETE' })).status, 404);
         assert.equal((await request(`/native-reviewers/${draft}/assignments/${paper}`, { actor: 'reviewer' })).status, 200);
         await db.query('DELETE FROM native_submission_conflict WHERE submission_id = $1 AND account_id = $2', [paper, chair]);
+        await db.query('DELETE FROM native_submission WHERE id = $1', [chairPaper]);
+    });
+
+    await t.test('a conflict blocks a chair from revoking any reviewer on that track only', async () => {
+        const appoint = async (actor, track) => {
+            const invited = await (await request(`/drafts/${sibling}/reviewer-invitations`, {
+                method: 'POST', body: { track, email: `${actor}@example.test` } })).json();
+            assert.equal((await request(`/native-reviewers/invitations/${invited.id}/accept`, { actor, method: 'POST' })).status, 204);
+            return (await (await request(`/drafts/${sibling}/reviewer-invitations`)).json()).find(row => row.id === invited.id).appointment_id;
+        };
+        const revoke = async (actor, id) => {
+            const response = await request(`/native-chair/${sibling}/reviewer-appointments/${id}`, { actor, method: 'DELETE' });
+            return { status: response.status, body: response.status === 204 ? null : await response.json() };
+        };
+        const denials = async actor => Object.fromEntries((await (await request(`/drafts/${sibling}/reviewer-invitations`, { actor })).json())
+            .map(row => [row.appointment_id, row.revocation_denied]));
+        const declare = async (actor, id) => assert.equal((await request(
+            `/native-chair/${sibling}/submissions/${id}/conflict`, { actor, method: 'POST' })).status, 204);
+        const conflicted = randomUUID();
+        const otherPaper = randomUUID();
+        for (const id of [conflicted, otherPaper]) await insertPaper(id, 'author@example.test', [], author, sibling);
+        const assigned = await appoint('reviewer', 'research');
+        const unassigned = await appoint('unassigned', 'research');
+        const demos = await appoint('unassigned', 'demos');
+        assert.equal((await request(`/native-chair/${sibling}/reviewers/research/assignments`, {
+            method: 'POST', body: { submissionId: conflicted, appointmentId: assigned } })).status, 201);
+        assert.deepEqual(await denials('chair'), { [assigned]: null, [unassigned]: null, [demos]: null });
+
+        // The lead is the only chair. Assigned and unassigned reviewers get one answer.
+        await declare('chair', conflicted);
+        const denied = await revoke('chair', assigned);
+        assert.equal(denied.status, 403);
+        assert.deepEqual(await revoke('chair', unassigned), denied);
+        assert.deepEqual(await denials('chair'), { [assigned]: denied.body.error, [unassigned]: denied.body.error, [demos]: null });
+        assert.equal((await request(`/native-reviewers/${sibling}/assignments/${conflicted}`, { actor: 'reviewer' })).status, 200);
+        assert.equal((await revoke('chair', demos)).status, 204, 'the other track is independent');
+
+        // Nobody else can step in until the lead appoints an assisting chair.
+        await db.query("INSERT INTO workspace_member (workspace_id, user_id, role) VALUES ($1, $2, 'admin')", [workspace, actors.otherAdmin]);
+        assert.equal((await revoke('otherAdmin', assigned)).status, 404);
+        const invited = await (await request(`/drafts/${sibling}/chair-invitations`, {
+            method: 'POST', body: { email: 'assistant@example.test' } })).json();
+        assert.equal((await revoke('assistant', assigned)).status, 404);
+        assert.equal((await request(`/native-chair/invitations/${invited.id}/accept`, { actor: 'assistant', method: 'POST' })).status, 204);
+        assert.deepEqual(await denials('assistant'), { [assigned]: null, [unassigned]: null });
+        assert.equal((await revoke('assistant', assigned)).status, 204);
+        assert.equal((await request(`/native-reviewers/${sibling}/assignments/${conflicted}`, { actor: 'reviewer' })).status, 404);
+        assert.equal((await request(`/native-reviewers/${sibling}/assignments/${conflicted}/file`, { actor: 'reviewer' })).status, 404);
+
+        // The same rule and message apply to an assisting chair.
+        await declare('assistant', otherPaper);
+        assert.deepEqual(await revoke('assistant', unassigned), denied);
+        assert.deepEqual(await denials('assistant'), { [unassigned]: denied.body.error });
     });
 
     await t.test('assigned reads enforce edition scope, conflicts, and revocation', async () => {

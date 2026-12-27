@@ -139,7 +139,7 @@ test('chair revokes a pending reviewer invitation and refreshes the list', async
 });
 
 test('chair confirms before revoking reviewer access, and sees why a revocation was refused', async () => {
-    const elements = new Map(); const requests = []; const prompts = []; let active = true; let confirmed = false; let refuse = true;
+    const elements = new Map(); const requests = []; const prompts = []; let active = true; let confirmed = false; let refuse = true; let denied = null;
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
     const window = { confirm(text) { prompts.push(text); return confirmed; },
         Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
@@ -151,7 +151,7 @@ test('chair confirms before revoking reviewer access, and sees why a revocation 
             active = false;
             return { ok: true, status: 204 };
         }
-        if (url.endsWith('/reviewer-invitations')) return { ok: true, json: async () => active ? [{ id: 'invite-1', track: 'research', email: 'r@example.test', status: 'accepted', appointment_id: 'appt-1' }] : [] };
+        if (url.endsWith('/reviewer-invitations')) return { ok: true, json: async () => active ? [{ id: 'invite-1', track: 'research', email: 'r@example.test', status: 'accepted', appointment_id: 'appt-1', revocation_denied: denied }] : [] };
         return { ok: true, status: 200, json: async () => [] };
     } };
     vm.runInNewContext(`${source}\nglobalThis.wireChairPortal = wireChairPortal;`, context); context.wireChairPortal();
@@ -173,7 +173,12 @@ test('chair confirms before revoking reviewer access, and sees why a revocation 
     assert.equal(elements.get('chair-portal-status').textContent, 'A conflict may prevent this.');
     assert.equal(list.children.length, 1);
 
-    refuse = false;
+    denied = 'A conflict may prevent this.';
+    elements.get('chair-portal-btn').handlers.click(); await settle();
+    assert.deepEqual(list.children[0].children, [denied], 'the reason replaces the button');
+
+    denied = null; refuse = false;
+    elements.get('chair-portal-btn').handlers.click(); await settle();
     await press();
     assert.equal(list.children.length, 0);
     assert.match(elements.get('chair-portal-status').textContent, /Reviewer access revoked/);

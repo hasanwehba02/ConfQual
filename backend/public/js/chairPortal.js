@@ -147,7 +147,7 @@ export function wireChairPortal() {
                         status.textContent = 'Reviewer access revoked. They can no longer open papers assigned to them as a reviewer on this track.';
                     });
                 });
-                item.append(revoke);
+                item.append(invitation.revocation_denied || revoke);
             }
             if (invitation.status === 'pending') {
                 const revoke = document.createElement('button');

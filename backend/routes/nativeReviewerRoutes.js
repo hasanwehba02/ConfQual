@@ -11,6 +11,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const activationProofService = createActivationProofService();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const unavailable = 'Review assignment unavailable.';
+const revocationDenied = 'You cannot revoke reviewers on this track because you have, or may have, a conflict of interest on it. This applies to every reviewer on the track. Ask another chair who has no conflict.';
 const chairConflict = (alias, actor = '$2', email = '$3') => `(${alias}.author_id = ${actor} OR EXISTS (
     SELECT 1 FROM native_submission_conflict x WHERE x.submission_id = ${alias}.id AND x.account_id = ${actor}) OR EXISTS (
     SELECT 1 FROM native_submission_revision h WHERE h.submission_id = ${alias}.id AND
@@ -45,6 +46,14 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
         });
     }
 
+    // Any conflict blocks the whole track. Checking only this reviewer's papers would
+    // show the chair who reviews the paper they have a conflict with.
+    async function conflictedTracks(client, draftId, req) {
+        const { rows } = await client.query(`SELECT DISTINCT s.track FROM native_submission s
+            WHERE s.draft_id = $1 AND ${chairConflict('s')}`, [draftId, req.user.sub, req.verifiedEmail]);
+        return rows.map(row => row.track);
+    }
+
     router.route('/drafts/:draftId/reviewer-invitations')
         .get(...protectedRoute, asyncHandler(async (req, res) => {
             const rows = await withChair(req, async (client, draftId) => {
@@ -56,7 +65,9 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
                     LEFT JOIN native_reviewer_appointment a ON a.invitation_id = i.id AND a.revoked_at IS NULL
                     WHERE i.draft_id = $1 AND i.status IN ('pending', 'accepted')
                     ORDER BY i.track, i.email`, [draftId]);
-                return invitations;
+                const blocked = await conflictedTracks(client, draftId, req);
+                return invitations.map(row => ({ ...row,
+                    revocation_denied: row.appointment_id && blocked.includes(row.track) ? revocationDenied : null }));
             });
             res.json(rows);
         }))
@@ -246,13 +257,12 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
     router.delete('/native-chair/:draftId/reviewer-appointments/:appointmentId', ...protectedRoute, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.appointmentId)) throw new NotFoundError('Reviewer appointment not found');
         await withChair(req, async (client, draftId) => {
-            const { rowCount } = await client.query(`UPDATE native_reviewer_appointment p SET revoked_at = clock_timestamp()
-                WHERE p.id = $1 AND p.draft_id = $2 AND p.revoked_at IS NULL AND NOT EXISTS (
-                    SELECT 1 FROM native_review_assignment a JOIN native_submission s ON s.id = a.submission_id
-                    WHERE a.appointment_id = p.id AND a.revoked_at IS NULL AND ${chairConflict('s', '$3', '$4')})`,
-            [req.params.appointmentId, draftId, req.user.sub, req.verifiedEmail]);
-            // Names no paper. A chair can still infer a conflict when the reviewer stays listed.
-            if (!rowCount) throw new NotFoundError('This reviewer was not revoked. Their appointment may have already ended, or a conflict of interest may prevent you from revoking it. Ask another chair who has no conflict.');
+            const { rows: [appointment] } = await client.query(`SELECT track FROM native_reviewer_appointment
+                WHERE id = $1 AND draft_id = $2 AND revoked_at IS NULL FOR UPDATE`, [req.params.appointmentId, draftId]);
+            if (!appointment) throw new NotFoundError('Reviewer appointment not found');
+            if ((await conflictedTracks(client, draftId, req)).includes(appointment.track)) throw new AppError(revocationDenied, 403);
+            await client.query('UPDATE native_reviewer_appointment SET revoked_at = clock_timestamp() WHERE id = $1',
+                [req.params.appointmentId]);
             await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()
                 WHERE id = (SELECT invitation_id FROM native_reviewer_appointment WHERE id = $1) AND status = 'accepted'`,
             [req.params.appointmentId]);
