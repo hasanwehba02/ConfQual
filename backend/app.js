@@ -14,6 +14,7 @@ const { createHealthCheck } = require('./routes/healthRoutes');
 const { requireAuth, createPrivilegedMfaMiddleware } = require('./middleware/auth');
 const { requireWorkspace } = require('./middleware/workspace');
 const { createSupportWorkspaceMiddleware } = require('./middleware/supportWorkspace');
+const { useSample } = require('./services/sampleConference');
 
 // One proxy address or subnet. A very wide subnet would trust forwarding headers from anyone, and
 // IPv6 ranges that start with zeros include every IPv4 address.
@@ -109,8 +110,8 @@ function createApp({
         createConferenceAccessRouter(privilegedMfaMiddleware));
     app.use('/api/support', authMiddleware, workspaceMiddleware, privilegedMfaMiddleware, supportRoutes);
     const supportWorkspace = createSupportWorkspaceMiddleware(workspaceMiddleware);
-    app.use('/api/analytics', authMiddleware, supportWorkspace('analytics:read'), privilegedMfaMiddleware, analyticsRoutes);
-    app.use('/api/settings', authMiddleware, supportWorkspace('settings:read'), privilegedMfaMiddleware, settingsRoutes);
+    app.use('/api/analytics', authMiddleware, supportWorkspace('analytics:read'), useSample, privilegedMfaMiddleware, analyticsRoutes);
+    app.use('/api/settings', authMiddleware, supportWorkspace('settings:read'), useSample, privilegedMfaMiddleware, settingsRoutes);
 
     app.use('/api', (_req, res) => {
         res.status(404).json({ error: 'API endpoint not found' });

@@ -1201,6 +1201,19 @@ th.sort-active {
     gap: 0.375rem;
 }
 .header-actions .btn { flex: none; white-space: nowrap; }
+.sample-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 1.5rem;
+    border-bottom: 1px solid var(--border-light);
+    background: var(--surface);
+}
+.sample-banner[hidden] { display: none; }
+.sample-banner p { flex: 1 1 20rem; margin: 0; }
+.sample-status:not(:empty) { margin: 0; padding: 0.625rem 1.5rem; }
+
 .header-menu {
     position: fixed;
     inset: auto 1.5rem auto auto;

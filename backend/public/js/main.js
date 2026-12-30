@@ -41,6 +41,7 @@ import { initializeMfa } from './mfa.js';
 import { wireSupportPortal } from './supportPortal.js';
 import { wireDialogs } from './dialogs.js';
 import { wireHeaderMenu } from './headerMenu.js';
+import { wireSampleConference } from './sampleConference.js';
 
 installAuthenticatedFetch();
 const restoreView = document.getElementById('restore-view');
@@ -205,6 +206,7 @@ function showWorkspace(session, account) {
         return;
     }
 
+    wireSampleConference({ canCreate: ['admin', 'chair'].includes(account.role) });
     wireEvents();
 
     attachSortHeaders({ tableSelector: '#tab-papers table', selectId: 'paper-sort', tabId: 'tab-papers', fetchFn: () => window.fetchPapers() });

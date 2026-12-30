@@ -86,6 +86,8 @@ C4Container
 
 Route modules in `backend/routes/` call controllers, services, repositories and SQL. Most conference-management routes keep their SQL in the route module and share rules through `backend/services/`.
 
+**Sample conference.** A workspace administrator or chair can open a made-up conference with two editions. `services/sampleConference.js` generates workbooks from fixed lists, imports them with the normal importer into a workspace marked with `sample_for`, and deletes that workspace on reset or removal. The workspace has no members, so nothing lists it. A browser tab asks for it with the `x-confqual-sample` header, after the usual access checks, and can only reach the caller's own. Nobody is an administrator in it and imports are refused, so that real data cannot end up there.
+
 **Speed.** The database is usually a network round trip away, so the application keeps the number of messages low. The role and workspace of a query are set in one message. While an analytics page is put together, a read that repeats goes to the database once; this memory belongs to one request, is emptied by any write and ends with the response. A dashboard is kept for up to 60 seconds in the memory of the server process. Pages, scripts and analytics answers are compressed; answers of the sign-in and conference access routes are not, because they can contain codes. Browsers keep library files for a day.
 
 **Health route.** `GET /health` needs no sign-in and answers `ok` (200) or `unavailable` (503) depending on whether the database answers within two seconds. All callers share one check, cached for five seconds. It says nothing about sign-in.
@@ -272,6 +274,7 @@ Uploaded PDFs are stored in the database.
 | 034 | Subreviewers |
 | 036 | Notes no longer require an edition or author link |
 | 040 | Chair address history and the discussion stage |
+| 041 | Marker for sample workspaces |
 
 Numbers 025, 031, 038 and 039 are not used.
 

@@ -15,6 +15,7 @@ ConfQual helps the chairs of academic conferences do two things:
 - **Local Text Sentiment Analysis**: Runs an in-process quantized MiniLM transformer model via `@huggingface/transformers` (ONNX on CPU) as a heuristic signal for contradictions between review text and numerical scores.
 - **Multi-Edition Tracking & Scoped Notes**: Groups annual editions under a parent conference series, and tracks returning researchers. Conference notes appear in every edition, edition notes only in their own. Only chairs can read notes.
 - **Configurable Alert Thresholds**: Evaluates under-reviewed submissions, high score spreads, missing discussions, and unassigned submissions. Limits, such as the number of reviews expected per paper, are set for each edition. Chairs get a follow-up queue.
+- **Sample Conference**: Opens a made-up conference in seconds, separate from real data, to try the analytics without an export.
 - **Guided EasyChair Import**: Previews a workbook before saving, reuses column mappings, and reports what was imported and skipped. See the [import format](IMPORT_FORMATS.md).
 - **Conference Management**: Research and invited demo tracks, submissions, reviewer invitations, bidding, assignment suggestions, reviews, subreviewers, discussion, author responses, decisions and release, program, camera-ready files, registration, archive and export.
 - **Access Control**: Workspaces, per-conference roles, conflict-of-interest rules and MFA for chairs and reviewers.

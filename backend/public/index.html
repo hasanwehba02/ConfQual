@@ -149,11 +149,19 @@
             <div id="header-menu" class="header-menu" popover>
                 <p class="text-muted auth-user">Signed in as <span id="auth-user"></span></p>
                 <div id="header-menu-overflow"></div>
+                <button id="sample-menu-btn" class="btn btn-outline" type="button" hidden>Sample conference</button>
                 <button id="logout-btn" class="btn btn-outline" type="button">Sign out</button>
                 <button id="reset-btn" class="btn btn-outline" type="button">Purge Data</button>
             </div>
         </div>
     </header>
+
+    <p id="sample-status" class="sample-status" role="status"></p>
+    <section id="sample-banner" class="sample-banner" aria-label="Sample conference" hidden>
+        <p><strong>Sample conference.</strong> All people, papers and reviews are made up. Try anything: it does not touch your own data.</p>
+        <button id="sample-reset-btn" class="btn btn-outline" type="button">Start again</button>
+        <button id="sample-leave-btn" class="btn btn-primary" type="button">Leave the sample</button>
+    </section>
 
     <div class="layout-grid">
         <!-- Triage Sidebar -->
@@ -626,6 +634,8 @@
         <main class="empty-state" id="empty-state">
             <h2 style="font-family: 'Roboto Mono', monospace;">Get started</h2>
             <p>Open your submissions or reviews above, or import a conference dataset.</p>
+            <p id="sample-offer" hidden>No data at hand? Look around a made-up conference with 40 papers and its reviews.</p>
+            <button id="sample-open-btn" class="btn btn-primary mt-4" type="button" hidden>Open the sample conference</button>
         </main>
     </div>
 
