@@ -9,6 +9,7 @@ class Element {
     append(...children) { this.children.push(...children); }
     addEventListener(name, handler) { this.handlers[name] = handler; }
     showModal() {}
+    focus() {}
     close() { this.closed = true; return this.handlers.close?.(); }
 }
 const source = fs.readFileSync(new URL('../public/js/reviewerPortal.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');

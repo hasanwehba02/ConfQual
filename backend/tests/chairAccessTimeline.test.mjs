@@ -25,9 +25,10 @@ test('revoked chair access returns only through a new invitation', {
     const factor = randomUUID();
     const signIn = (id, email) => ({ id, email, session: randomUUID() });
     const lead = signIn(randomUUID(), 'lead@example.test');
-    let server;
+    const servers = [];
+    let origin;
     t.after(async () => {
-        if (server) await new Promise(resolve => server.close(resolve));
+        for (const server of servers) await new Promise(resolve => server.close(resolve));
         await db.query('DELETE FROM conference_invitation WHERE workspace_id = $1', [workspace]);
         await db.query('DELETE FROM conference_member_change WHERE workspace_id = $1', [workspace]);
         await db.query('DELETE FROM workspace WHERE id = $1', [workspace]);
@@ -36,19 +37,24 @@ test('revoked chair access returns only through a new invitation', {
     await db.query('INSERT INTO workspace (id, owner_user_id, name) VALUES ($1, $2, $3)', [workspace, lead.id, `timeline-${workspace}`]);
     await db.query("INSERT INTO workspace_member (workspace_id, user_id, role) VALUES ($1, $2, 'admin')", [workspace, lead.id]);
 
-    const app = appModule.createApp({
-        authMiddleware(req, _res, next) {
-            const [id, email, session] = req.get('x-test-actor').split('|');
-            req.user = { sub: id, session_id: session, aal: 'aal2', amr: [{ method: 'totp' }] };
-            req.authUser = { id, email, email_confirmed_at: '2026-01-01',
-                app_metadata: { confqual_access_approved: true, confqual_approved_totp_factor_id: factor } };
-            next();
-        },
-        privilegedMfaMiddleware: auth.createPrivilegedMfaMiddleware(async () => factor, async () => factor)
-    });
-    server = http.createServer(app);
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const origin = `http://127.0.0.1:${server.address().port}`;
+    // Each app instance has its own request limit.
+    async function serve() {
+        const app = appModule.createApp({
+            authMiddleware(req, _res, next) {
+                const [id, email, session] = req.get('x-test-actor').split('|');
+                req.user = { sub: id, session_id: session, aal: 'aal2', amr: [{ method: 'totp' }] };
+                req.authUser = { id, email, email_confirmed_at: '2026-01-01',
+                    app_metadata: { confqual_access_approved: true, confqual_approved_totp_factor_id: factor } };
+                next();
+            },
+            privilegedMfaMiddleware: auth.createPrivilegedMfaMiddleware(async () => factor, async () => factor)
+        });
+        const server = http.createServer(app);
+        servers.push(server);
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        origin = `http://127.0.0.1:${server.address().port}`;
+    }
+    await serve();
     const call = async (actor, path, method = 'GET', body, base = '/api/conference-access') => {
         const response = await fetch(origin + base + path, {
             method, headers: { 'x-test-actor': `${actor.id}|${actor.email}|${actor.session}`, 'Content-Type': 'application/json' },
@@ -89,11 +95,11 @@ test('revoked chair access returns only through a new invitation', {
             VALUES ($1, $2, 'TEST') RETURNING id`, [workspace, `${name}-${randomUUID()}`]);
         const { rows: [edition] } = await db.query(`INSERT INTO edition (workspace_id, conference_id, year)
             VALUES ($1, $2, 2027) RETURNING id`, [workspace, id]);
-        await db.query(`INSERT INTO paper (workspace_id, edition_id, title, external_submission_id)
-            VALUES ($1, $2, 'Synthetic', 1)`, [workspace, edition.id]);
+        const { rows: [paper] } = await db.query(`INSERT INTO paper (workspace_id, edition_id, title, external_submission_id)
+            VALUES ($1, $2, 'Synthetic', 1) RETURNING id`, [workspace, edition.id]);
         await db.query(`INSERT INTO conference_member (workspace_id, conference_id, user_id, role)
             VALUES ($1, $2, $3, 'lead_chair')`, [workspace, id, lead.id]);
-        return { id, edition: edition.id };
+        return { id, edition: edition.id, paper: paper.id };
     }
     async function inviteMember(conference, actor, role) {
         const response = await call(lead, `/${conference.id}/invitations`, 'POST', { email: actor.email, role });
@@ -116,7 +122,7 @@ test('revoked chair access returns only through a new invitation', {
     });
     const nothing = { invitations: [], conferences: 0 };
 
-    // Every mounted route under these prefixes, so a new route cannot miss this check.
+    // The routes the timeline follows. A later test covers every mounted native route.
     const mounted = (router, prefixes) => router.stack.filter(layer => layer.route && prefixes.some(prefix => layer.route.path.startsWith(prefix)))
         .flatMap(layer => [...new Set(layer.route.stack.map(handler => handler.method.toUpperCase()))].map(method => `${method} ${layer.route.path}`));
     const pass = (_req, _res, next) => next();
@@ -264,5 +270,161 @@ test('revoked chair access returns only through a new invitation', {
         assert.equal((await call(person, `/native-chair/${draft}/submissions`)).status, 404);
         await setLead('admin');
         assert.deepEqual(await nativeView(person), { invitations: ['accepted'], conferences: 1 });
+    });
+
+    // Walks the whole mounted router, so a route added in any file is checked too.
+    const walk = (router, prefix = '') => router.stack.flatMap(layer => {
+        if (layer.route) {
+            return [...new Set(layer.route.stack.map(handler => handler.method.toUpperCase()))]
+                .map(method => ({ method, path: prefix + layer.route.path }));
+        }
+        if (!layer.handle.stack) return [];
+        const mount = layer.slash ? '' : ['/native-author'].find(path => layer.match(path));
+        assert.notEqual(mount, undefined, 'Add the mount path of the new router to this list');
+        return walk(layer.handle, prefix + mount);
+    });
+
+    await t.test('every mounted native route treats a removed chair and a removed reviewer as a stranger', async () => {
+        const draft = await newDraft('Every route');
+        const imported = await newImported('Every route');
+        const paper = await newPaper(draft);
+        const account = name => signIn(randomUUID(), `${name}-${randomUUID()}@example.test`);
+        const [chair, reviewer, colleague, stranger] = ['chair', 'reviewer', 'colleague', 'stranger'].map(account);
+        const appointment = await inviteChair(draft, chair);
+        assert.equal((await acceptChair(chair, appointment.id)).status, 204);
+        const reviewerInvites = `/drafts/${draft}/reviewer-invitations`;
+        const appoint = async person => {
+            const { body: { id } } = await call(lead, reviewerInvites, 'POST', { track: 'research', email: person.email });
+            assert.equal((await call(person, `/native-reviewers/invitations/${id}/accept`, 'POST')).status, 204);
+            const appointmentId = (await call(lead, reviewerInvites)).body.find(row => row.id === id).appointment_id;
+            const assigned = await call(lead, `/native-chair/${draft}/reviewers/research/assignments`, 'POST', { submissionId: paper, appointmentId });
+            assert.equal(assigned.status, 201);
+            return { appointmentId, assignmentId: assigned.body.id };
+        };
+        const removed = await appoint(reviewer);
+        const kept = await appoint(colleague);
+
+        const values = { draftId: draft, submissionId: paper, version: '1', track: 'research', ...kept, invitationId: randomUUID(),
+            itemId: randomUUID(), conflictId: randomUUID(), id: randomUUID(), delegationId: randomUUID(), editionId: imported.edition };
+        // Valid input, so the access check decides and not the validation before it.
+        const [soon, later] = [30, 60].map(days => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString());
+        const written = { requestId: randomUUID(), version: 0 };
+        const email = 'later@example.test';
+        const bodies = {
+            'POST /drafts/:draftId/author-invitations': { email },
+            'POST /drafts/:draftId/chair-invitations': { email },
+            'POST /drafts/:draftId/reviewer-invitations': { track: 'demos', email },
+            'POST /drafts/:draftId/publication': { researchVersion: 1, demosVersion: 1 },
+            'POST /drafts/:draftId/import-continuations': { editionId: imported.edition, paperId: imported.paper, track: 'research', email },
+            'PUT /drafts/:draftId/tracks/:track': { version: 1, deadline: soon, timeZone: 'UTC' },
+            'POST /drafts/:draftId/tracks/:track/deadline-extension': { currentDeadline: soon, deadline: later },
+            'POST /native-chair/:draftId/decision-preview': { submissionIds: [paper] },
+            'POST /native-chair/:draftId/decision-releases': { papers: [{ submissionId: paper, version: 1, contentHash: 'a'.repeat(64) }] },
+            'POST /native-chair/:draftId/decisions/:submissionId': { ...written, outcome: 'accept', rationale: 'Synthetic', message: 'Synthetic' },
+            'POST /native-chair/:draftId/decisions/:submissionId/discussion': { ...written, body: 'Synthetic' },
+            'POST /native-chair/:draftId/decisions/:submissionId/meta-review': { ...written, body: 'Synthetic' },
+            'POST /native-chair/:draftId/possible-conflicts/:conflictId/resolve': { resolution: 'dismissed' },
+            'POST /native-chair/:draftId/reviewers/:track/assignments': { submissionId: paper, appointmentId: kept.appointmentId },
+            'POST /native-chair/:draftId/reviewers/:track/suggestions': { reviewersPerPaper: 1, maxPerReviewer: 1 },
+            'POST /native-chair/:draftId/reviewers/:track/suggestions/apply': { reviewersPerPaper: 1, maxPerReviewer: 1,
+                assignments: [{ submissionId: paper, appointmentId: kept.appointmentId }] },
+            'POST /native-chair/:draftId/stages': { track: 'research', stage: 'rebuttal', version: 0, opensAt: soon, closesAt: later },
+            'PUT /native-chair/:draftId/registration': { capacity: 10, isOpen: true },
+            'PUT /native-chair/:draftId/review-deadlines/:track': { deadline: later },
+            'PUT /native-chair/:draftId/review-assignments/:assignmentId/extension': { until: later },
+            'PUT /native-chair/:draftId/delegation-policy/:track': { perReviewer: 1, perPaper: 1 },
+            'POST /native-reviewers/:draftId/assignments/:submissionId/delegations': { email },
+            'PUT /native-reviewers/:draftId/assignments/:submissionId/review': { draftVersion: 0, answers: {} },
+            'POST /native-reviewers/:draftId/assignments/:submissionId/review': { requestId: randomUUID(), draftVersion: 0, submissionVersion: 1,
+                answers: { recommendation: 1, confidence: 3, comments_to_authors: 'Synthetic', comments_to_chairs: '' } },
+            'POST /native-reviewers/:draftId/assignments/:submissionId/discussion': { ...written, body: 'Synthetic' },
+            'POST /native-reviewers/:draftId/assignments/:submissionId/conflict': { certain: true },
+            'PUT /native-reviewers/:draftId/profile/:track': { available: true, capacity: 1, expertise: 'Synthetic' },
+            'PUT /native-reviewers/:draftId/bids/:track/:submissionId': { bid: 'want' }
+        };
+        const native = walk(accessRoutes.createConferenceAccessRouter(pass)).filter(({ path }) => !path.startsWith('/:conferenceId'));
+        // Declaring a conflict takes the paper away, so it comes last.
+        const order = ({ method, path }) => path.endsWith('/conflict') ? 4 : ['GET', 'PUT', 'POST', 'DELETE'].indexOf(method);
+        const role = prefix => native.filter(({ path }) => prefix.test(path)).sort((a, b) => order(a) - order(b));
+        const roles = [
+            { person: reviewer, active: colleague, routes: role(/^\/native-reviewers\/:draftId/), had: '/native-reviewers/',
+                remove: `/native-chair/${draft}/reviewer-appointments/${removed.appointmentId}` },
+            { person: chair, active: lead, routes: role(/^\/(native-chair|drafts)\/:draftId/), had: '/native-chair/',
+                remove: `${chairInvites(draft)}/${appointment.id}` }
+        ];
+        assert.ok(roles[0].routes.length >= 11 && roles[1].routes.length >= 60, roles.map(({ routes }) => routes.length).join());
+        const ask = async (actor, { method, path }) => {
+            const { status, body } = await call(actor, fill(path, values), method, method === 'GET' ? undefined : bodies[`${method} ${path}`] ?? {});
+            return { status, body };
+        };
+        for (const { person, active, routes, had, remove } of roles) {
+            await serve();
+            const before = new Map();
+            for (const route of routes.filter(({ method, path }) => method === 'GET' && path.startsWith(had))) {
+                before.set(route, await ask(person, route));
+            }
+            assert.equal((await call(lead, remove, 'DELETE')).status, 204);
+            const problems = [];
+            const reads = native.filter(route => route.method === 'GET' && !routes.includes(route));
+            for (const route of [...routes, ...reads]) {
+                const label = `${route.method} ${route.path}`;
+                const refused = await ask(stranger, route);
+                const isRole = routes.includes(route);
+                if (isRole && ![403, 404].includes(refused.status) && JSON.stringify(refused.body) !== '[]') problems.push(`${label} answers a stranger ${refused.status} ${JSON.stringify(refused.body)}`);
+                for (const session of [person, signIn(person.id, person.email)]) {
+                    const answer = await ask(session, route);
+                    if (JSON.stringify(answer) !== JSON.stringify(refused)) problems.push(`${label} ${JSON.stringify(answer)} but a stranger gets ${JSON.stringify(refused)}`);
+                }
+                if (before.has(route) && JSON.stringify(before.get(route)) === JSON.stringify(refused)) problems.push(`${label} was refused before the removal`);
+                route.refused = refused;
+            }
+            // The same requests reach something for a person who still holds the role.
+            for (const route of routes) {
+                const answer = await ask(active, route);
+                if (JSON.stringify(answer) === JSON.stringify(route.refused)) problems.push(`${route.method} ${route.path} also refuses the active role ${JSON.stringify(answer)}`);
+            }
+            assert.deepEqual(problems, []);
+        }
+    });
+
+    await t.test('revoking a chair withdraws the reviewer invitations they sent, but keeps accepted reviewers', async () => {
+        await serve();
+        const draft = await newDraft('Invited by a revoked chair');
+        const account = name => signIn(randomUUID(), `${name}-${randomUUID()}@example.test`);
+        const [chair, accepted, waiting, invitedByLead] = ['chair', 'accepted', 'waiting', 'by-lead'].map(account);
+        const invites = `/drafts/${draft}/reviewer-invitations`;
+        const inviteReviewer = async (by, person) => {
+            const response = await call(by, invites, 'POST', { track: 'research', email: person.email });
+            assert.equal(response.status, 201, JSON.stringify(response.body));
+            return response.body;
+        };
+        const acceptReviewer = (person, id) => call(person, `/native-reviewers/invitations/${id}/accept`, 'POST');
+        const offers = async person => (await call(person, '/native-reviewers/invitations')).body.map(row => row.status);
+
+        const appointment = await inviteChair(draft, chair);
+        assert.equal((await acceptChair(chair, appointment.id)).status, 204);
+        const first = await inviteReviewer(chair, accepted);
+        assert.equal((await acceptReviewer(accepted, first.id)).status, 204);
+        const pending = await inviteReviewer(chair, waiting);
+        const other = await inviteReviewer(lead, invitedByLead);
+        assert.equal((await call(lead, `${chairInvites(draft)}/${appointment.id}`, 'DELETE')).status, 204);
+
+        assert.deepEqual(await offers(waiting), []);
+        assert.deepEqual((await call(lead, invites)).body.map(row => row.email).sort(), [accepted.email, invitedByLead.email].sort());
+        assert.equal((await claim(waiting, pending.activationProof.proof)).status, 404);
+        const again = await inviteChair(draft, chair);
+        assert.equal((await acceptChair(chair, again.id)).status, 204);
+        assert.equal((await acceptReviewer(waiting, pending.id)).status, 404, 're-appointing the chair does not revive it');
+        assert.equal((await claim(waiting, pending.activationProof.proof)).status, 404);
+        assert.equal((await acceptReviewer(waiting, (await inviteReviewer(lead, waiting)).id)).status, 204);
+        assert.equal((await acceptReviewer(invitedByLead, other.id)).status, 204, 'an invitation from the lead is kept');
+        assert.equal((await call(lead, `${chairInvites(draft)}/${again.id}`, 'DELETE')).status, 204);
+
+        // The code came from someone who lost the authority to issue it, so it stays refused. The
+        // appointment is active, and a code from a current chair is accepted instead.
+        assert.deepEqual(await offers(accepted), ['accepted']);
+        assert.equal((await claim(accepted, first.activationProof.proof)).status, 404);
+        const replacement = await inviteReviewer(lead, accepted);
+        assert.equal((await claim(accepted, replacement.activationProof.proof)).status, 200);
     });
 });

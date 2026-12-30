@@ -5,6 +5,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { reviewLoad, canTakeMore } = require('../services/nativeReview');
 const { uuid, conflictSql, withNativeChair } = require('../services/nativeAccess');
+const { refuseTrackConflict } = require('../services/nativeDecisions');
 
 const bids = ['want', 'can', 'avoid'];
 const latestStatus = `(SELECT status FROM native_submission_revision WHERE submission_id = s.id ORDER BY version DESC LIMIT 1)`;
@@ -81,10 +82,13 @@ function createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }) {
     async function setBidding(req, res, open) {
         const { track } = req.params;
         if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Track not found');
-        await withNativeChair(req, (client, draftId) => open
-            ? client.query('INSERT INTO native_review_bidding (draft_id, track, opened_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-                [draftId, track, req.user.sub])
-            : client.query('DELETE FROM native_review_bidding WHERE draft_id = $1 AND track = $2', [draftId, track]));
+        await withNativeChair(req, async (client, draftId) => {
+            await refuseTrackConflict(client, req, draftId, track, 'open or close its bidding');
+            await (open
+                ? client.query('INSERT INTO native_review_bidding (draft_id, track, opened_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+                    [draftId, track, req.user.sub])
+                : client.query('DELETE FROM native_review_bidding WHERE draft_id = $1 AND track = $2', [draftId, track]));
+        });
         res.status(204).end();
     }
 

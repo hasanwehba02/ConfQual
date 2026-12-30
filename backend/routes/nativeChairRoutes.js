@@ -81,6 +81,20 @@ function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDr
             for (const id of [req.params.invitationId, ...pending.map(row => row.id)]) {
                 await activationProofService.revokeScope({ scopeKind: 'native_chair_invitation', scopeId: id }, client);
             }
+            // Withdraw the reviewer invitations this chair sent that nobody has accepted, so
+            // appointing them again cannot revive one. Accepted reviewers stay.
+            const { rows: sent } = await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE draft_id = $1 AND status = 'pending' AND invited_by = $2 RETURNING id`, [draftId, revoked.accepted_by]);
+            for (const { id } of sent) {
+                await activationProofService.revokeScope({ scopeKind: 'native_reviewer_invitation', scopeId: id }, client);
+            }
+            // The requests for a subreviewer they approved wait for another chair again.
+            const { rows: approved } = await client.query(`UPDATE native_review_delegation SET status = 'proposed',
+                    approved_by = NULL, approved_at = NULL, expires_at = NULL
+                WHERE draft_id = $1 AND status = 'pending' AND approved_by = $2 RETURNING id`, [draftId, revoked.accepted_by]);
+            for (const { id } of approved) {
+                await activationProofService.revokeScope({ scopeKind: 'native_review_delegation', scopeId: id }, client);
+            }
         });
         res.status(204).end();
     }));

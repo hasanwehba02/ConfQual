@@ -36,6 +36,7 @@ export async function loadConferences() {
         if (activeConf) {
             const label = [activeConf.short_name || activeConf.name, activeConf.year].filter(Boolean).join(' \'');
             nameSpan.textContent = label;
+            nameSpan.title = `Conference: ${label}`;
             wrapper.style.display = 'flex';
         }
     } catch (e) {

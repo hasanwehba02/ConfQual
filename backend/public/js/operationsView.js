@@ -62,9 +62,10 @@ export function wireOperationsView() {
     function showChair(cameraReady, state) {
         get('operations-camera-ready').replaceChildren(...cameraReady.map(paper =>
             item(`${paper.title}${paper.versions.length ? ' ' : ' · Not uploaded yet'}`, ...versionButtons(paper, `/native-chair/${draft()}/camera-ready`))));
-        settings.reset();
-        settings.elements.capacity.value = state.capacity ?? '';
-        settings.elements.isOpen.checked = state.is_open;
+        if (!settings.hasAttribute('data-dirty')) {
+            settings.elements.capacity.value = state.capacity ?? '';
+            settings.elements.isOpen.checked = state.is_open;
+        }
         get('operations-count').textContent = `${state.count} registered${state.capacity ? ` of ${state.capacity}` : ''}.`;
         attendees.replaceChildren(...state.attendees.map(person => item(`${person.name} (${person.email})`)));
     }
@@ -111,6 +112,7 @@ export function wireOperationsView() {
         void run(async () => {
             await send(`/native-chair/${draft()}/registration`, 'PUT',
                 { capacity: Number(settings.elements.capacity.value), isOpen: settings.elements.isOpen.checked });
+            settings.removeAttribute('data-dirty');
             await loadConference();
             status.textContent = 'Registration settings saved.';
         });
@@ -154,8 +156,7 @@ export function wireSuggestionsView() {
                 label.append(box, ` ${row.title} → ${row.email}. ${row.reason}`);
                 return item(label);
             }));
-            unmet.replaceChildren(...result.unmet.map(row => item(`${row.title} still needs ${row.missing} reviewer(s). ${row.reason}`)));
-            delete form.dataset.dirty;
+            unmet.replaceChildren(...result.unmet.map(row => item(`${row.title} still needs ${row.missing} reviewer${row.missing === 1 ? '' : 's'}. ${row.reason}`)));
             apply.hidden = !result.suggestions.length;
             status.textContent = result.suggestions.length ? 'Nothing is assigned yet. Untick what you do not want, then confirm.' : 'There is nothing to suggest.';
         });
@@ -163,9 +164,10 @@ export function wireSuggestionsView() {
     apply.addEventListener('click', () => void run(async () => {
         const assignments = [...list.querySelectorAll('input:checked')].map(({ dataset }) => ({ submissionId: dataset.submissionId, appointmentId: dataset.appointmentId }));
         if (!assignments.length) throw new Error('Tick at least one suggestion.');
-        if (!window.confirm(`Assign ${assignments.length} review(s)?`)) return;
+        if (!window.confirm(`Assign ${assignments.length} review${assignments.length === 1 ? '' : 's'}?`)) return;
         const result = await send(`${path}/apply`, 'POST', { maxPerReviewer, assignments });
         clear();
-        status.textContent = `${result.assigned} review(s) assigned.`;
+        window.dispatchEvent(new CustomEvent('reviewers-assigned'));
+        status.textContent = `${result.assigned} review${result.assigned === 1 ? '' : 's'} assigned.`;
     }));
 }

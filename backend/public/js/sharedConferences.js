@@ -154,14 +154,13 @@ export function wireSharedConferences() {
         after = 0;
         load(showSummary);
     });
-    firstPage.addEventListener('click', () => {
-        after = 0;
-        load(showSummary);
-    });
-    nextPage.addEventListener('click', () => {
-        after = next;
-        load(showSummary);
-    });
+    async function showPage(start) {
+        after = start;
+        await load(showSummary);
+        if (!explorer.hidden) body.closest('.shared-paper-table').focus();
+    }
+    firstPage.addEventListener('click', () => showPage(0));
+    nextPage.addEventListener('click', () => showPage(next));
     exportPapers.addEventListener('click', () => load(async read => {
         const message = await showSummary(read);
         if (!exportPapers.disabled) window.exportTableToCSV(body.id, `edition-${edition.value}-papers.csv`);

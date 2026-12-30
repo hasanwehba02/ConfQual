@@ -24,7 +24,7 @@ function createNativeDeadlineRouter({ requireCreatorMfa, withOwnedDraft }) {
 
     router.post('/drafts/:draftId/tracks/:track/deadline-extension', requireCreatorMfa, asyncHandler(async (req, res) => {
         const { track } = req.params;
-        if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Published native track not found');
+        if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Published track not found');
         const body = req.body ?? {};
         const { currentDeadline, deadline } = body;
         if (Object.keys(body).some(key => !['currentDeadline', 'deadline'].includes(key)) ||

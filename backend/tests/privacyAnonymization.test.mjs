@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maskNames } from '../repositories/analyticsRepository.js';
+import db from '../config/database.js';
+import { getAnonymizationSettings, maskNames } from '../repositories/analyticsRepository.js';
 
 test('maskNames: privacy and anonymization verification', async (t) => {
     await t.test('passes real names through unchanged when anonymization is disabled', () => {
@@ -89,4 +90,18 @@ test('maskNames: privacy and anonymization verification', async (t) => {
         assert.equal(result[0].reviewer_email, 'BPM_reviewer_7@example.com');
         assert.ok(!JSON.stringify(result[0]).includes('Evelyn'));
     });
+});
+
+test('names are masked when the anonymization setting cannot be read', async t => {
+    t.mock.method(db, 'query', async () => { throw new Error('connection lost'); });
+    const settings = await getAnonymizationSettings(1);
+    assert.equal(settings.is_anonymized, true);
+    assert.equal(settings.decision_editing_enabled, false);
+    const [row] = maskNames([{ id: 7, first_name: 'Alice', last_name: 'Smith', email: 'alice@example.test', role: 'PC Member' }], settings);
+    assert.deepEqual([row.first_name, row.last_name, row.email], ['Reviewer_7', '', 'reviewer_7@example.com']);
+});
+
+test('a workspace without a saved setting keeps showing names', async t => {
+    t.mock.method(db, 'query', async () => ({ rows: [] }));
+    assert.equal((await getAnonymizationSettings(1)).is_anonymized, false);
 });

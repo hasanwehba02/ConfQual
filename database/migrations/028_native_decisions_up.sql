@@ -12,6 +12,7 @@ CREATE TABLE public.native_decision (
     decided_by UUID NOT NULL,
     decided_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     submission_version INTEGER, -- the paper version decided on; the application always sets it
+    decided_email TEXT, -- the decider's address then: imported conflicts name people by address
     PRIMARY KEY (submission_id, version),
     UNIQUE (submission_id, request_id)
 );

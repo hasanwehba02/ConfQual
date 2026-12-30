@@ -63,3 +63,44 @@ test('a chair releases only what was previewed, after confirming', async t => {
     await settle();
     assert.equal(posts.length, 2, 'the preview is spent');
 });
+
+test('a chair who became conflicted sees why nothing was released, and the open paper closes', async t => {
+    const elements = new Map();
+    const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
+    let conflicted = false;
+    const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+    t.after(() => Object.assign(globalThis, saved));
+    globalThis.document = { getElementById: get, createElement: () => new Element() };
+    globalThis.window = { crypto: globalThis.crypto, confirm: () => true };
+    globalThis.fetch = async url => {
+        if (conflicted && url.includes('/decisions/a')) return { ok: false, json: async () => ({ error: 'Paper unavailable.' }) };
+        const body = url.endsWith('/decision-preview')
+            ? [{ submissionId: 'a', title: 'Paper A', status: 'ready', version: 1, contentHash: 'hash', content: { outcome: 'accept', reviews: [] }, notification: {} }]
+            : url.endsWith('/decision-releases') ? [{ submissionId: 'a', status: 'unavailable' }]
+                : url.endsWith('/discussion') ? { messages: [], rebuttals: [], meta_reviews: [] }
+                    : url.endsWith('/decisions/a') ? { id: 'a', title: 'Paper A', version: 1, reviews: [], decisions: [] }
+                        : url.includes('/decisions?') ? [{ id: 'a', title: 'Paper A', reviews: 0, version: 1, outcome: 'accept' }] : [];
+        return { ok: true, json: async () => body };
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+    get('decisions-paper-title').focus = () => {};
+    get('decisions-detail').hidden = true;
+    const { wireDecisionPortal } = await import('../public/js/decisionPortal.js');
+    wireDecisionPortal();
+    get('chair-conference').value = 'draft';
+    get('chair-open-decisions').handlers.click();
+    await settle();
+    const [row] = get('decisions-papers').children;
+    row.children[1].handlers.click();
+    await settle();
+    assert.equal(get('decisions-detail').hidden, false);
+    row.children[0].children[0].checked = true;
+    get('decisions-preview').handlers.click();
+    await settle();
+    conflicted = true;
+    get('decisions-release').handlers.click();
+    await settle();
+    assert.match(get('decisions-results').text, /Unavailable paper: Not released.*invite an assisting chair in Conference setup/);
+    assert.match(get('decisions-status').textContent, /0 of 1 released/);
+    assert.equal(get('decisions-detail').hidden, true);
+});

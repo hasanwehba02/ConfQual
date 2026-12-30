@@ -96,7 +96,7 @@ export async function startDecisionFixture(t, { deadlineInMinutes = 60 } = {}) {
             const metadata = { confqual_access_approved: true };
             req.user = { sub: actors[actor], session_id: randomUUID(), aal: aal2 ? 'aal2' : 'aal1',
                 amr: aal2 ? [{ method: 'totp' }] : [], app_metadata: metadata };
-            req.authUser = { id: actors[actor], email: email(actor), email_confirmed_at: req.get('x-unverified') ? null : '2026-01-01',
+            req.authUser = { id: actors[actor], email: req.get('x-email') ?? email(actor), email_confirmed_at: req.get('x-unverified') ? null : '2026-01-01',
                 app_metadata: { ...metadata, confqual_approved_totp_factor_id: factor } };
             next();
         },

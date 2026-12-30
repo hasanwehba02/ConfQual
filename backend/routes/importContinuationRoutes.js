@@ -2,7 +2,8 @@ const express = require('express');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
-const { importedConflict, importedSourceMissing } = require('../services/importedConflict');
+const { ownAddresses } = require('../services/nativeAccess');
+const { importedConflict, importedAccountConflict, importedSourceMissing } = require('../services/importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,11 +20,12 @@ const currentNomination = `p.workspace_id = c.workspace_id AND p.edition_id = c.
     AND NOT COALESCE(p.is_deleted, false) AND person.id = c.participant_id AND lower(trim(r.email)) = c.nominated_email`;
 const currentRevision = `LEFT JOIN LATERAL (SELECT status, abstract, file_id FROM native_submission_revision
     WHERE submission_id = c.submission_id ORDER BY version DESC LIMIT 1) latest ON true`;
-const chairConflict = `(${importedConflict('c', '$3')} OR ${importedSourceMissing('c')}
+const chairConflict = `(${importedSourceMissing('c')} OR ${importedAccountConflict('c', '$2')}
     OR c.claimed_by = $2 OR EXISTS (SELECT 1 FROM native_submission_conflict nc
         WHERE nc.submission_id = c.submission_id AND nc.account_id = $2)
-    OR EXISTS (SELECT 1 FROM native_submission_revision nr WHERE nr.submission_id = c.submission_id
-        AND (nr.author_email = $3 OR nr.coauthors @> jsonb_build_array(jsonb_build_object('email', $3::text)))))`;
+    OR EXISTS (SELECT 1 FROM ${ownAddresses('c.draft_id', '$2', '$3')} own WHERE ${importedConflict('c', 'own.address')}
+        OR EXISTS (SELECT 1 FROM native_submission_revision nr WHERE nr.submission_id = c.submission_id
+            AND (nr.author_email = own.address OR nr.coauthors @> jsonb_build_array(jsonb_build_object('email', own.address))))))`;
 
 function validateId(value) {
     if (typeof value !== 'string' || !uuid.test(value)) throw new NotFoundError(unavailable);
@@ -132,8 +134,9 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
                 WHERE pub.draft_id = $1 AND p.edition_id = $2 AND p.id = $3 AND NOT COALESCE(p.is_deleted, false)
                     AND lower(trim(r.email)) = $4
                 FOR SHARE OF p, e, a, person, r
-            ) SELECT * FROM source WHERE NOT ${importedConflict('source', '$5')}`,
-            [draftId, editionId, paperId, email, req.verifiedEmail]);
+            ) SELECT * FROM source WHERE NOT ${importedAccountConflict('source', '$6')}
+                AND NOT EXISTS (SELECT 1 FROM ${ownAddresses('$1', '$6', '$5')} own WHERE ${importedConflict('source', 'own.address')})`,
+            [draftId, editionId, paperId, email, req.verifiedEmail, req.user.sub]);
             if (rows.length !== 1) throw new NotFoundError(unavailable);
             const source = rows[0];
             await client.query(`UPDATE native_import_continuation SET status = 'expired'

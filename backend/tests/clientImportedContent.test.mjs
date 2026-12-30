@@ -45,6 +45,26 @@ test('awards and quality profile escape imported names, titles, topics, and coun
     assert.match(topicHtml + countryHtml, /&lt;img/);
 });
 
+test('an assigned action names its assignee once instead of repeating its status', () => {
+    const cards = [];
+    const element = () => ({ innerHTML: '', append() {}, appendChild() {}, addEventListener() {}, querySelector: () => element() });
+    const context = { document: { createElement: element }, window: {}, state: {} };
+    vm.createContext(context);
+    const source = fs.readFileSync(new URL('../public/js/tables.js', import.meta.url), 'utf8')
+        .replace(/^import .*;\s*/gm, '').replace(/export (async )?function/g, '$1function');
+    vm.runInContext(`${utils}\n${source}`, context);
+    const render = (assignees, actionItem) => {
+        cards.length = 0;
+        context.renderAlerts([{ title: 'Alert', message: '', action: '', actionItem }], false, assignees,
+            { container: { innerHTML: '', appendChild: card => cards.push(card.innerHTML) } });
+        return cards[0].match(/action-queue-meta">([\s\S]*?)<\/div>/)[1].replace(/<[^>]+>/g, ' ').trim().split(/\s{2,}/);
+    };
+    const assigned = { id: 1, status: 'assigned', assigneeUserId: 'u1' };
+    assert.deepEqual(render([{ userId: 'u1', label: 'You (admin)' }], assigned), ['assigned', 'You (admin)']);
+    assert.deepEqual(render([], assigned), ['assigned']);
+    assert.deepEqual(render([{ userId: 'u1', label: 'You (admin)' }], { id: 1, status: 'open' }), ['open']);
+});
+
 test('reviewer drawer escapes imported bid values', async () => {
     const drawerBody = { innerHTML: '', querySelector: () => null };
     const drawer = { classList: { add() {}, remove() {} } };

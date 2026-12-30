@@ -22,6 +22,7 @@ import { wireChairPortal } from './chairPortal.js';
 import { wireReviewerPortal } from './reviewerPortal.js';
 import { wireDecisionPortal } from './decisionPortal.js';
 import { wireDiscussionPortal } from './discussionPortal.js';
+import { wireDelegationPortal } from './delegationPortal.js';
 import { wireAuthorPortal } from './authorPortal.js';
 import { wireProgramView } from './programView.js';
 import { wireRecordsView } from './recordsView.js';
@@ -37,6 +38,8 @@ import { forgetSession, getSession, getSupabase, getWorkspaceAccount, hasStoredS
 import { consumeAuthCallback, wireLogin } from './login.js';
 import { initializeMfa } from './mfa.js';
 import { wireSupportPortal } from './supportPortal.js';
+import { wireDialogs } from './dialogs.js';
+import { wireHeaderMenu } from './headerMenu.js';
 
 installAuthenticatedFetch();
 const restoreView = document.getElementById('restore-view');
@@ -177,12 +180,15 @@ function showWorkspace(session, account) {
     if (userLabel) userLabel.textContent = session.user.email || 'Signed in';
     document.getElementById('logout-btn')?.addEventListener('click', signOut);
 
+    wireDialogs();
+    wireHeaderMenu();
     wireAuthorPortal();
     wireChairPortal();
     wireReviewerPortal();
     wireDecisionPortal();
-    wireDiscussionPortal();
     wireProgramView();
+    wireDiscussionPortal();
+    wireDelegationPortal();
     wireRecordsView();
     wireOperationsView();
     wireSuggestionsView();

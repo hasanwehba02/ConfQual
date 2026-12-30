@@ -70,7 +70,7 @@ test('unverified identity and unmatched verified email do not receive conference
         assert.deepEqual(await workspaceService.resolveAuthContext({ sub: 'user-4' }, {
             email: 'invited@example.test', email_confirmed_at: null
         }), { workspaceId: null, role: 'viewer', conferenceOnly: false, accessUnavailable: true, mfaRequired: false });
-        assert.equal(statements.length, 9);
+        assert.equal(statements.length, 10);
         assert.equal(statements.some(({ sql, params }) => /FROM conference_invitation\b/.test(sql) &&
             params.includes('invited@example.test')), false,
         'unverified email must not be used to look up legacy invitations');
@@ -80,7 +80,7 @@ test('unverified identity and unmatched verified email do not receive conference
         assert.deepEqual(await workspaceService.resolveAuthContext({ sub: 'user-5' }, {
             email: 'wrong@example.test', email_confirmed_at: '2026-12-01T00:00:00Z'
         }), { workspaceId: null, role: 'viewer', conferenceOnly: false, accessUnavailable: true, mfaRequired: false });
-        assert.equal(statements.length, 11);
+        assert.equal(statements.length, 12);
         assert.ok(statements.some(({ sql, params }) => /trusted_activation_proof/.test(sql) &&
             params.includes('wrong@example.test')),
         'support context must bind the proof lookup to the verified account email');

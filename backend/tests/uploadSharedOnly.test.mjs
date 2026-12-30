@@ -30,8 +30,9 @@ class Element {
     close() { this.closed = true; }
     click() { return this.handlers.click?.(); }
     setAttribute() {}
-    get parentElement() { return (this.parent ??= new Element()); }
-    before(element) { element.placedBefore = this; }
+    add() {}
+    before(...nodes) { this.placedBefore = nodes; }
+    scrollIntoView() {}
 }
 
 const source = fs.readFileSync(
@@ -99,6 +100,7 @@ for (const [outcome, run] of [
             if (url.endsWith('/process-conference')) return response({ importId: '1', pollUrl: '/poll' });
             return response(url === '/poll' ? run : { runs: [] });
         });
+        window.Option = Element;
         window['open-conference-upload']({ detail: { id: '7', name: 'Selected conference' } });
         elements.get('excelFile').files = [{ name: 'synthetic.xlsx' }];
         const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
@@ -107,6 +109,22 @@ for (const [outcome, run] of [
         const result = elements.get('upload-result');
         assert.match(result.textContent, outcome === 'report' ? /Imported 5 papers/ : /Reviews sheet/);
         // The dashboard that holds this element by default stays hidden for this chair.
-        assert.equal(result.placedBefore, elements.get('import-history').parentElement);
+        assert.deepEqual(elements.get('upload-form').placedBefore, [result]);
     });
 }
+
+test('a failed shared import reports its error inside the open drawer', async () => {
+    const { elements, window } = setup(async url => {
+        if (url.endsWith('/preview-import')) return response({ canImport: true, sheets: [], mapping: {}, savedMappings: [] });
+        if (url.endsWith('/process-conference')) return { ok: false, json: async () => ({ error: 'Synthetic failure' }) };
+        return response({ runs: [] });
+    });
+    window.Option = Element;
+    window['open-conference-upload']({ detail: { id: 'conference-7', name: 'Selected conference' } });
+    elements.get('excelFile').files = [new Blob(['x'])];
+    const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
+    await submit();
+    await submit();
+    assert.equal(elements.get('upload-result').textContent, 'Synthetic failure');
+    assert.deepEqual(elements.get('upload-form').placedBefore, [elements.get('upload-result')]);
+});

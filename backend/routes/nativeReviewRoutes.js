@@ -6,6 +6,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { reviewForm, readAnswers, reviewProgressJoin } = require('../services/nativeReview');
 const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
+const { refuseTrackConflict } = require('../services/nativeDecisions');
 
 const unavailable = 'Review assignment unavailable.';
 const answerNames = reviewForm.fields.map(field => field.name);
@@ -186,6 +187,7 @@ function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
         if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Track not found');
         const deadline = readInstant(req.body?.deadline);
         res.json(await withNativeChair(req, async (client, draftId) => {
+            await refuseTrackConflict(client, req, draftId, track, 'set its review deadline');
             const { rows: [saved] } = await client.query(`INSERT INTO native_review_deadline (draft_id, track, deadline, set_by)
                 SELECT $1, $2, $3::timestamptz, $4 WHERE $3::timestamptz > clock_timestamp()
                 ON CONFLICT (draft_id, track) DO UPDATE SET deadline = EXCLUDED.deadline, set_by = EXCLUDED.set_by, set_at = clock_timestamp()

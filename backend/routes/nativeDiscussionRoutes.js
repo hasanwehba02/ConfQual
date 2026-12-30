@@ -5,7 +5,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
 const { text, readRequestId, readVersioned } = require('../services/requestFields');
-const { openChairPaper, readReviews, authorReviews, stageWindow } = require('../services/nativeDecisions');
+const { openChairPaper, readReviews, authorReviews, stageWindow, refuseTrackConflict } = require('../services/nativeDecisions');
 
 const writing = 'Write between 1 and 10,000 characters.';
 
@@ -167,16 +167,8 @@ function createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }) {
             const { track, stage, version, opens, closes } = readWindow(req.body);
             res.json(await withNativeChair(req, async (client, draftId) => {
                 // Opening a rebuttal shows authors their reviews, so a chair with an interest in the
-                // track may not do it. Being named as a coauthor does not count until accepted:
-                // otherwise any author could block every chair by naming them.
-                const { rowCount: interested } = await client.query(`SELECT 1 FROM native_submission s
-                    JOIN LATERAL (SELECT status FROM native_submission_revision
-                        WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
-                    WHERE s.draft_id = $1 AND s.track = $2 AND r.status = 'submitted' AND (s.author_id = $3
-                        OR EXISTS (SELECT 1 FROM native_submission_conflict c WHERE c.submission_id = s.id AND c.account_id = $3)
-                        OR EXISTS (SELECT 1 FROM native_submission_revision h WHERE h.submission_id = s.id AND h.author_email = $4))
-                    LIMIT 1`, [draftId, track, req.user.sub, req.verifiedEmail]);
-                if (interested) throw new AppError('You have a conflict of interest on this track. Ask another chair to change its stages.', 403);
+                // track may not do it.
+                await refuseTrackConflict(client, req, draftId, track, 'change its stages');
                 const { rows: [policy] } = await client.query(
                     'SELECT deadline FROM native_published_track WHERE draft_id = $1 AND track = $2', [draftId, track]);
                 if (opens && opens < policy.deadline) throw new ValidationError('A stage can open only after the track’s submission deadline.');

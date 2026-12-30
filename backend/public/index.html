@@ -135,18 +135,22 @@
             </div>
         </div>
         <div class="header-actions">
-            <span id="auth-user" class="text-muted auth-user"></span>
-            <button id="logout-btn" class="btn btn-outline">Sign out</button>
-            <button id="support-access-btn" class="btn btn-outline" type="button" hidden>Support access</button>
             <button id="chair-portal-btn" class="btn btn-outline" type="button">Chair submissions</button>
             <button id="reviewer-portal-btn" class="btn btn-outline" type="button">My reviews</button>
             <button id="author-portal-btn" class="btn btn-outline" type="button">My submissions</button>
+            <button id="shared-conferences-btn" class="btn btn-outline">Shared conferences</button>
             <button id="conference-setup-btn" class="btn btn-outline" type="button">Conference setup</button>
             <button id="members-btn" class="btn btn-outline">Members</button>
-            <button id="shared-conferences-btn" class="btn btn-outline">Shared conferences</button>
-            <button id="settings-btn" class="btn btn-outline" style="margin-right: 10px;">Settings</button>
-            <button id="reset-btn" class="btn btn-outline" style="margin-right: 10px;">Purge Data</button>
+            <button id="settings-btn" class="btn btn-outline">Settings</button>
+            <button id="support-access-btn" class="btn btn-outline" type="button" hidden>Support access</button>
             <button id="upload-btn" class="btn btn-primary">Upload Dataset</button>
+            <button id="header-menu-btn" class="btn btn-outline" type="button" popovertarget="header-menu">More <i class="ph ph-caret-down" aria-hidden="true"></i></button>
+            <div id="header-menu" class="header-menu" popover>
+                <p class="text-muted auth-user">Signed in as <span id="auth-user"></span></p>
+                <div id="header-menu-overflow"></div>
+                <button id="logout-btn" class="btn btn-outline" type="button">Sign out</button>
+                <button id="reset-btn" class="btn btn-outline" type="button">Purge Data</button>
+            </div>
         </div>
     </header>
 
@@ -154,7 +158,7 @@
         <!-- Triage Sidebar -->
         <aside class="triage-sidebar hidden" id="triage-sidebar">
             <div class="sidebar-header">
-                <h2>Action Center</h2>
+                <h2><i class="ph-fill ph-warning-circle" aria-hidden="true"></i> Action Center</h2>
             </div>
             <div class="alerts-container" id="alerts-list">
                 <div class="empty-alerts text-muted">No actions required.</div>
@@ -839,44 +843,12 @@
         <h2 id="chair-portal-title">Chair submissions</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="chair-portal-status" role="status"></p>
-        <section aria-label="Chair invitations">
-            <h3>Native conference invitations</h3>
-            <ul id="chair-invitations"></ul>
-        </section>
         <label>Conference <select id="chair-conference"></select></label>
-        <label>Accessible submission <select id="chair-submission"></select></label>
+        <div class="member-actions portal-links">
+            <button id="chair-open-decisions" class="btn btn-outline" type="button">Decisions</button>
+        </div>
+        <label>Submission <select id="chair-submission"></select></label>
         <div><button id="chair-previous" class="btn btn-sm" type="button">Previous page</button> <button id="chair-next" class="btn btn-sm" type="button">Next page</button></div>
-        <button id="chair-open-decisions" class="btn btn-outline" type="button">Decisions</button>
-        <section aria-labelledby="chair-reviewer-management-title">
-            <h3 id="chair-reviewer-management-title">Reviewers</h3>
-            <p class="text-muted">The lead chair and assisting chairs can revoke reviewers. A chair with a conflict of interest on a track cannot revoke any reviewer on it. Only the lead chair can manage chair invitations.</p>
-            <form id="chair-reviewer-invite-form" class="auth-form">
-                <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
-                <label>Reviewer email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
-                <button type="submit" class="btn btn-outline">Invite reviewer</button>
-            </form>
-            <ul id="chair-reviewer-invitations" aria-label="Reviewer invitations"></ul>
-            <label>Assign selected paper to
-                <select id="chair-reviewer-appointment" aria-label="Reviewer appointment"></select>
-            </label>
-            <button id="chair-assign-reviewer" class="btn btn-outline" type="button">Assign reviewer</button>
-            <ul id="chair-reviewer-assignments" aria-label="Reviewers assigned to selected paper"></ul>
-        </section>
-        <section aria-labelledby="chair-reviews-title">
-            <h3 id="chair-reviews-title">Reviews</h3>
-            <p id="chair-bidding"></p>
-            <button id="chair-toggle-bidding" class="btn btn-outline" type="button">Open or close bidding for this track</button>
-            <ul id="chair-reviewer-options" aria-label="Reviewers available for the selected paper"></ul>
-            <ul id="chair-possible-conflicts" aria-label="Possible conflicts on the selected paper"></ul>
-            <p id="chair-review-deadlines"></p>
-            <form id="chair-review-deadline-form" class="auth-form">
-                <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
-                <label>Review deadline (UTC) <input name="deadline" type="datetime-local" required></label>
-                <button type="submit" class="btn btn-outline">Set review deadline</button>
-            </form>
-            <button id="chair-show-reviews" class="btn btn-outline" type="button">Show submitted reviews of the selected paper</button>
-            <ul id="chair-review-list" aria-label="Submitted reviews of the selected paper"></ul>
-        </section>
         <section id="chair-submission-detail" aria-label="Submission details" hidden>
             <h3 id="chair-paper-title"></h3>
             <p id="chair-paper-abstract"></p>
@@ -884,6 +856,52 @@
             <p id="chair-file-guidance">ConfQual does not check or change PDFs. Reviewers receive the file exactly as the author uploaded it. Before you assign a reviewer, open the PDF and check its pages and document properties for author names.</p>
             <button id="chair-download-pdf" type="button" class="btn btn-outline">Download PDF</button>
             <button id="chair-declare-conflict" type="button" class="btn btn-outline">Declare conflict and close</button>
+        </section>
+        <section aria-labelledby="chair-paper-reviewers-title">
+            <h3 id="chair-paper-reviewers-title">Reviewers of this submission</h3>
+            <ul id="chair-reviewer-assignments" aria-label="Reviewers assigned to selected paper"></ul>
+            <ul id="chair-possible-conflicts" aria-label="Possible conflicts on the selected paper"></ul>
+            <label>Assign a reviewer
+                <select id="chair-reviewer-appointment"></select>
+            </label>
+            <button id="chair-assign-reviewer" class="btn btn-outline" type="button">Assign reviewer</button>
+            <details class="settings-card">
+                <summary class="settings-card-header">Reviewer workload and bids <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <ul id="chair-reviewer-options" aria-label="Reviewers available for the selected paper"></ul>
+            </details>
+        </section>
+        <section aria-labelledby="chair-reviews-title">
+            <h3 id="chair-reviews-title">Submitted reviews</h3>
+            <button id="chair-show-reviews" class="btn btn-outline" type="button">Show submitted reviews</button>
+            <ul id="chair-review-list" aria-label="Submitted reviews of the selected paper"></ul>
+        </section>
+        <section aria-labelledby="chair-reviewer-management-title">
+            <h3 id="chair-reviewer-management-title">Conference settings</h3>
+            <details class="settings-card">
+                <summary class="settings-card-header">Reviewer invitations and access <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <p class="text-muted">The lead chair and assisting chairs can revoke reviewers. A chair with a conflict of interest on a track cannot revoke any reviewer on it. Only the lead chair can manage chair invitations.</p>
+                <form id="chair-reviewer-invite-form" class="auth-form">
+                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label>Reviewer email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+                    <button type="submit" class="btn btn-outline">Invite reviewer</button>
+                </form>
+                <ul id="chair-reviewer-invitations" aria-label="Reviewer invitations"></ul>
+            </details>
+            <details class="settings-card">
+                <summary class="settings-card-header">Bidding and review deadlines <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <p id="chair-bidding"></p>
+                <button id="chair-toggle-bidding" class="btn btn-outline" type="button">Open bidding</button>
+                <p id="chair-review-deadlines"></p>
+                <form id="chair-review-deadline-form" class="auth-form">
+                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label>Review deadline (UTC) <input name="deadline" type="datetime-local" required></label>
+                    <button type="submit" class="btn btn-outline">Set review deadline</button>
+                </form>
+            </details>
+            <details id="chair-invitations-section" class="settings-card">
+                <summary class="settings-card-header">Your chair invitations <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <ul id="chair-invitations"></ul>
+            </details>
         </section>
     </dialog>
     <dialog id="decisions-dialog" aria-labelledby="decisions-title">
@@ -905,18 +923,27 @@
         </section>
         <ul id="decisions-results" aria-label="Release results"></ul>
         <section id="decisions-detail" aria-labelledby="decisions-paper-title" hidden>
-            <h3 id="decisions-paper-title"></h3>
+            <h3 id="decisions-paper-title" tabindex="-1"></h3>
             <h4>Submitted reviews</h4>
             <ul id="decisions-reviews"></ul>
             <h4>Decision history</h4>
             <ul id="decisions-versions"></ul>
-            <h4>Discussion</h4>
+            <h4>Record a decision</h4>
+            <form id="decisions-form" class="auth-form">
+                <label>Decision <select name="outcome" required><option value="">Choose</option><option value="accept">Accept</option><option value="reject">Reject</option></select></label>
+                <label>Rationale (chairs only) <textarea name="rationale" required maxlength="10000"></textarea></label>
+                <label>Message to authors (optional) <textarea name="message" maxlength="10000"></textarea></label>
+                <button class="btn btn-primary" type="submit">Record decision</button>
+            </form>
+            <details class="settings-card" open>
+            <summary class="settings-card-header">Discussion <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
             <p class="text-muted">Eligible chairs and reviewers who submitted their own review can read this. Reviewers see each other only as numbers. Authors never see it.</p>
             <ul id="decisions-messages"></ul>
             <form id="decisions-message-form" class="auth-form">
                 <label>Message <textarea name="body" required maxlength="10000"></textarea></label>
                 <button class="btn btn-outline" type="submit">Post message</button>
             </form>
+            </details>
             <section id="decisions-meta" aria-labelledby="decisions-meta-title" hidden>
                 <h4 id="decisions-meta-title">Meta-review (chairs only)</h4>
                 <ul id="decisions-meta-reviews"></ul>
@@ -925,16 +952,9 @@
                     <button class="btn btn-outline" type="submit">Save meta-review</button>
                 </form>
             </section>
-            <h4>Record a decision</h4>
-            <form id="decisions-form" class="auth-form">
-                <label>Decision <select name="outcome" required><option value="">Choose</option><option value="accept">Accept</option><option value="reject">Reject</option></select></label>
-                <label>Rationale (chairs only) <textarea name="rationale" required maxlength="10000"></textarea></label>
-                <label>Message to authors (optional) <textarea name="message" maxlength="10000"></textarea></label>
-                <button class="btn btn-primary" type="submit">Record decision</button>
-            </form>
         </section>
-        <section aria-labelledby="decisions-stages-title">
-            <h3 id="decisions-stages-title">Optional stages</h3>
+        <details class="settings-card">
+            <summary class="settings-card-header">Optional stages <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
             <p class="text-muted">Off until you set dates. An open author response stage shows authors the review comments written for them, without scores. Decisions cannot be released while a stage is open.</p>
             <ul id="decisions-stages"></ul>
             <form id="decisions-stage-form" class="auth-form">
@@ -942,32 +962,36 @@
                 <label>Stage <select name="stage"><option value="rebuttal">Author response</option><option value="meta_review">Meta-review</option></select></label>
                 <label>Opens <input name="opens" type="datetime-local" required></label>
                 <label>Closes <input name="closes" type="datetime-local" required></label>
-                <button class="btn btn-outline" type="submit">Save dates</button>
-                <button id="decisions-stage-off" class="btn btn-outline" type="button">Turn stage off</button>
+                <div class="member-actions">
+                    <button class="btn btn-outline" type="submit">Save dates</button>
+                    <button id="decisions-stage-off" class="btn btn-outline" type="button">Turn stage off</button>
+                </div>
             </form>
-        </section>
+        </details>
     </dialog>
     <dialog id="reviewer-portal-dialog" aria-labelledby="reviewer-portal-title">
         <h2 id="reviewer-portal-title">My reviews</h2>
         <p id="reviewer-portal-status" role="status" aria-live="polite"></p>
+        <div class="member-actions portal-links">
+            <button id="reviewer-open-discussions" type="button" class="btn btn-outline">Paper discussions</button>
+        </div>
         <section aria-labelledby="reviewer-invitations-title">
             <h3 id="reviewer-invitations-title">Invitations</h3>
             <ul id="reviewer-invitations"></ul>
         </section>
         <section aria-labelledby="reviewer-assignments-title">
-            <h3 id="reviewer-assignments-title">Assigned papers</h3>
+            <h3 id="reviewer-assignments-title">Papers</h3>
             <ul id="reviewer-assignments"></ul>
         </section>
-        <button id="reviewer-open-discussions" type="button" class="btn btn-outline">Paper discussions</button>
         <section id="reviewer-paper-detail" aria-labelledby="reviewer-paper-title" hidden>
-            <h3 id="reviewer-paper-title"></h3>
+            <h3 id="reviewer-paper-title" tabindex="-1"></h3>
             <p id="reviewer-paper-abstract"></p>
             <dl id="reviewer-paper-metadata"></dl>
             <button id="reviewer-download-pdf" type="button" class="btn btn-outline" hidden>Download paper</button>
             <section id="reviewer-review" aria-labelledby="reviewer-review-title" hidden>
                 <h4 id="reviewer-review-title">Your review</h4>
                 <p id="reviewer-review-deadline"></p>
-                <form id="reviewer-review-form" class="auth-form">
+                <form id="reviewer-review-form" class="auth-form" data-saves-itself>
                     <div id="reviewer-review-fields" class="auth-form"></div>
                     <p id="reviewer-review-status" role="status" aria-live="polite"></p>
                     <div id="reviewer-review-conflict" role="group" aria-label="Choose which text to keep" hidden>
@@ -983,6 +1007,16 @@
                 <button id="reviewer-declare-conflict" class="btn btn-outline" type="button">Declare a conflict and close</button>
                 <button id="reviewer-possible-conflict" class="btn btn-outline" type="button">Report a possible conflict</button>
             </section>
+            <section id="reviewer-delegation" aria-labelledby="reviewer-delegation-title" hidden>
+                <h4 id="reviewer-delegation-title">Subreviewers</h4>
+                <p id="reviewer-delegation-policy" class="text-muted"></p>
+                <ul id="reviewer-delegations" aria-label="People you asked to help with this paper"></ul>
+                <form id="reviewer-delegation-form" class="auth-form" hidden>
+                    <label>Email of the person you want to help you <input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+                    <button class="btn btn-outline" type="submit">Ask the chairs</button>
+                </form>
+                <p id="reviewer-delegation-status" role="status"></p>
+            </section>
         </section>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
     </dialog>
@@ -990,7 +1024,7 @@
         <h2 id="discussion-title">Paper discussions</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="discussion-status" role="status"></p>
-        <label>Paper <select id="discussion-paper"></select></label>
+        <label>Paper <select id="discussion-paper" data-discards></select></label>
         <section id="discussion-thread" aria-label="Discussion" hidden>
             <p class="text-muted">Chairs and reviewers who submitted their own review can read this. You appear to other reviewers only as a number. Do not write your name.</p>
             <ul id="discussion-messages"></ul>
@@ -1004,17 +1038,19 @@
         <h2 id="author-portal-title">My submissions</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="author-portal-status" role="status"></p>
-        <section aria-label="Author invitations">
+        <div class="member-actions portal-links"></div>
+        <details id="author-invitations-section" class="settings-card">
+            <summary class="settings-card-header">Invitations and claims <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
             <h3>Invitations</h3>
             <ul id="author-invitations"></ul>
             <h3>Coauthor invitations</h3>
             <ul id="author-coauthor-claims"></ul>
-            <h3>Imported submission nominations</h3>
+            <h3>Imported papers to claim</h3>
             <ul id="author-import-continuations"></ul>
-        </section>
-        <label>Conference and track <select id="author-track"></select></label>
+        </details>
+        <label>Conference and track <select id="author-track" data-discards></select></label>
         <p id="author-track-policy"></p>
-        <label>Submission <select id="author-submission"></select></label>
+        <label>Submission <select id="author-submission" data-discards></select></label>
         <section id="author-decision" aria-labelledby="author-decision-title" hidden>
             <h3 id="author-decision-title">Decision</h3>
             <div id="author-decision-content"></div>
@@ -1052,7 +1088,7 @@
         <h2 id="program-title">Conference program</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="program-status" role="status"></p>
-        <label>Conference <select id="program-conference"></select></label>
+        <label>Conference <select id="program-conference" data-discards="program-editor"></select></label>
         <section aria-labelledby="program-published-title">
             <h3 id="program-published-title">Published program</h3>
             <div id="program-published"></div>
@@ -1116,7 +1152,7 @@
         <h2 id="operations-title">Final papers and registration</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="operations-status" role="status"></p>
-        <label>Conference <select id="operations-conference"></select></label>
+        <label>Conference <select id="operations-conference" data-discards></select></label>
         <h3>My accepted papers</h3>
         <ul id="operations-papers"></ul>
         <h3>My registration</h3>
@@ -1127,13 +1163,13 @@
             <button type="submit" class="btn btn-outline">Register</button>
         </form>
         <section id="operations-chair" aria-labelledby="operations-chair-title" hidden>
-            <h3 id="operations-chair-title">Chair view</h3>
+            <h3 id="operations-chair-title">For chairs</h3>
             <h4>Final papers</h4>
             <ul id="operations-camera-ready"></ul>
             <h4>Registration</h4>
             <form id="operations-settings-form" class="auth-form">
                 <label>Capacity <input name="capacity" type="number" min="1" max="100000" required></label>
-                <label><span><input name="isOpen" type="checkbox" style="width: auto"> Registration is open</span></label>
+                <label><input name="isOpen" type="checkbox"> Registration is open</label>
                 <button type="submit" class="btn btn-outline">Save registration settings</button>
             </form>
             <p id="operations-count"></p>
@@ -1144,8 +1180,8 @@
         <h2 id="suggestions-title">Suggest reviewers</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="suggestions-status" role="status"></p>
-        <p class="text-muted">Suggestions use conflicts of interest and current workload. Expertise and bids are not recorded, so they are not considered. Nothing is assigned until you confirm.</p>
-        <form id="suggestions-form" class="auth-form">
+        <p class="text-muted">Suggestions respect conflicts of interest, possible conflicts a chair has not settled, and each reviewer’s availability, limit and workload. They do not use expertise or bids, so check those before you confirm. Nothing is assigned until you confirm.</p>
+        <form id="suggestions-form" class="auth-form" data-saves-itself>
             <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
             <label>Reviewers per paper <input name="reviewersPerPaper" type="number" min="1" max="100" value="3" required></label>
             <label>Most papers per reviewer <input name="maxPerReviewer" type="number" min="1" max="100" value="5" required></label>
@@ -1155,17 +1191,57 @@
         <ul id="suggestions-unmet" aria-label="Papers that still need reviewers"></ul>
         <button id="suggestions-apply" class="btn btn-primary" type="button" hidden>Assign the ticked reviewers</button>
     </dialog>
+    <dialog id="subreviews-dialog" aria-labelledby="subreviews-title">
+        <h2 id="subreviews-title">Help with a review</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="subreviews-status" role="status"></p>
+        <ul id="subreviews-list" aria-label="Invitations to help with a review"></ul>
+        <section id="subreview-paper" aria-labelledby="subreview-paper-title" hidden>
+            <h3 id="subreview-paper-title" tabindex="-1"></h3>
+            <p id="subreview-paper-abstract"></p>
+            <p id="subreview-paper-facts" class="text-muted"></p>
+            <button id="subreview-download" class="btn btn-outline" type="button">Download paper</button>
+            <h4>Your contribution</h4>
+            <p class="text-muted">The assigned reviewer and the chairs without a conflict see what you submit, with your email address. The reviewer writes the review. Do not share this paper with anyone.</p>
+            <div id="subreview-submitted"></div>
+            <form id="subreview-form" class="auth-form">
+                <label>Contribution <textarea name="text" rows="10" maxlength="20000"></textarea></label>
+                <button id="subreview-save" class="btn btn-outline" type="button">Save draft</button>
+                <button class="btn btn-primary" type="submit">Submit contribution</button>
+            </form>
+        </section>
+    </dialog>
+    <dialog id="subreviewers-dialog" aria-labelledby="subreviewers-title">
+        <h2 id="subreviewers-title">Subreviewers</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="subreviewers-status" role="status"></p>
+        <p class="text-muted">A reviewer can ask for one person’s help on one assigned paper. Nobody is invited until a chair approves. The reviewer still writes the review.</p>
+        <form id="subreviewers-policy-form" class="auth-form" data-saves-itself>
+            <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+            <p id="subreviewers-policy"></p>
+            <label>Most subreviewers per reviewer <input name="perReviewer" type="number" min="1" max="20" required></label>
+            <label>Most subreviewers per paper <input name="perPaper" type="number" min="1" max="20" required></label>
+            <button type="submit" class="btn btn-outline">Allow with these limits</button>
+            <button id="subreviewers-off" type="button" class="btn btn-outline">Turn off</button>
+        </form>
+        <h3>Requests</h3>
+        <p class="text-muted">If you refuse a request, the reviewer sees only that it was refused. Do not tell them about a conflict: on an anonymous track that could reveal an author.</p>
+        <ul id="subreviewers-list" aria-label="Requests for subreviewers"></ul>
+    </dialog>
     <dialog id="conference-setup-dialog" aria-labelledby="conference-setup-title">
         <h2 id="conference-setup-title">Conference setup</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="conference-setup-status" role="status"></p>
+        <label id="conference-draft-label" hidden>Edition <select id="conference-draft-select" data-discards="conference-track-policies"></select></label>
+        <details id="conference-create" class="settings-card" hidden>
+        <summary class="settings-card-header">Create a draft edition <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
         <form id="conference-draft-form" hidden>
             <label>Workspace <select name="workspaceId" required></select></label>
             <label>Conference name <input name="name" required maxlength="160"></label>
             <label>Edition year <input name="year" type="number" min="1900" max="9999" required></label>
-            <button class="btn btn-primary">Create draft</button>
+            <button class="btn btn-primary" data-discards="conference-track-policies">Create draft</button>
         </form>
-        <label id="conference-draft-label" hidden>Draft edition <select id="conference-draft-select"></select></label>
+        </details>
         <section id="conference-track-policies" aria-label="Track policies" hidden></section>
         <template id="conference-track-template">
             <form>
@@ -1176,7 +1252,7 @@
                     <label>Time zone shown to authors <input name="timeZone" value="UTC" maxlength="100" required></label>
                     <p data-track-status role="status"></p>
                     <button class="btn btn-primary">Save track policy</button>
-                    <button type="button" class="btn" data-track-rehearse disabled>Run synthetic rehearsal</button>
+                    <button type="button" class="btn" data-track-rehearse disabled>Check who can submit</button>
                     <div data-track-rehearsal aria-live="polite"></div>
                 </fieldset>
             </form>
@@ -1192,7 +1268,7 @@
         <button id="members-bootstrap" type="button" class="btn btn-primary" hidden>Become lead chair</button>
         <ul id="members-roster" aria-label="Conference roster"></ul>
         <form id="member-invite-form" class="auth-form" hidden>
-            <p>This gives access to the imported conference selected above. Native conference chairs are invited in Conference setup. Invitations appear in Members for the account with this verified email and expire after seven days.</p>
+            <p>This gives access to the imported conference selected above. Chairs of conferences set up in ConfQual are invited in Conference setup. Invitations appear in Members for the account with this verified email and expire after seven days.</p>
             <label>Email <input name="email" type="email" required maxlength="254"></label>
             <label>Role <select name="role"><option value="viewer">Viewer</option><option value="chair">Chair</option></select></label>
             <button type="submit" class="btn btn-primary">Invite</button>
@@ -1210,23 +1286,23 @@
     </dialog>
     <dialog id="shared-conferences-dialog" aria-labelledby="shared-conferences-title">
         <h2 id="shared-conferences-title">Shared conferences</h2>
-        <label for="shared-conference">Conference</label>
-        <select id="shared-conference" disabled></select>
-        <label for="shared-edition">Edition</label>
-        <select id="shared-edition" disabled></select>
+        <div class="shared-toolbar">
+            <label>Conference <select id="shared-conference" disabled></select></label>
+            <label>Edition <select id="shared-edition" disabled></select></label>
+            <button id="shared-conference-import" type="button" class="btn btn-primary" hidden>Import workbook</button>
+        </div>
         <p id="shared-conferences-status" role="status"></p>
-        <button id="shared-conference-import" type="button" class="btn btn-primary" hidden>Import workbook</button>
         <dl id="shared-edition-summary" hidden>
             <dt>Papers</dt><dd id="shared-paper-count"></dd>
             <dt>Reviews</dt><dd id="shared-review-count"></dd>
         </dl>
-        <details id="shared-action-center" hidden>
-            <summary>Action Center</summary>
+        <details id="shared-action-center" class="settings-card" hidden>
+            <summary class="settings-card-header"><i class="ph-fill ph-warning-circle" aria-hidden="true"></i> Action Center <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
             <div id="shared-alerts" aria-live="polite"></div>
         </details>
         <section id="shared-papers" hidden aria-labelledby="shared-papers-title">
             <h3 id="shared-papers-title">Paper Explorer</h3>
-            <div class="shared-paper-table">
+            <div class="shared-paper-table" tabindex="0" role="region" aria-labelledby="shared-papers-title">
                 <table aria-labelledby="shared-papers-title">
                     <thead><tr id="shared-papers-head"></tr></thead><tbody id="shared-papers-body"></tbody>
                 </table>

@@ -5,8 +5,9 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleReviewerInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { uuid, conflictSql, withNativeChair } = require('../services/nativeAccess');
+const { uuid, conflictSql, confirmedConflictSql, withNativeChair } = require('../services/nativeAccess');
 const { reviewProgress, reviewProgressJoin, canTakeMore } = require('../services/nativeReview');
+const { couldReadReviewsSql } = require('../services/nativeDecisions');
 
 const activationProofService = createActivationProofService();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -38,6 +39,16 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
     }];
     const protectedRoute = [requireCreatorMfa, ...verifiedRoute];
 
+    // Without this, a chair who reviews a paper could end that assignment to read the other
+    // reviews before writing their own. `filter` matches the assignment "a" or appointment "p".
+    async function refuseOwnPending(client, req, filter, id) {
+        const { rowCount } = await client.query(`SELECT 1 FROM native_review_assignment a
+            JOIN native_reviewer_appointment p ON p.id = a.appointment_id
+            WHERE ${filter} = $1 AND a.draft_id = $2 AND p.reviewer_id = $3 AND a.revoked_at IS NULL AND p.revoked_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM native_submitted_review v WHERE v.assignment_id = a.id)`, [id, req.params.draftId, req.user.sub]);
+        if (rowCount) throw new AppError('You cannot end your own review before you submit it. Ask another chair, or report a conflict.', 403);
+    }
+
     // Maps each blocked track to its reason. Any conflict blocks the whole track: checking
     // only this reviewer's papers would show the chair who reviews the conflicted one.
     // Being listed as a coauthor does not count until the chair confirms it, which records
@@ -47,10 +58,7 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
             FROM native_submission s
             LEFT JOIN native_import_continuation ic ON ic.submission_id = s.id AND ic.status IN ('claimed', 'linked')
             LEFT JOIN LATERAL (SELECT import_conflict_keys(ic.id) AS live) imported ON ic.id IS NOT NULL
-            CROSS JOIN LATERAL (SELECT s.author_id = $2
-                OR EXISTS (SELECT 1 FROM native_submission_conflict c WHERE c.submission_id = s.id AND c.account_id = $2)
-                OR EXISTS (SELECT 1 FROM native_submission_revision h WHERE h.submission_id = s.id AND h.author_email = $3)
-                OR COALESCE((ic.source_conflicts || imported.live) && ARRAY[import_conflict_key(ic.id, $3), import_conflict_key(ic.id, $2::text)], false) AS own,
+            CROSS JOIN LATERAL (SELECT ${confirmedConflictSql('s')} AS own,
                 -- A kept or operator-corrected record settles who was unidentified.
                 ic.id IS NOT NULL AND COALESCE(array_to_string(COALESCE(ic.source_conflicts, imported.live), ' ')
                     LIKE '%unknown:%', true) AS unidentified) x
@@ -238,6 +246,10 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
                     JOIN native_reviewer_invitation known ON known.draft_id = s.draft_id AND known.accepted_by = $2
                     WHERE s.id = $1 AND ${conflictSql('s', '$2', 'known.email')}`, [submission.id, appointment.reviewer_id]);
                 if (conflicts) throw new AppError('This reviewer has a conflict with the submission.', 409);
+                const { rows: [chair] } = await client.query(`SELECT ${couldReadReviewsSql('$1::uuid', '$2::uuid')} AS informed`,
+                    [submission.id, appointment.reviewer_id]);
+                if (chair.informed) throw new AppError('This person could already read the submitted reviews of this paper as a chair, so they cannot review it. Choose another reviewer.', 409);
+
                 const { rows: [limits] } = await client.query(`SELECT ${canTakeMore} AS open, EXISTS (
                         SELECT 1 FROM native_possible_conflict x WHERE x.submission_id = $2 AND x.reviewer_id = p.reviewer_id
                             AND x.resolution IS NULL) AS undecided
@@ -259,6 +271,7 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
     router.delete('/native-chair/:draftId/review-assignments/:assignmentId', ...protectedRoute, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.assignmentId)) throw new NotFoundError(unavailable);
         await withNativeChair(req, async (client, draftId) => {
+            await refuseOwnPending(client, req, 'a.id', req.params.assignmentId);
             const { rowCount } = await client.query(`UPDATE native_review_assignment a SET revoked_at = clock_timestamp()
                 FROM native_submission s WHERE a.id = $1 AND a.draft_id = $2 AND a.submission_id = s.id
                     AND a.revoked_at IS NULL AND NOT ${conflictSql('s', '$3', '$4')}`,
@@ -276,6 +289,7 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
             if (!appointment) throw new NotFoundError('Reviewer appointment not found');
             const denied = (await revocationBlocks(client, draftId, req)).get(appointment.track);
             if (denied) throw new AppError(denied, 403);
+            await refuseOwnPending(client, req, 'p.id', req.params.appointmentId);
             await client.query('UPDATE native_reviewer_appointment SET revoked_at = clock_timestamp() WHERE id = $1',
                 [req.params.appointmentId]);
             await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()

@@ -14,14 +14,15 @@ const { createNativeSubmissionRouter } = require('./nativeSubmissionRoutes');
 const { createNativeDeadlineRouter } = require('./nativeDeadlineRoutes');
 const { createNativeChairRouter } = require('./nativeChairRoutes');
 const { createNativeReviewerRouter } = require('./nativeReviewerRoutes');
-const { createNativeReviewRouter } = require('./nativeReviewRoutes');
-const { createNativeReviewerPoolRouter } = require('./nativeReviewerPoolRoutes');
 const { createNativeDecisionRouter } = require('./nativeDecisionRoutes');
-const { createNativeDiscussionRouter } = require('./nativeDiscussionRoutes');
+const { createNativeReviewRouter } = require('./nativeReviewRoutes');
 const { createNativeProgramRouter } = require('./nativeProgramRoutes');
+const { createNativeReviewerPoolRouter } = require('./nativeReviewerPoolRoutes');
+const { createNativeDiscussionRouter } = require('./nativeDiscussionRoutes');
 const { createNativeOperationsRouter } = require('./nativeOperationsRoutes');
 const { createNativeSuggestionRouter } = require('./nativeSuggestionRoutes');
 const { createNativeRecordsRouter } = require('./nativeRecordsRoutes');
+const { createNativeDelegationRouter } = require('./nativeDelegationRoutes');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 
@@ -204,7 +205,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 AND m.role = 'admin'
             JOIN native_published_track t ON t.draft_id = p.draft_id AND t.track = $2
             WHERE p.draft_id = $1 FOR SHARE OF m`, [draftId, track]);
-        if (!policy) throw new NotFoundError('Published native track not found');
+        if (!policy) throw new NotFoundError('Published track not found');
         return policy;
     }
 
@@ -306,7 +307,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     router.get('/native-author/:draftId/tracks/:track/admission', asyncHandler(async (req, res) => {
         if (!verifiedEmail(req)) throw new AppError('A verified email is required.', 403);
         const { draftId, track } = req.params;
-        if (!uuid.test(draftId) || !Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Published native track not found');
+        if (!uuid.test(draftId) || !Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Published track not found');
         const result = await db.withTransaction(async client => {
             const policy = await readPublishedTrack(client, draftId, track);
             const { rowCount } = await client.query(`SELECT 1 FROM native_author_invitation
@@ -323,13 +324,14 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     router.use(createNativeDeadlineRouter({ requireCreatorMfa, withOwnedDraft }));
     router.use(createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
     router.use(createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }));
-    router.use(createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }));
-    router.use(createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }));
-    router.use(createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeProgramRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeOperationsRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeSuggestionRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDelegationRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeRecordsRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft }));
     router.use(createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
 
@@ -363,7 +365,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         }
         const policy = await withOwnedDraft(req, async (client, draftId) => {
             if (await readPublication(client, draftId)) {
-                throw new AppError('Published native setup policies are locked.', 409);
+                throw new AppError('Policies are locked once the conference setup is published.', 409);
             }
             const { rows: [current] } = await client.query(`
                 SELECT version, deadline, time_zone, template FROM draft_track_policy

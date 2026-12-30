@@ -105,11 +105,13 @@ export function wireProgramView() {
         if (busy) return;
         const active = session;
         busy = true;
-        status.textContent = '';
+        status.textContent = 'Working…';
         if (form) clearError(form);
         try {
             await task();
+            if (active === session && status.textContent === 'Working…') status.textContent = '';
         } catch (error) {
+            if (active === session) status.textContent = '';
             if (!active.signal.aborted) showError(form, error);
         } finally {
             if (active === session) busy = false;
@@ -124,6 +126,13 @@ export function wireProgramView() {
         return button;
     }
 
+    // Editing replaces what is typed in the form, so it asks first.
+    function editAction(name, form, task) {
+        const button = action('Edit', name, task);
+        button.dataset.discards = form.id;
+        return button;
+    }
+
     const remove = (kind, row, name, form) => action('Remove', name, async () => {
         if (!window.confirm(`Remove ${name} from the program draft?`)) return;
         await send(`${base()}/${kind}/${row.id}`, 'DELETE');
@@ -134,7 +143,11 @@ export function wireProgramView() {
     function edit(form, row, values) {
         stopEditing(form);
         form.dataset.itemId = row.id;
-        if (form === slotForm) fillPapers(row);
+        if (form === slotForm) {
+            fillPapers(row);
+            form.elements.submissionId.value = row.submission_id;
+            fillPresenters();
+        }
         for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
         form.querySelector('[type="submit"]').textContent = 'Save changes';
         form.querySelector('[type="reset"]').hidden = false;
@@ -160,13 +173,23 @@ export function wireProgramView() {
     function fillPapers(editing) {
         const scheduled = new Set(state.sessions.flatMap(row => row.slots).map(slot => slot.submission_id));
         const papers = state.papers.filter(paper => !scheduled.has(paper.id) || paper.id === editing?.submission_id);
-        slotForm.elements.submissionId.replaceChildren(
+        const { presenter } = slotForm.elements;
+        const chosen = presenter.value;
+        refill(slotForm.elements.submissionId, [
             new window.Option(papers.length ? 'Choose a paper' : 'No accepted papers left to schedule', ''),
-            ...papers.map(paper => new window.Option(paper.title, paper.id)));
-        if (editing) slotForm.elements.submissionId.value = editing.submission_id;
+            ...papers.map(paper => new window.Option(paper.title, paper.id))]);
         fillPresenters();
+        if ([...presenter.options].some(option => option.value === chosen)) presenter.value = chosen;
     }
 
+    // Rebuilds a list without losing the choice already made in it.
+    function refill(select, options) {
+        const chosen = select.value;
+        select.replaceChildren(...options);
+        if (options.some(option => option.value === chosen)) select.value = chosen;
+    }
+
+    // Keeps what is typed in the forms. A form is reset only once its own save succeeds.
     async function loadEditor() {
         preview.replaceChildren();
         publish.hidden = true;
@@ -177,19 +200,24 @@ export function wireProgramView() {
             item.append(remove('rooms', room, room.name, roomForm));
             return item;
         }));
-        sessionForm.elements.roomId.replaceChildren(new window.Option('Choose a room', ''), ...state.rooms.map(room => new window.Option(room.name, room.id)));
-        slotForm.elements.sessionId.replaceChildren(new window.Option('Choose a session', ''),
-            ...state.sessions.map(row => new window.Option(`${row.title} (${when(row)})`, row.id)));
+        refill(sessionForm.elements.roomId, [new window.Option('Choose a room', ''), ...state.rooms.map(room => new window.Option(room.name, String(room.id)))]);
+        refill(slotForm.elements.sessionId, [new window.Option('Choose a session', ''),
+            ...state.sessions.map(row => new window.Option(`${row.title} (${when(row)})`, String(row.id)))]);
+        const slots = state.sessions.flatMap(row => row.slots);
+        for (const [form, rows] of [[sessionForm, state.sessions], [slotForm, slots]]) {
+            if (form.dataset.itemId && !rows.some(row => String(row.id) === form.dataset.itemId)) form.reset();
+        }
+        fillPapers(slots.find(slot => String(slot.id) === slotForm.dataset.itemId));
         schedule.replaceChildren();
         for (const row of state.sessions) {
             const item = element('li', `${row.title} · ${when(row)} · ${row.room}${row.chair_name ? ` · Session chair: ${row.chair_name}` : ''} `);
-            item.append(action('Edit', row.title, () => edit(sessionForm, row, { title: row.title, roomId: row.room_id,
+            item.append(editAction(row.title, sessionForm, () => edit(sessionForm, row, { title: row.title, roomId: row.room_id,
                 chairName: row.chair_name, startsAt: row.starts_local, endsAt: row.ends_local })), ' ', remove('sessions', row, row.title));
-            const slots = document.createElement('ul');
+            const list = document.createElement('ul');
             for (const slot of row.slots) {
                 const entry = element('li', `${when(slot)} · ${slot.title} · Presenter: ${slot.presenter_name} `);
                 if (slot.eligible) {
-                    entry.append(action('Edit', slot.title, () => {
+                    entry.append(editAction(slot.title, slotForm, () => {
                         edit(slotForm, slot, { sessionId: row.id, startsAt: slot.starts_local, endsAt: slot.ends_local, authorName: slot.author_name });
                         slotForm.elements.presenter.value = slot.presenter ?? '';
                     }), ' ');
@@ -197,17 +225,16 @@ export function wireProgramView() {
                     entry.append(element('strong', 'No longer eligible, left out of the published program. ', 'text-danger'));
                 }
                 entry.append(remove('slots', slot, slot.title));
-                slots.append(entry);
+                list.append(entry);
             }
-            item.append(slots);
+            item.append(list);
             schedule.append(item);
         }
         if (!state.sessions.length) schedule.textContent = 'No sessions yet.';
-        for (const form of [roomForm, sessionForm, slotForm]) form.reset();
-        const flagged = state.sessions.flatMap(row => row.slots).filter(slot => !slot.eligible).length;
+        const flagged = slots.filter(slot => !slot.eligible).length;
         get('program-state').textContent = [
             state.published ? `Version ${state.published.version} is published. ${state.published.current ? 'It matches this draft.' : 'This draft has unpublished changes.'}` : 'Not published yet.',
-            flagged && `${flagged} scheduled paper(s) are no longer eligible.`].filter(Boolean).join(' ');
+            flagged && `${flagged} scheduled ${flagged === 1 ? 'paper is' : 'papers are'} no longer eligible.`].filter(Boolean).join(' ');
     }
 
     async function loadPublished() {
@@ -226,14 +253,17 @@ export function wireProgramView() {
 
     async function loadConference() {
         state = null;
-        editor.hidden = !chairs.has(conference.value);
+        editor.hidden = true;
         if (!conference.value) {
             published.textContent = 'No published program for your conferences yet.';
             downloads.hidden = true;
             return;
         }
         await loadPublished();
-        if (!editor.hidden) await loadEditor();
+        if (!chairs.has(conference.value)) return;
+        for (const form of [roomForm, sessionForm, slotForm]) form.reset();
+        await loadEditor();
+        editor.hidden = false;
     }
 
     async function open(preferred) {
@@ -261,7 +291,7 @@ export function wireProgramView() {
             dialog.showModal();
             void run(() => open(id === 'chair-portal-dialog' ? get('chair-conference').value : undefined));
         });
-        get(id).querySelector('[role="status"]').before(button, ' ');
+        get(id).querySelector('.portal-links').append(button);
     }
     dialog.addEventListener('close', () => session?.abort());
     conference.addEventListener('change', () => void run(loadConference));
@@ -275,6 +305,7 @@ export function wireProgramView() {
                 if (body.presenter !== undefined) body.presenter = Number(body.presenter);
                 const id = form.dataset.itemId;
                 await send(`${base()}/${kind}${id ? `/${id}` : ''}`, id ? 'PUT' : 'POST', body);
+                form.reset();
                 await loadEditor();
                 status.textContent = 'Program draft saved.';
             }, form);

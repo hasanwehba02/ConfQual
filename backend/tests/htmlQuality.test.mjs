@@ -57,6 +57,25 @@ test('drawer close controls have visible text and accessible names', () => {
     }
 });
 
+test('every dialog has a title and a labelled Close for the shared title row', () => {
+    const index = pages.find(({ name }) => name === 'index.html').html;
+    const dialogs = index.match(/<dialog\b[\s\S]*?<\/dialog>/g) || [];
+    assert.ok(dialogs.length >= 6);
+    for (const dialog of dialogs) {
+        const id = dialog.match(/id="([^"]+)"/)?.[1];
+        const title = dialog.match(/aria-labelledby="([^"]+)"/)?.[1];
+        assert.match(dialog, new RegExp(`<h2 id="${title}">`), `${id} needs a title`);
+        assert.equal((dialog.match(/<form method="dialog"><button[^>]*>Close<\/button><\/form>/g) || []).length, 1, `${id} needs one Close`);
+    }
+});
+
+test('the header menu announces its state and keeps Purge Data and sign-out inside it', () => {
+    const index = pages.find(({ name }) => name === 'index.html').html;
+    const menu = index.match(/<div id="header-menu"[^>]* popover>[\s\S]*?<\/header>/)?.[0];
+    assert.match(index, /<button id="header-menu-btn"[^>]*popovertarget="header-menu"/);
+    for (const id of ['auth-user', 'header-menu-overflow', 'logout-btn', 'reset-btn']) assert.match(menu, new RegExp(`id="${id}"`));
+});
+
 test('robots.txt blocks indexing of the private application', () => {
     const robots = fs.readFileSync(path.join(directory, 'robots.txt'), 'utf8');
     assert.match(robots, /User-agent: \*/);

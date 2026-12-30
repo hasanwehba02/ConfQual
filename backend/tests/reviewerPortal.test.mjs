@@ -63,7 +63,7 @@ test('reviewer invitation content is inserted as text and actions are explicit',
     const invitations = elements.get('reviewer-invitations');
     assert.equal(requests[0], '/api/conference-access/native-reviewers/invitations');
     assert.equal(invitations.children.length, 1);
-    assert.equal(invitations.children[0].children[0], '<img src=x> (2028) · research · pending ');
+    assert.equal(invitations.children[0].children[0], '<img src=x> (2028) · Research Papers · pending ');
     assert.deepEqual(invitations.children[0].children.slice(1).map(button => button.textContent), [
         'Accept invitation', 'Decline invitation'
     ]);

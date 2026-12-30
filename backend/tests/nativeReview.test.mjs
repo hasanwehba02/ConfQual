@@ -319,10 +319,10 @@ test('native reviews: drafts, submission, deadlines, conflicts, and chair access
     });
 
     await t.test('a conflicted chair, or one still reviewing the paper, cannot read its reviews', async () => {
+        // Assigned before becoming a chair: a chair who could already read the reviews cannot be assigned.
+        await assign(main, await appoint('assistant'));
         const invited = await call('chair', 'POST', `/drafts/${draft}/chair-invitations`, { email: emails.assistant });
         assert.equal((await call('assistant', 'POST', `/native-chair/invitations/${invited.data.id}/accept`)).status, 204);
-        assert.equal((await chairReviews(main, 'assistant')).status, 200);
-        await assign(main, await appoint('assistant'));
         assert.equal((await chairReviews(main, 'assistant')).status, 403);
         assert.equal((await submit('assistant', main, 0)).status, 201);
         assert.equal((await chairReviews(main, 'assistant')).status, 200);

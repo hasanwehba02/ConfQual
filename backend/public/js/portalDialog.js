@@ -19,9 +19,10 @@ export function createPortalDialog(dialog, status) {
         if (busy) return;
         const active = session;
         busy = true;
-        status.textContent = '';
+        status.textContent = 'Working…';
         try {
             await task();
+            if (active === session && status.textContent === 'Working…') status.textContent = '';
         } catch (error) {
             if (!active.signal.aborted) status.textContent = error.message;
         } finally {
@@ -29,7 +30,7 @@ export function createPortalDialog(dialog, status) {
         }
     }
 
-    // Adds a button that opens this dialog above the status line of another one.
+    // Adds a button that opens this dialog to another one's row of links.
     function openFrom(hostId, label, task) {
         const button = actionButton(label, () => {
             session?.abort();
@@ -38,7 +39,7 @@ export function createPortalDialog(dialog, status) {
             dialog.showModal();
             void run(task);
         }, 'btn btn-outline');
-        document.getElementById(hostId).querySelector('[role="status"]').before(button, ' ');
+        document.getElementById(hostId).querySelector('.portal-links').append(button);
     }
 
     async function download(path, name) {

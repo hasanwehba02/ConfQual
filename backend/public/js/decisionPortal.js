@@ -10,10 +10,11 @@ const statusText = {
     undecided: 'Not released: no decision is recorded',
     changed: 'Not released: the decision or its reviews changed after your preview. Preview it again',
     paper_changed: 'Not released: the authors revised the paper after this decision. Record the decision again',
+    decider_conflicted: 'Not released: the chair who decided now has a conflict with this paper. Record the decision again yourself, then preview it',
     withdrawn: 'Not released: the paper was withdrawn',
     own_review_pending: 'Not released: submit your own review of this paper first',
     stage_open: 'Not released: an author response or meta-review stage is still open for this track',
-    unavailable: 'Not released: you cannot handle this paper',
+    unavailable: 'Not released: you cannot handle this paper. If you have a conflict, ask another chair. If there is no other eligible chair, the lead chair can invite an assisting chair in Conference setup',
     failed: 'Not released: something went wrong. Try this paper again'
 };
 
@@ -126,17 +127,20 @@ export function wireDecisionPortal() {
             label.append(box, ` ${row.title} · ${describe(row)} `);
             item.append(label);
             if (!row.own_review_pending) {
-                const open = button('Open', () => void run(() => openPaper(row.id)));
+                const open = button('Open', () => void run(async () => { await openPaper(row.id); byId('decisions-paper-title').focus(); }));
                 open.ariaLabel = `Open ${row.title}`;
+                open.dataset.discards = 'decisions-detail';
                 item.append(open);
             }
             return item;
         }));
-        if (!rows.length) papers.textContent = 'No papers are available to you here.';
+        if (!rows.length) papers.textContent = 'No papers are available to you here. Papers you have a conflict with are left to the other chairs. If there is no other eligible chair, the lead chair can invite an assisting chair in Conference setup.';
     }
 
+    // Keeps what is typed when it reloads the paper already open.
     async function openPaper(id) {
-        detail.hidden = true;
+        const reload = !detail.hidden && current?.id === id;
+        if (!reload) detail.hidden = true;
         current = await send(`/decisions/${encodeURIComponent(id)}`);
         requestId = window.crypto.randomUUID();
         const paperVersion = version => `Paper version ${version}${version === current.version ? '' : ` (the authors have since submitted version ${current.version})`}`;
@@ -158,7 +162,7 @@ export function wireDecisionPortal() {
             return item;
         }));
         if (!current.decisions.length) versions.textContent = 'No decision recorded.';
-        form.reset();
+        if (!reload) for (const other of [form, messageForm, metaForm]) other.reset();
         showDiscussion(await send(`/decisions/${encodeURIComponent(id)}/discussion`));
         detail.hidden = false;
     }
@@ -176,8 +180,6 @@ export function wireDecisionPortal() {
         if (!metaVersion) metaReviews.textContent = 'No meta-review.';
         metaForm.hidden = !discussion.meta_review_open;
         metaSection.hidden = !metaVersion && metaForm.hidden;
-        messageForm.reset();
-        metaForm.reset();
     }
 
     async function loadStages(rows) {
@@ -193,6 +195,7 @@ export function wireDecisionPortal() {
         const version = stageRows.find(row => row.current && row.track === track.value && row.stage === stage.value)?.version ?? 0;
         void run(async () => {
             await loadStages(await send('/stages', { track: track.value, stage: stage.value, version, ...dates }));
+            delete stageForm.dataset.dirty;
             clearPreview();
             return 'Stage saved. Decisions already released stay released.';
         });
@@ -223,6 +226,7 @@ export function wireDecisionPortal() {
                 requestId, version: decisions[0]?.version ?? 0, outcome: form.elements.outcome.value,
                 rationale: form.elements.rationale.value, message: form.elements.message.value
             });
+            form.reset();
             await openPaper(id);
             await loadPapers();
             return `Decision version ${saved.version} recorded for ${title}. Authors cannot see it until you release it.`;
@@ -232,16 +236,20 @@ export function wireDecisionPortal() {
     messageForm.addEventListener('submit', event => {
         event.preventDefault();
         void run(async () => {
-            showDiscussion(await send(`/decisions/${encodeURIComponent(current.id)}/discussion`,
-                { requestId: discussionId, body: messageForm.elements.body.value }));
+            const discussion = await send(`/decisions/${encodeURIComponent(current.id)}/discussion`,
+                { requestId: discussionId, body: messageForm.elements.body.value });
+            messageForm.reset();
+            showDiscussion(discussion);
             return 'Message posted.';
         });
     });
     metaForm.addEventListener('submit', event => {
         event.preventDefault();
         void run(async () => {
-            showDiscussion(await send(`/decisions/${encodeURIComponent(current.id)}/meta-review`,
-                { requestId: metaId, version: metaVersion, body: metaForm.elements.body.value }));
+            const discussion = await send(`/decisions/${encodeURIComponent(current.id)}/meta-review`,
+                { requestId: metaId, version: metaVersion, body: metaForm.elements.body.value });
+            metaForm.reset();
+            showDiscussion(discussion);
             return 'Meta-review saved.';
         });
     });
@@ -280,6 +288,8 @@ export function wireDecisionPortal() {
                 papers: previews.map(({ submissionId, version, contentHash }) => ({ submissionId, version, contentHash }))
             });
             await loadPapers();
+            // A chair who became conflicted can no longer reload the open paper.
+            if (rows.some(row => row.submissionId === current?.id && row.status === 'unavailable')) detail.hidden = true;
             if (current && !detail.hidden) await openPaper(current.id);
             results.replaceChildren(...rows.map(row => el('li', `${row.title || 'Unavailable paper'}: ${statusText[row.status]}.`)));
             return `${rows.filter(row => row.status === 'released').length} of ${rows.length} released.`;

@@ -22,7 +22,7 @@ test('native conference roles across two workspaces and two conferences', {
     const run = randomUUID().slice(0, 8);
     // One account often holds different roles in different conferences: "author" also
     // reviews in the second conference, where "reviewer" is the author.
-    const names = ['leadA', 'leadB', 'assist', 'conflicted', 'author', 'claimed', 'unclaimed', 'reviewer', 'stranger', 'unverified'];
+    const names = ['leadA', 'leadB', 'assist', 'conflicted', 'author', 'claimed', 'unclaimed', 'reviewer', 'helper', 'stranger', 'unverified'];
     const actors = Object.fromEntries(names.map(name => [name, randomUUID()]));
     // The unverified account carries the address of a nominated coauthor.
     const email = name => `${name === 'unverified' ? 'unclaimed' : name.toLowerCase()}-${run}@example.test`;
@@ -110,7 +110,7 @@ test('native conference roles across two workspaces and two conferences', {
         ok(lead, 'POST', `/native-chair/${draft}/reviewers/research/assignments`, { submissionId, appointmentId });
 
     const conferences = [
-        { roles: { lead: 'leadA', assist: 'assist', conflicted: 'conflicted', author: 'author', claimed: 'claimed', unclaimed: 'unclaimed', reviewer: 'reviewer' } },
+        { roles: { lead: 'leadA', assist: 'assist', conflicted: 'conflicted', author: 'author', claimed: 'claimed', unclaimed: 'unclaimed', reviewer: 'reviewer', subreviewer: 'helper' } },
         { roles: { lead: 'leadB', author: 'reviewer', reviewer: 'author' } }
     ];
     for (const [index, conference] of conferences.entries()) {
@@ -127,6 +127,14 @@ test('native conference roles across two workspaces and two conferences', {
         if (roles.conflicted) await ok(roles.conflicted, 'POST', `/native-chair/${conference.draft}/submissions/${paper.id}/conflict`);
         if (roles.claimed) await ok(roles.claimed, 'POST', `/native-author/${conference.draft}/tracks/research/submissions/${paper.id}/coauthor-claim`);
         await assign(roles.lead, conference.draft, paper.id, await appointReviewer(roles.lead, conference.draft, roles.reviewer));
+        conference.delegation = randomUUID();
+        if (roles.subreviewer) {
+            await ok(roles.lead, 'PUT', `/native-chair/${conference.draft}/delegation-policy/research`, { perReviewer: 1, perPaper: 1 });
+            conference.delegation = (await ok(roles.reviewer, 'POST', `/native-reviewers/${conference.draft}/assignments/${paper.id}/delegations`,
+                { email: email(roles.subreviewer) })).id;
+            await ok(roles.lead, 'POST', `/native-chair/${conference.draft}/delegations/${conference.delegation}/approve`);
+            await ok(roles.subreviewer, 'POST', `/native-subreviewers/delegations/${conference.delegation}/accept`);
+        }
         conference.secrets = [fileName, ...['author', 'claimed', 'unclaimed'].filter(role => roles[role])
             .flatMap(role => [email(roles[role]), actors[roles[role]], `Private ${roles[role]}`])];
     }
@@ -134,6 +142,7 @@ test('native conference roles across two workspaces and two conferences', {
     const own = c => `/native-author/${c.draft}/tracks/research/submissions`;
     const chair = c => `/native-chair/${c.draft}/submissions`;
     const review = c => `/native-reviewers/${c.draft}/assignments`;
+    const help = c => `/native-subreviewers/delegations/${c.delegation}`;
     // Nobody may list their own address as a coauthor, so leave it out to reach the access check.
     const metadata = (c, actor) => ({ title: 'Synthetic title', abstract: 'Synthetic abstract',
         coauthors: c.coauthors.filter(person => person.email !== email(actor)) });
@@ -152,6 +161,11 @@ test('native conference roles across two workspaces and two conferences', {
         ['list as reviewer', 'GET', review, ['reviewer'], { mfa: true }],
         ['read as reviewer', 'GET', c => `${review(c)}/${c.paper}`, ['reviewer'], { mfa: true }],
         ['download as reviewer', 'GET', c => `${review(c)}/${c.paper}/file`, ['reviewer'], { mfa: true }],
+        ['list own delegations', 'GET', c => `${review(c)}/${c.paper}/delegations`, ['reviewer'], { mfa: true }],
+        ['list delegations as chair', 'GET', c => `/native-chair/${c.draft}/delegations`, [...chairs, 'conflicted'], { mfa: true }],
+        ['read as subreviewer', 'GET', c => `${help(c)}/paper`, ['subreviewer'], { mfa: true }],
+        ['download as subreviewer', 'GET', c => `${help(c)}/file`, ['subreviewer'], { mfa: true }],
+        ['draft a contribution', 'PUT', c => `${help(c)}/contribution`, ['subreviewer'], { mfa: true, body: () => ({ draftVersion: 0, text: 'Synthetic' }) }],
         ['read deadlines', 'GET', c => `/drafts/${c.draft}/deadlines`, ['lead'], { mfa: true }],
         ['extend deadline', 'POST', c => `/drafts/${c.draft}/tracks/demos/deadline-extension`, ['lead'],
             { mfa: true, body: c => ({ currentDeadline: c.demosDeadline, deadline: minutes(600) }) }],

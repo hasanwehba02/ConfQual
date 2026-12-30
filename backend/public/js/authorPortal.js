@@ -67,6 +67,7 @@ export function wireAuthorPortal() {
                 button.type = 'button';
                 button.className = 'btn btn-sm';
                 button.textContent = 'Accept invitation';
+                button.dataset.discards = '';
                 button.addEventListener('click', () => void run(async () => {
                     button.disabled = true;
                     try {
@@ -92,6 +93,7 @@ export function wireAuthorPortal() {
             button.type = 'button';
             button.className = 'btn btn-sm';
             button.textContent = 'Accept coauthor invitation';
+            button.dataset.discards = '';
             button.addEventListener('click', () => void run(async () => {
                 button.disabled = true;
                 try {
@@ -116,7 +118,7 @@ export function wireAuthorPortal() {
                 const available = await send(`/${nomination.draftId}/tracks/${nomination.track}/submissions`);
                 const eligible = available.filter(item => item.access === 'owner' && item.status === 'submitted');
                 const select = document.createElement('select');
-                select.setAttribute('aria-label', 'Your native submission');
+                select.setAttribute('aria-label', 'Your submission to link');
                 select.replaceChildren(...eligible.map(item => new window.Option(item.title, item.id)));
                 const claim = document.createElement('button');
                 claim.type = 'button';
@@ -140,7 +142,9 @@ export function wireAuthorPortal() {
             }
             continuations.append(row);
         }
-        if (!nominations.length) continuations.textContent = 'No imported submission nominations.';
+        document.getElementById('author-invitations-section').open = rows.some(row => row.status === 'pending') ||
+            coauthorClaims.length > 0 || nominations.some(row => row.status === 'nominated');
+        if (!nominations.length) continuations.textContent = 'No imported papers to claim.';
     }
 
     async function loadTracks() {

@@ -123,7 +123,8 @@ export function wireChairPortal() {
             }
             invitations.append(item);
         }
-        if (!rows.length) invitations.textContent = 'No chair invitations for native conferences. Imported conferences are in Members.';
+        if (!rows.length) invitations.textContent = 'No chair invitations. For imported conferences, see Members.';
+        document.getElementById('chair-invitations-section').open = rows.some(row => row.status === 'pending');
     }
 
     async function loadConferences(wanted) {
@@ -145,7 +146,7 @@ export function wireChairPortal() {
         reviewerOptions.replaceChildren();
         possibleConflicts.replaceChildren();
         if (!conference.value) {
-            status.textContent = 'No native conference chair appointments.';
+            status.textContent = 'You are not a chair of a conference set up in ConfQual.';
             return;
         }
         const rows = await send(`/${conference.value}/submissions?page=${page}`);
@@ -172,16 +173,17 @@ export function wireChairPortal() {
         const rows = await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations`);
         for (const invitation of rows) {
             const item = document.createElement('li');
-            item.textContent = `${invitation.track} · ${invitation.email} · ${invitation.status} `;
+            const track = trackNames[invitation.track];
+            item.textContent = `${track} · ${invitation.email} · ${invitation.status} `;
             if (invitation.appointment_id) {
-                const option = new window.Option(`${invitation.email} · ${invitation.track}`, invitation.appointment_id);
+                const option = new window.Option(`${invitation.email} · ${track}`, invitation.appointment_id);
                 option.dataset.track = invitation.track;
                 reviewerAppointment.add(option);
                 const revoke = document.createElement('button');
                 revoke.type = 'button'; revoke.className = 'btn btn-sm'; revoke.textContent = 'Revoke reviewer access';
-                revoke.ariaLabel = `Revoke reviewer access for ${invitation.email}, ${invitation.track}`;
+                revoke.ariaLabel = `Revoke reviewer access for ${invitation.email}, ${track}`;
                 revoke.addEventListener('click', () => {
-                    if (!window.confirm(`Revoke ${invitation.email} as a ${invitation.track} reviewer? They immediately lose reviewer access to their assigned papers on this track. Their older reviewer invitations for this conference are cancelled or will be refused. Chair access is separate. Chair invitations are not affected.`)) return;
+                    if (!window.confirm(`Revoke ${invitation.email} as a reviewer for ${track}? They immediately lose reviewer access to their assigned papers on this track. Their older reviewer invitations for this conference are cancelled or will be refused. Chair access is separate. Chair invitations are not affected.`)) return;
                     void run(async () => {
                         await send(`/native-chair/${encodeURIComponent(conference.value)}/reviewer-appointments/${encodeURIComponent(invitation.appointment_id)}`, 'DELETE');
                         await loadReviewerInvitations();
@@ -231,10 +233,15 @@ export function wireChairPortal() {
                 item.append(remind);
             }
             if (assignment.deadline) {
+                const more = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = 'Give more time';
+                const label = document.createElement('label');
                 const until = document.createElement('input');
                 until.type = 'datetime-local'; until.ariaLabel = `New deadline for ${assignment.email} (UTC)`;
+                label.append('New deadline (UTC)', until);
                 const extend = document.createElement('button');
-                extend.type = 'button'; extend.className = 'btn btn-sm'; extend.textContent = 'Give more time (UTC)';
+                extend.type = 'button'; extend.className = 'btn btn-sm'; extend.textContent = 'Save new deadline';
                 extend.addEventListener('click', () => void run(async () => {
                     if (!until.value) throw new Error('Choose the new deadline for this reviewer.');
                     await send(`/native-chair/${encodeURIComponent(conference.value)}/review-assignments/${encodeURIComponent(assignment.id)}/extension`, 'PUT',
@@ -242,7 +249,8 @@ export function wireChairPortal() {
                     await loadReviewerAssignments();
                     status.textContent = `${assignment.email} has more time for this paper.`;
                 }));
-                item.append(until, extend);
+                more.append(summary, label, extend);
+                item.append(more);
             }
             reviewerAssignments.append(item);
         }
@@ -253,6 +261,7 @@ export function wireChairPortal() {
     async function loadReviewerOptions() {
         const options = await send(itemPath() + '/reviewer-options');
         biddingOpen = Boolean(options?.bidding_open);
+        toggleBidding.textContent = `${biddingOpen ? 'Close' : 'Open'} bidding for ${trackNames[selected.track]}`;
         bidding.textContent = `Bidding for ${trackNames[selected.track]} is ${biddingOpen ? 'open' : 'closed'}. While it is open, every reviewer of this track can read the titles and abstracts of papers they have no conflict with.`;
         reviewerOptions.replaceChildren(...(options?.reviewers ?? []).map(reviewer => {
             const item = document.createElement('li');
@@ -341,6 +350,13 @@ export function wireChairPortal() {
         invitations.replaceChildren();
         conference.replaceChildren();
         submission.replaceChildren();
+        reviewerInvitations.replaceChildren();
+        reviewerAppointment.replaceChildren();
+        reviewerAssignments.replaceChildren();
+        reviewerOptions.replaceChildren();
+        possibleConflicts.replaceChildren();
+        reviewList.replaceChildren();
+        deadlines.textContent = bidding.textContent = '';
         detail.hidden = true;
         selected = null;
         dialog.showModal();
@@ -350,6 +366,8 @@ export function wireChairPortal() {
         });
     });
     dialog.addEventListener('close', () => session?.abort());
+    // Suggestions are confirmed in a dialog above this one, which then shows the new assignments.
+    window.addEventListener('reviewers-assigned', () => { if (dialog.open) void run(loadReviewerAssignments); });
     conference.addEventListener('change', () => void run(async () => { page = 1; await loadSubmissions(); }));
     previous.addEventListener('click', () => void run(async () => { page -= 1; await loadSubmissions(); }));
     next.addEventListener('click', () => void run(async () => { page += 1; await loadSubmissions(); }));
@@ -379,6 +397,7 @@ export function wireChairPortal() {
         void run(async () => {
             await send(`/native-chair/${encodeURIComponent(conference.value)}/review-deadlines/${track.value}`, 'PUT',
                 { deadline: new Date(`${deadline.value}Z`).toISOString() });
+            deadlineForm.reset();
             await loadReviewDeadlines();
             await loadReviewerAssignments();
             status.textContent = 'Review deadline set.';
@@ -402,7 +421,7 @@ export function wireChairPortal() {
         void run(async () => {
             await send(itemPath() + '/conflict', 'POST');
             await loadSubmissions();
-            status.textContent = 'Conflict recorded. Access to the submission has been removed.';
+            status.textContent = 'Conflict recorded. Access to the submission has been removed. Another chair must handle it, and must record any unreleased decision of yours again. If there is no other eligible chair, the lead chair can invite an assisting chair in Conference setup.';
         });
     });
     download.addEventListener('click', () => void run(async () => {

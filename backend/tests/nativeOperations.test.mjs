@@ -16,7 +16,7 @@ test('suggestions respect conflicts and limits and explain what is missing', () 
     assert.deepEqual(result.unmet, []);
     const short = suggestAssignments({ papers: [paper('p1')], reviewers: [reviewer('r1'), reviewer('r3', 2)], conflicts: new Set(['p1:r1']), perPaper: 2, maxLoad: 2 });
     assert.deepEqual(short.suggestions, []);
-    assert.deepEqual(short.unmet[0], { submission_id: 'p1', title: 'p1', missing: 2, reason: 'Of 2 reviewer(s), 1 have a conflict, 0 are already assigned and 1 are at the limit.' });
+    assert.deepEqual(short.unmet[0], { submission_id: 'p1', title: 'p1', missing: 2, reason: 'Reviewers on this track: 2. With a conflict: 1. Already assigned: 0. At the limit: 1.' });
 });
 
 test('camera-ready files, registration and assignment suggestions', { skip }, async t => {
@@ -87,7 +87,7 @@ test('camera-ready files, registration and assignment suggestions', { skip }, as
         assert.equal((await call(own, { method: 'DELETE', actor: winner })).status, 404);
         assert.equal((await register(winner)).status, 201, 'a cancelled place can be taken again');
         const view = (await call(own, { actor: winner })).text;
-        assert.equal(Object.values(c.emails).filter(email => view.includes(email)).length, 1, 'only their own registration');
+        assert.deepEqual([...new Set(view.match(/[\w.+-]+@[\w.-]+/g))], [c.emails[winner]], 'only their own registration');
     });
 
     await t.test('suggestions are applied only on confirmation and re-checked', async () => {
@@ -103,7 +103,7 @@ test('camera-ready files, registration and assignment suggestions', { skip }, as
 
         const conflicted = await c.addPaper('Reviewer paper', { coauthors: [{ name: 'Rae', email: 'reviewer@example.test' }] });
         const again = (await ask()).body;
-        assert.match(again.unmet.find(row => row.title === 'Reviewer paper').reason, /1 have a conflict/);
+        assert.match(again.unmet.find(row => row.title === 'Reviewer paper').reason, /With a conflict: 1\./);
         const pair = submissionId => ({ submissionId, appointmentId: c.appointment });
         assert.equal((await apply([pair(undecided), pair(conflicted)])).status, 409, 'a conflict cannot be forced');
         const second = await c.addPaper('Second');

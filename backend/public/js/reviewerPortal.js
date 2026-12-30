@@ -1,11 +1,12 @@
 const base = '/api/conference-access/native-reviewers';
 const when = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
 
+const trackNames = { research: 'Research Papers', demos: 'Invited Demos' };
 const bidLabels = [['', 'No bid'], ['want', 'I want to review it'], ['can', 'I can review it'], ['avoid', 'I would rather not']];
 
 function progress({ review_version: version, overdue, deadline, reminded_at: reminded }) {
-    if (version) return ` · Version ${version} submitted`;
-    const due = overdue ? ` · Overdue since ${when(deadline)}` : deadline ? ` · Review due ${when(deadline)}` : ' · Review not submitted';
+    if (version) return `Version ${version} submitted`;
+    const due = overdue ? `Overdue since ${when(deadline)}` : deadline ? `Review due ${when(deadline)}` : 'Review not submitted';
     return reminded ? `${due} · A chair reminded you on ${when(reminded)}` : due;
 }
 
@@ -62,6 +63,7 @@ function wireReviewEditor() {
             control.maxLength = maxLength;
             control.rows = 8;
         }
+        control.name = name;
         control.required = Boolean(options || required);
         wrapper.append(label, control);
         controls.set(name, control);
@@ -282,7 +284,8 @@ export function wireReviewerPortal() {
             button.type = 'button';
             button.className = 'btn btn-sm';
             button.textContent = assignment.title;
-            const state = document.createElement('span');
+            const state = document.createElement('p');
+            state.className = 'text-muted';
             state.textContent = progress(assignment);
             button.addEventListener('click', () => void run(async () => {
                 if (!await review.leave()) return stay();
@@ -293,7 +296,7 @@ export function wireReviewerPortal() {
                 title.textContent = paper.title;
                 abstract.textContent = paper.abstract;
                 metadata.replaceChildren();
-                for (const [label, value] of [['Track', paper.track], ['Version', String(paper.version)]]) {
+                for (const [label, value] of [['Track', trackNames[paper.track] ?? ''], ['Version', String(paper.version)]]) {
                     const term = document.createElement('dt');
                     const definition = document.createElement('dd');
                     term.textContent = label;
@@ -303,9 +306,11 @@ export function wireReviewerPortal() {
                 selected = { draftId, submissionId: assignment.submission_id };
                 download.hidden = !paper.file_id;
                 detail.hidden = false;
+                title.focus();
                 await review.open(`${base}${path}/review`, session.signal, version => {
                     state.textContent = progress({ review_version: version });
                 });
+                window.dispatchEvent(new CustomEvent('review-paper-opened', { detail: selected }));
                 status.textContent = 'Paper loaded.';
             }));
             item.append(button, state);
@@ -340,6 +345,7 @@ export function wireReviewerPortal() {
                 await send(`/${encodeURIComponent(invitation.draft_id)}/profile/${encodeURIComponent(invitation.track)}`, 'PUT', {
                     available: available.checked, capacity: capacity.value === '' ? null : Number(capacity.value), expertise: expertise.value
                 });
+                form.removeAttribute('data-dirty');
                 status.textContent = 'Availability and expertise saved.';
             });
         });
@@ -381,7 +387,7 @@ export function wireReviewerPortal() {
         invitations.replaceChildren();
         for (const invitation of rows) {
             const item = document.createElement('li');
-            item.append(`${invitation.name} (${invitation.year}) · ${invitation.track} · ${invitation.status} `);
+            item.append(`${invitation.name} (${invitation.year}) · ${trackNames[invitation.track] ?? ''} · ${invitation.status} `);
             for (const action of invitation.status === 'pending' ? ['accept', 'decline'] : []) {
                 const button = document.createElement('button');
                 button.type = 'button';

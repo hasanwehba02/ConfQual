@@ -20,6 +20,7 @@ export function wireConferenceSetup() {
     const dialog = document.getElementById('conference-setup-dialog');
     const status = document.getElementById('conference-setup-status');
     const createForm = document.getElementById('conference-draft-form');
+    const createCard = document.getElementById('conference-create');
     const workspace = createForm.elements.workspaceId;
     const draftLabel = document.getElementById('conference-draft-label');
     const draftSelect = document.getElementById('conference-draft-select');
@@ -61,7 +62,8 @@ export function wireConferenceSetup() {
             const publish = document.createElement('button');
             publish.type = 'button';
             publish.className = 'btn btn-primary';
-            publish.textContent = 'Publish private native setup';
+            publish.textContent = 'Publish conference setup';
+            publish.dataset.discards = 'conference-track-policies';
             publish.disabled = true;
             const validationStatus = document.createElement('p');
             validationStatus.setAttribute('role', 'status');
@@ -114,6 +116,7 @@ export function wireConferenceSetup() {
                                 currentDeadline: policy.deadline, deadline: new Date(`${deadline.value}Z`).toISOString()
                             });
                             showPolicy();
+                            delete form.dataset.dirty;
                         } catch (error) {
                             if (!signal.aborted) feedback.textContent = error.message;
                         } finally {
@@ -130,6 +133,7 @@ export function wireConferenceSetup() {
                             timeZone: timeZone.value.trim()
                         });
                         showPolicy();
+                        delete form.dataset.dirty;
                     } catch (error) {
                         if (!signal.aborted) feedback.textContent = error.message;
                     } finally {
@@ -139,11 +143,11 @@ export function wireConferenceSetup() {
                 });
                 rehearse.addEventListener('click', async () => {
                     fieldset.disabled = true;
-                    rehearsalResult.textContent = 'Running rehearsal with the saved policy…';
+                    rehearsalResult.textContent = 'Checking the saved policy…';
                     try {
                         const result = await send(`${path}/${track.id}/rehearsal`, signal);
                         const heading = document.createElement('p');
-                        heading.textContent = `Synthetic rehearsal · Saved policy version ${result.version}`;
+                        heading.textContent = `Test cases only, no real accounts · Saved policy version ${result.version}`;
                         const outcomes = document.createElement('ul');
                         for (const { label, allowed, reason } of result.scenarios) {
                             const item = document.createElement('li');
@@ -171,7 +175,7 @@ export function wireConferenceSetup() {
                     const revisions = result.revisions.map(({ track, version }) =>
                         `${templates.find(template => template.id === track).name} (version ${version})`);
                     const outcome = result.ready ? 'Saved policies pass publication validation.' : result.errors.join(' ');
-                    validationStatus.textContent = [outcome, ...revisions].join(' · ');
+                    validationStatus.textContent = [outcome, revisions.length ? `Checked ${revisions.join(' and ')}.` : ''].join(' ').trim();
                     if (result.ready) {
                         validatedVersions = {
                             researchVersion: result.revisions.find(item => item.track === 'research').version,
@@ -203,13 +207,13 @@ export function wireConferenceSetup() {
                 }
             });
             if (publication) {
-                validationStatus.textContent = `Private native setup published · Research Papers v${publication.research_version} · Invited Demos v${publication.demos_version}. Invitations can be managed after publication.`;
+                validationStatus.textContent = `Conference setup published: Research Papers version ${publication.research_version}, Invited Demos version ${publication.demos_version}. You can extend a deadline and manage invitations.`;
                 tracks.append(validationStatus);
                 async function manageInvitations(kind, heading) {
                     const invitationSection = document.createElement('section');
                     invitationSection.innerHTML = '<h3></h3><p data-scope></p><form class="auth-form"><label>Email <input name="email" type="email" required maxlength="254"></label><button class="btn btn-primary"></button></form><p role="status"></p><ul></ul>';
                     invitationSection.querySelector('h3').textContent = `${heading} · ${draftSelect.selectedOptions[0].textContent}`;
-                    invitationSection.querySelector('[data-scope]').textContent = 'For this native conference only. Imported conferences are managed in Members.';
+                    invitationSection.querySelector('[data-scope]').textContent = 'For this conference only. Imported conferences are managed in Members.';
                     invitationSection.querySelector('button').textContent = `Invite ${kind}`;
                     const inviteForm = invitationSection.querySelector('form');
                     const inviteStatus = invitationSection.querySelector('[role="status"]');
@@ -272,7 +276,10 @@ export function wireConferenceSetup() {
                 await manageInvitations('author', 'Invited Demos author invitations');
                 await manageInvitations('chair', 'Assisting chair invitations');
             } else {
-                tracks.append(validate, publish, validationStatus);
+                const actions = document.createElement('div');
+                actions.className = 'member-actions';
+                actions.append(validate, publish);
+                tracks.append(actions, validationStatus);
             }
             const readiness = document.createElement('section');
             readiness.innerHTML = '<h3>Imported submission readiness</h3><label>Imported edition <select></select></label><p role="status"></p><ul></ul>';
@@ -281,7 +288,7 @@ export function wireConferenceSetup() {
             const paperList = readiness.querySelector('ul');
             const readinessPath = `/drafts/${draftId}/import-readiness`;
             const continuation = document.createElement('section');
-            continuation.innerHTML = '<h3>Continue imported submissions</h3><form class="auth-form"><label>Imported paper <select name="paperId" required></select></label><label>Native track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label><label>Corresponding author email <input name="email" type="email" maxlength="254" required></label><button class="btn btn-primary">Nominate verified author</button></form><p role="status"></p><ul></ul>';
+            continuation.innerHTML = '<h3>Continue imported submissions</h3><form class="auth-form"><label>Imported paper <select name="paperId" required></select></label><label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label><label>Corresponding author email <input name="email" type="email" maxlength="254" required></label><button class="btn btn-primary">Nominate verified author</button></form><p role="status"></p><ul></ul>';
             const continuationForm = continuation.querySelector('form');
             const continuationStatus = continuation.querySelector('p');
             const continuationList = continuation.querySelector('ul');
@@ -326,12 +333,12 @@ export function wireConferenceSetup() {
                         const confirm = document.createElement('button');
                         confirm.type = 'button';
                         confirm.className = 'btn btn-sm';
-                        confirm.textContent = 'Confirm provenance link';
+                        confirm.textContent = 'Confirm link';
                         confirm.addEventListener('click', async () => {
                             confirm.disabled = true;
                             try {
                                 await send(`${continuationPath}/${item.id}/confirm`, signal, 'POST');
-                                continuationStatus.textContent = 'Imported submission linked to the native record.';
+                                continuationStatus.textContent = 'Imported submission linked to the author’s submission.';
                                 await loadContinuations();
                             } catch (error) {
                                 if (!signal.aborted) continuationStatus.textContent = error.message;
@@ -370,6 +377,7 @@ export function wireConferenceSetup() {
                         track: continuationForm.elements.track.value, email: continuationForm.elements.email.value
                     });
                     continuationForm.elements.email.value = '';
+                    delete continuationForm.dataset.dirty;
                     continuationStatus.textContent = 'Nomination sent in-app. The verified author must claim the record.';
                     await loadContinuations();
                 } catch (error) {
@@ -428,7 +436,7 @@ export function wireConferenceSetup() {
         session?.abort();
         session = new AbortController();
         const { signal } = session;
-        createForm.hidden = true;
+        createForm.hidden = createCard.hidden = true;
         draftLabel.hidden = true;
         tracks.hidden = true;
         status.textContent = 'Loading conference setup…';
@@ -441,7 +449,8 @@ export function wireConferenceSetup() {
             const previous = draftSelect.value;
             draftSelect.replaceChildren(...drafts.map(item => new window.Option(`${item.name} (${item.year})`, item.id)));
             if (drafts.some(item => item.id === previous)) draftSelect.value = previous;
-            createForm.hidden = !workspaces.length;
+            createForm.hidden = createCard.hidden = !workspaces.length;
+            createCard.open = !drafts.length;
             draftLabel.hidden = !drafts.length;
             status.textContent = workspaces.length ? '' : 'Workspace administrator access is required.';
             if (drafts.length) await loadTracks();
@@ -462,8 +471,10 @@ export function wireConferenceSetup() {
                 year: Number(createForm.elements.year.value)
             });
             createForm.elements.name.value = '';
+            delete createForm.dataset.dirty;
             draftSelect.prepend(new window.Option(`${draft.name} (${draft.year})`, draft.id, true, true));
             draftLabel.hidden = false;
+            createCard.open = false;
             await loadTracks();
         } catch (error) {
             if (!signal.aborted) status.textContent = error.message;

@@ -7,6 +7,7 @@ import { db, skip, startDecisionFixture } from './nativeDecisionFixture.mjs';
 test('notifications accept only allowed variables', () => {
     const variables = { conference_name: 'Conf', conference_year: 2028, paper_title: '{{outcome}} $&', sign_in_link: '/' };
     assert.match(renderNotification('decision_released', variables).body, /"\{\{outcome\}\} \$&"/);
+    assert.match(renderNotification('decision_released', variables).body, /open My submissions to read it\.$/);
     assert.throws(() => renderNotification('decision_released', { ...variables, outcome: 'accept' }), /not allowed/);
     assert.throws(() => renderNotification('decision_released', { conference_name: 'Conf' }), /missing/);
     assert.throws(() => renderNotification('constructor', variables), /Unknown/);

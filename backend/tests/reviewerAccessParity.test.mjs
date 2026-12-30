@@ -66,7 +66,8 @@ test('requireReviewerAssignment is exactly as strict as the reviewer list, detai
         await db.query(`INSERT INTO native_submission (id, draft_id, track, policy_version, author_id)
             VALUES ($1, $2, 'research', 1, $3)`, [id, draft, owner]);
         await db.query('INSERT INTO native_submission_file (submission_id, content) VALUES ($1, $2)', [id, Buffer.from('%PDF-1.4 synthetic')]);
-        await revise(id, 1);
+        // The app always records the submitting account's own address.
+        await revise(id, 1, owner === reviewer ? { authorEmail: 'reviewer-own@example.test' } : {});
         await db.query(`INSERT INTO native_review_assignment (draft_id, track, submission_id, appointment_id, assigned_by)
             VALUES ($1, 'research', $2, $3, $4)`, [draft, id, appointment.id, lead]);
         return id;

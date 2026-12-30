@@ -1,15 +1,37 @@
 const { createHash } = require('node:crypto');
 const { AppError, NotFoundError } = require('../utils/appError');
-const { uuid, conflictSql } = require('./nativeAccess');
+const { uuid, conflictSql, confirmedConflictSql } = require('./nativeAccess');
 const { renderNotification } = require('./notificationTemplates');
 
-const unavailable = 'Paper unavailable. If you have a conflict, leave the decision to another eligible chair.';
+const appointChair = 'If there is no other eligible chair, the lead chair can invite an assisting chair in Conference setup.';
+const unavailable = `Paper unavailable. If you have a conflict, leave the decision to another eligible chair. ${appointChair}`;
 
 // A chair who also reviews the paper must not read the other reviews before submitting their own.
 const ownReviewPendingSql = `EXISTS (SELECT 1 FROM native_review_assignment oa
     JOIN native_reviewer_appointment op ON op.id = oa.appointment_id
     WHERE oa.submission_id = s.id AND op.reviewer_id = $2 AND oa.revoked_at IS NULL AND op.revoked_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM native_submitted_review v WHERE v.assignment_id = oa.id))`;
+
+// True when the reviewer could read someone else's submitted review of the paper as a chair. Reads
+// are not recorded, so having had access counts. A removed chair counts if the review came first.
+const couldReadReviewsSql = (submission, reviewer) => `EXISTS (SELECT 1 FROM native_review_assignment seen
+    JOIN native_reviewer_appointment writer ON writer.id = seen.appointment_id AND writer.reviewer_id <> ${reviewer}
+    JOIN native_review written ON written.assignment_id = seen.id
+    JOIN native_review_revision arrived ON arrived.review_id = written.id AND arrived.version = 1
+    JOIN conference_draft held ON held.id = seen.draft_id
+    WHERE seen.submission_id = ${submission} AND (held.lead_user_id = ${reviewer} OR EXISTS (
+        SELECT 1 FROM native_chair_invitation role WHERE role.draft_id = held.id AND role.accepted_by = ${reviewer}
+            AND (role.status = 'accepted' OR role.resolved_at > arrived.submitted_at))))`;
+
+// Settings of a whole track also affect the paper a chair has a conflict with.
+async function refuseTrackConflict(client, req, draftId, track, change) {
+    const { rowCount } = await client.query(`SELECT 1 FROM native_submission s
+        JOIN LATERAL (SELECT status FROM native_submission_revision
+            WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
+        WHERE s.draft_id = $1 AND s.track = $4 AND r.status = 'submitted' AND ${confirmedConflictSql('s')}
+        LIMIT 1`, [draftId, req.user.sub, req.verifiedEmail, track]);
+    if (rowCount) throw new AppError(`You have a conflict of interest on this track. Ask another chair to ${change}. ${appointChair}`, 403);
+}
 
 // Locks the paper and returns its state. Throws unless the calling chair may handle it.
 async function lockChairPaper(client, req, submissionId = req.params.submissionId) {
@@ -76,11 +98,14 @@ async function prepareRelease(client, paper) {
     const { rows: [decision] } = await client.query(`SELECT d.version, d.outcome, d.message_to_authors, d.submission_version,
             EXISTS (SELECT 1 FROM native_decision_release x WHERE x.submission_id = d.submission_id
                 AND x.decision_version = d.version) AS released,
-            EXISTS (SELECT 1 FROM native_decision_release x WHERE x.submission_id = d.submission_id) AS update
-        FROM native_decision d WHERE d.submission_id = $1 ORDER BY d.version DESC LIMIT 1`, [paper.id]);
+            EXISTS (SELECT 1 FROM native_decision_release x WHERE x.submission_id = d.submission_id) AS update,
+            ${conflictSql('s', 'd.decided_by', 'd.decided_email')} AS decider_conflicted
+        FROM native_decision d JOIN native_submission s ON s.id = d.submission_id WHERE d.submission_id = $1 ORDER BY d.version DESC LIMIT 1`, [paper.id]);
     if (!decision) return { ...base, status: 'undecided' };
     if (decision.released) return { ...base, status: 'already_released', version: decision.version };
     if (decision.submission_version !== paper.version) return { ...base, status: 'paper_changed', version: decision.version };
+    // The chair declared or gained the conflict after deciding, so another chair has to decide.
+    if (decision.decider_conflicted) return { ...base, status: 'decider_conflicted', version: decision.version };
     for (const stage of ['rebuttal', 'meta_review']) {
         if ((await stageWindow(client, paper.draft_id, paper.track, stage)).open) {
             return { ...base, status: 'stage_open', version: decision.version };
@@ -112,5 +137,5 @@ async function queueNotifications(client, submissionId, version, { template, var
 }
 
 module.exports = {
-    ownReviewPendingSql, lockChairPaper, openChairPaper, readReviews, authorReviews, stageWindow, prepareRelease, queueNotifications
+    ownReviewPendingSql, couldReadReviewsSql, refuseTrackConflict, lockChairPaper, openChairPaper, readReviews, authorReviews, stageWindow, prepareRelease, queueNotifications
 };

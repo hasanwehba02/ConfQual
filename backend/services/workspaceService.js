@@ -1,4 +1,5 @@
 const db = require('../config/database');
+const { subreviewerAccess } = require('./nativeDelegation');
 
 async function resolveWorkspace(user) {
     if (!user?.sub) {
@@ -133,6 +134,7 @@ async function resolveAuthContext(user, authUser) {
                     AND i.expires_at > clock_timestamp()) LIMIT 1`,
             [email, user.sub]
         ],
+        [`SELECT dg.id ${subreviewerAccess()} LIMIT 1`, [user.sub, email]],
         [
             `SELECT 1 FROM conference_publication p
              JOIN conference_draft d ON d.id = p.draft_id
@@ -260,6 +262,8 @@ async function hasPrivilegedConferenceContext(userId, email) {
                         WHERE a.invitation_id = i.id AND a.revoked_at IS NULL
                     )) OR ($2::text IS NOT NULL AND i.email = $2 AND i.status = 'pending'
                         AND i.expires_at > clock_timestamp()))
+             UNION ALL
+             SELECT 1 ${subreviewerAccess()}
          ) privileged LIMIT 1`,
         [userId, email]
     );

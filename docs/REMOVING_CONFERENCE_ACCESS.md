@@ -15,9 +15,15 @@ not name or email, so confirm the ID with the person or your operator first.
 2. **Assisting chair.** Open **Conference setup** and the published edition. In the
    chair invitations list, select **Revoke chair access** next to their entry, or
    **Revoke invitation** if it is still pending. Only the lead chair can do this.
+   Revoking an assisting chair also cancels the reviewer invitations they sent that
+   nobody has accepted. Reviewers who already accepted stay. If one of them has not
+   set up an authenticator yet, send them a new reviewer invitation for its code.
 3. **Reviewer.** Open **Chair submissions**, choose the conference, and select
    **Revoke reviewer access** next to the person, once for each track. They lose
    access to their assigned papers and PDFs immediately.
+   Then select **Subreviewers** and **Withdraw** each entry that names any address
+   they use, and **Refuse** each one still waiting. The list leaves out papers you
+   have a conflict with, so ask another chair to check those.
 4. **Author.** In the same edition, revoke their entry in the author invitations
    list. This stops new Invited Demos submissions and edits. It does not remove
    papers they already submitted.

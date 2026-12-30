@@ -1,25 +1,36 @@
 const db = require('../config/database');
 const { AppError, NotFoundError } = require('../utils/appError');
-const { importedConflict, importedSourceMissing } = require('./importedConflict');
+const { importedConflict, importedAccountConflict, importedSourceMissing } = require('./importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-// True when the account behind the actor/email parameters may not handle this submission.
-// The account keeps every address it accepted an invitation with in the conference, also
-// after it changes its email. `email` may not use the aliases `own` or `invited`.
-const conflictSql = (alias, actor = '$2', email = '$3') => `(${alias}.author_id = ${actor} OR EXISTS (
+// Every address the account proved it owns in the conference: the current one, and those it
+// accepted an invitation, submitted a paper or joined one as coauthor with. Changing the
+// account email therefore cannot hide a conflict. `email` may not use the aliases below.
+const ownAddresses = (draft, actor, email) => `(SELECT ${email}::text AS address
+    ${['reviewer', 'chair', 'author'].map(kind => `UNION SELECT invited.email FROM native_${kind}_invitation invited
+        WHERE invited.draft_id = ${draft} AND invited.accepted_by = ${actor}`).join(' ')}
+    UNION SELECT past.author_email FROM native_submission mine JOIN native_submission_revision past ON past.submission_id = mine.id
+        WHERE mine.draft_id = ${draft} AND mine.author_id = ${actor}
+    UNION SELECT joined.email FROM native_submission_coauthor joined JOIN native_submission mine ON mine.id = joined.submission_id
+        WHERE mine.draft_id = ${draft} AND joined.account_id = ${actor})`;
+
+const conflicts = (alias, actor, email, listed) => `${alias}.author_id = ${actor} OR EXISTS (
     SELECT 1 FROM native_submission_conflict x WHERE x.submission_id = ${alias}.id AND x.account_id = ${actor}) OR EXISTS (
-    SELECT 1 FROM (SELECT ${email}::text AS address UNION
-        SELECT invited.email FROM native_reviewer_invitation invited
-            WHERE invited.draft_id = ${alias}.draft_id AND invited.accepted_by = ${actor} UNION
-        SELECT invited.email FROM native_chair_invitation invited
-            WHERE invited.draft_id = ${alias}.draft_id AND invited.accepted_by = ${actor}) own
-    WHERE EXISTS (SELECT 1 FROM native_submission_revision h WHERE h.submission_id = ${alias}.id AND
-        (h.author_email = own.address OR h.coauthors @> jsonb_build_array(jsonb_build_object('email', own.address)))) OR EXISTS (
+    SELECT 1 FROM ${ownAddresses(`${alias}.draft_id`, actor, email)} own
+    WHERE EXISTS (SELECT 1 FROM native_submission_revision h WHERE h.submission_id = ${alias}.id AND (h.author_email = own.address
+        ${listed ? "OR h.coauthors @> jsonb_build_array(jsonb_build_object('email', own.address))" : ''})) OR EXISTS (
         SELECT 1 FROM native_import_continuation ic WHERE ic.submission_id = ${alias}.id AND ic.status IN ('claimed', 'linked') AND
             ${importedConflict('ic', 'own.address')})) OR EXISTS (
     SELECT 1 FROM native_import_continuation ic WHERE ic.submission_id = ${alias}.id AND ic.status IN ('claimed', 'linked') AND
-        ${importedSourceMissing('ic')}))`;
+        (${importedAccountConflict('ic', actor)} ${listed ? `OR ${importedSourceMissing('ic')}` : ''}))`;
+
+// True when the account behind the actor/email parameters may not handle this submission.
+const conflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, true)})`;
+
+// The same without unconfirmed coauthor listings and deleted imports. Use it for actions on a
+// whole track: otherwise any author could block every chair by naming them.
+const confirmedConflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, false)})`;
 
 // Without the address, every email comparison above is silently false.
 function requireVerifiedEmail(req) {
@@ -69,4 +80,4 @@ async function requireReviewerAssignment(client, req) {
     return row;
 }
 
-module.exports = { uuid, conflictSql, withNativeChair, requireReviewerAssignment };
+module.exports = { uuid, ownAddresses, conflictSql, confirmedConflictSql, withNativeChair, requireReviewerAssignment };

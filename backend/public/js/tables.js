@@ -343,6 +343,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
         const typeClass = (severity === 'CRITICAL' || severity === 'HIGH') ? 'danger'
             : (severity === 'MEDIUM' ? 'warning' : '');
         const queueStatus = alert.actionItem?.status || 'open';
+        const assigned = actionQueueAssignees.find(({ userId }) => userId === alert.actionItem?.assigneeUserId);
         card.className = `alert-card ${typeClass} action-queue-${queueStatus}`;
         card.innerHTML = `
             <div class="alert-content">
@@ -350,7 +351,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                 <p>${escapeHtml(alert.message)}</p>
                 ${alert.actionItem ? `<div class="action-queue-meta">
                     <span class="action-queue-status">${escapeHtml(queueStatus)}</span>
-                    ${alert.actionItem.assigneeUserId ? '<span>Assigned</span>' : ''}
+                    ${assigned ? `<span>${escapeHtml(assigned.label)}</span>` : ''}
                 </div>` : ''}
             </div>
             <div class="alert-actions">

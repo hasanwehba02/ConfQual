@@ -65,8 +65,10 @@ function createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }) {
                 WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
             LEFT JOIN LATERAL (SELECT version, outcome, submission_version FROM native_decision
                 WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) d ON true
-            LEFT JOIN (SELECT submission_id, count(*)::int AS reviews FROM native_submitted_review
-                WHERE draft_id = $1 GROUP BY submission_id) v ON v.submission_id = s.id
+            LEFT JOIN (SELECT w.submission_id, count(*)::int AS reviews FROM native_submitted_review w
+                JOIN native_review_assignment a ON a.id = w.assignment_id
+                JOIN native_reviewer_appointment p ON p.id = a.appointment_id
+                WHERE w.draft_id = $1 AND a.revoked_at IS NULL AND p.revoked_at IS NULL GROUP BY w.submission_id) v ON v.submission_id = s.id
             WHERE s.draft_id = $1 AND r.status = 'submitted' AND NOT ${conflictSql('s')}
             ORDER BY r.title, s.id LIMIT 100 OFFSET $4`,
         [draftId, req.user.sub, req.verifiedEmail, (page - 1) * 100])).rows);
@@ -97,9 +99,9 @@ function createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }) {
                     throw new AppError('Another decision was recorded for this paper. Reload it before recording yours.', 409);
                 }
                 await client.query(`INSERT INTO native_decision (submission_id, version, request_id, outcome, rationale,
-                        message_to_authors, decided_by, submission_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                        message_to_authors, decided_by, submission_version, decided_email) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
                 [paper.id, version + 1, request.requestId, request.outcome, request.rationale, request.message,
-                    req.user.sub, paper.version]);
+                    req.user.sub, paper.version, req.verifiedEmail]);
             }
             const versions = await readVersions(client, paper.id);
             return { created: !existing, decision: versions.find(row => row.version === request.version + 1) };

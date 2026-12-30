@@ -4,11 +4,11 @@ const allowed = ['conference_name', 'conference_year', 'paper_title', 'sign_in_l
 const templates = {
     decision_released: {
         subject: 'A decision on your paper is available',
-        body: 'A decision on "{{paper_title}}" is available for {{conference_name}} {{conference_year}}. Sign in and open My submissions to read it: {{sign_in_link}}'
+        body: 'A decision on "{{paper_title}}" is available for {{conference_name}} {{conference_year}}. Sign in to ConfQual and open My submissions to read it.'
     },
     decision_updated: {
         subject: 'The decision on your paper was updated',
-        body: 'The decision on "{{paper_title}}" for {{conference_name}} {{conference_year}} was updated. Sign in and open My submissions to read it: {{sign_in_link}}'
+        body: 'The decision on "{{paper_title}}" for {{conference_name}} {{conference_year}} was updated. Sign in to ConfQual and open My submissions to read it.'
     }
 };
 

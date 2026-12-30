@@ -37,6 +37,10 @@ const tables = [
         columns: 'review_id, assignment_id, submission_id, version, form_version, submission_version, recommendation, confidence, ' +
             'comments_to_authors, comments_to_chairs, submitted_at',
         references: [reference('assignment_id', 'native_review_assignment'), reference('submission_id', 'native_submission')] },
+    { name: 'native_delegation_policy', columns: 'track, per_reviewer, per_paper, set_by, set_at', key: ['track'], where: 't.draft_id = $1' },
+    { name: 'native_review_delegation', key: ['id'], references: [reference('assignment_id', 'native_review_assignment')],
+        columns: 'id, assignment_id, email, status, proposed_at, approved_by, approved_at, expires_at, accepted_at, ended_at, contribution, contribution_paper_version, contributed_at',
+        where: 't.assignment_id IN (SELECT asked.id FROM native_review_assignment asked JOIN visible v ON v.id = asked.submission_id)' },
     { name: 'native_decision', key: ['submission_id', 'version'], where: visible('t.submission_id'),
         columns: 'submission_id, version, outcome, rationale, message_to_authors, decided_by, decided_at', references: [reference('submission_id', 'native_submission')] },
     { name: 'native_decision_release', key: ['submission_id', 'decision_version'], where: visible('t.submission_id'),

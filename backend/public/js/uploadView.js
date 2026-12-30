@@ -58,8 +58,14 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         previewError.classList.toggle('hidden', !message);
     };
 
-    // The dashboard can be hidden, so report in the open drawer until an import opens the dashboard.
-    const reportInDrawer = () => importHistory.parentElement.before(uploadResult);
+    // The open drawer covers the dashboard, which conference-only accounts never see, so show results in it.
+    const placeUploadResult = () => {
+        if (uploadDrawer.classList.contains('closed')) document.getElementById('dashboard-content').prepend(uploadResult);
+        else {
+            uploadForm.before(uploadResult);
+            uploadResult.scrollIntoView({ block: 'nearest' });
+        }
+    };
 
     const setImportBusy = (busy, stage = 'Preparing import…') => {
         finalImporting = busy;
@@ -467,7 +473,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         uploadResult.classList.add('hidden');
         uploadResult.textContent = '';
         uploadResult.setAttribute('role', 'status');
-        reportInDrawer();
+        placeUploadResult();
 
         try {
             const response = await fetch(`${importBase()}/process-conference`, {
@@ -495,6 +501,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
                 clearPreview();
                 uploadResult.classList.remove('hidden');
                 uploadResult.textContent = formatReconciliation(result);
+                placeUploadResult();
                 await loadImportHistory();
                 return;
             }
@@ -510,11 +517,13 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             if (result) {
                 uploadResult.classList.remove('hidden');
                 uploadResult.textContent = formatReconciliation(result);
+                placeUploadResult();
             }
             await loadImportHistory();
 
         } catch (error) {
             showUploadError(uploadResult, error);
+            placeUploadResult();
             console.error(error);
         } finally {
             activeImportId = null;
@@ -557,6 +566,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         uploadDrawer.classList.remove('closed');
         uploadDrawer.classList.add('open');
         fileInput.focus();
+        document.getElementById('browse-btn')?.focus();
     });
 
     if (sharedOnly) {
@@ -575,16 +585,18 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             uploadDrawer.classList.remove('closed');
             uploadDrawer.classList.add('open');
             setImportBusy(true, active.stage);
-            reportInDrawer();
+            placeUploadResult();
             try {
                 const result = await pollImport(`/api/analytics/import-status/${active.id}`);
                 uploadResult.classList.remove('hidden');
                 uploadResult.textContent = formatReconciliation(result);
+                placeUploadResult();
                 await loadConferences();
                 await loadDashboardData();
             } catch (error) {
                 uploadResult.classList.remove('hidden');
                 uploadResult.textContent = error.message;
+                placeUploadResult();
             } finally {
                 activeImportId = null;
                 setImportBusy(false);
