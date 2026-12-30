@@ -12,8 +12,7 @@ const { resolveEditionId } = require("../../repositories/analytics/helpers");
 
 async function getDashboardData(conferenceId = null) {
     const cid = conferenceId;
-    const settings = await analyticsRepository.getAnonymizationSettings(cid);
-    const eid = await resolveEditionId(cid);
+    const [settings, eid] = await Promise.all([analyticsRepository.getAnonymizationSettings(cid), resolveEditionId(cid)]);
     const cached = dashboardCache.get(eid, !!settings.is_anonymized);
     if (cached) return cached;
     return dashboardCache.coalesce(eid, !!settings.is_anonymized, async () => {
@@ -40,9 +39,11 @@ async function getDashboardData(conferenceId = null) {
         distributions, diversity, submissions, sentimentMismatches, missingAuthors
     };
 
-    const alerts = await getAlerts(prefetched, cid, settings);
-    const systemAnalytics = await getSystemAnalytics(prefetched, cid);
-    const qualityProfile = await getAcademicQualityProfile(prefetched, cid);
+    const [alerts, systemAnalytics, qualityProfile] = await Promise.all([
+        getAlerts(prefetched, cid, settings),
+        getSystemAnalytics(prefetched, cid),
+        getAcademicQualityProfile(prefetched, cid)
+    ]);
 
     const result = {
         conferenceId: health?.conferenceId,

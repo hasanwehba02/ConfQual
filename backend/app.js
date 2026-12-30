@@ -1,5 +1,6 @@
 const net = require('node:net');
 const express = require('express');
+const compression = require('compression');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
 const path = require('path');
@@ -64,6 +65,11 @@ function createApp({
         }
     }));
     app.get('/health', createHealthCheck());
+    // Pages, scripts and analytics only. Answers that can hold invitation or activation codes
+    // stay uncompressed, because the size of a compressed answer can reveal parts of its content.
+    app.use(compression({
+        filter: (req, res) => (!req.path.startsWith('/api/') || req.originalUrl.startsWith('/api/analytics/')) && compression.filter(req, res)
+    }));
     app.use('/api', rateLimit({
         windowMs: 15 * 60 * 1000,
         limit: 500,
@@ -75,12 +81,14 @@ function createApp({
         next();
     });
     app.use(express.json({ limit: '1mb' }));
+    // Library files change only with an upgrade, so a browser may keep them for a day.
+    app.use('/vendor', (_req, res, next) => { res.set('Cache-Control', 'public, max-age=86400'); next(); });
     app.get('/vendor/supabase.js', (req, res) => {
         const supabaseEntry = require.resolve('@supabase/supabase-js');
-        res.sendFile(path.join(path.dirname(supabaseEntry), 'umd', 'supabase.js'));
+        res.sendFile('supabase.js', { root: path.join(path.dirname(supabaseEntry), 'umd'), maxAge: '1d' });
     });
     app.get('/vendor/chart.umd.js', (_req, res) => {
-        res.sendFile(path.join(path.dirname(require.resolve('chart.js')), 'chart.umd.js'));
+        res.sendFile('chart.umd.js', { root: path.dirname(require.resolve('chart.js')), maxAge: '1d' });
     });
     for (const weight of ['regular', 'fill']) {
         app.use(`/vendor/icons/${weight}`, express.static(path.dirname(require.resolve(`@phosphor-icons/web/${weight}`))));

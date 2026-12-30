@@ -1,10 +1,13 @@
 const express = require("express");
+const db = require("../config/database");
 const analyticsController = require("../controllers/analyticsController");
 const { requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 
 const uploadWorkbook = require('../middleware/workbookUpload');
+
+router.use(db.withRememberedReads);
 
 router.get("/conference-health", analyticsController.getConferenceHealth);
 router.use('/local-sentiment', require('./sentimentRoutes'));

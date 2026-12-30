@@ -37,20 +37,20 @@ const dbConfig = connStr
 const pool = new Pool(dbConfig);
 const als = new AsyncLocalStorage();
 
+// One message instead of several: a hosted database is a network round trip away, and a page
+// can need dozens of queries. The role and workspace end with the transaction, as before.
+function scopeSql(connection, workspaceId) {
+    return `SET LOCAL ROLE confqual_app; SELECT set_config('app.current_workspace_id', ${connection.escapeLiteral(String(workspaceId))}, true)`;
+}
+
 async function applyWorkspaceScope(connection, workspaceId) {
-    await connection.query('SET LOCAL ROLE confqual_app');
-    await connection.query(
-        "SELECT set_config('app.current_workspace_id', $1, true)",
-        [workspaceId]
-    );
+    await connection.query(scopeSql(connection, workspaceId));
 }
 
 async function runScopedQuery(target, workspaceId, readOnly, args) {
     const connection = await target.connect();
     try {
-        await connection.query('BEGIN');
-        if (readOnly) await connection.query('SET TRANSACTION READ ONLY');
-        await applyWorkspaceScope(connection, workspaceId);
+        await connection.query(`BEGIN${readOnly ? ' READ ONLY' : ''}; ${scopeSql(connection, workspaceId)}`);
         const result = await connection.query(...args);
         await connection.query('COMMIT');
         return result;
@@ -61,6 +61,53 @@ async function runScopedQuery(target, workspaceId, readOnly, args) {
         connection.release();
     }
 }
+
+// A read-only transaction has nothing to save, so the result does not wait for its end.
+async function runScopedRead(target, workspaceId, args) {
+    const connection = await target.connect();
+    const finish = sql => connection.query(sql).then(() => connection.release(), error => connection.release(error));
+    try {
+        await connection.query(`BEGIN READ ONLY; ${scopeSql(connection, workspaceId)}`);
+        const result = await connection.query(...args);
+        void finish('COMMIT');
+        return result;
+    } catch (error) {
+        await finish('ROLLBACK');
+        throw error;
+    }
+}
+
+// Reads that a page repeats while it is put together, such as the settings of its edition, go to
+// the database once. The memory belongs to one request, is emptied by any write, and is not used
+// after the response, so background work that a request starts always reads fresh data.
+const isPlainRead = text => typeof text === 'string' && /^\s*(SELECT|WITH)\b/i.test(text) &&
+    !/\b(INSERT|UPDATE|DELETE|MERGE|SHARE|nextval|set_config|pg_\w*lock\w*)\b/i.test(text);
+
+async function runRememberedQuery(target, store, args) {
+    const { memo } = store;
+    const [text, values] = args;
+    const run = () => runScopedQuery(target, store.workspaceId, store.readOnly, args);
+    if (!memo?.open) return run();
+    if (!isPlainRead(text) || args.length > 2) {
+        memo.reads.clear();
+        try {
+            return await run();
+        } finally {
+            memo.reads.clear();
+        }
+    }
+    const key = JSON.stringify([store.workspaceId, text, values ?? []]);
+    let read = memo.reads.get(key);
+    if (!read) {
+        read = runScopedRead(target, store.workspaceId, args);
+        memo.reads.set(key, read);
+        read.catch(() => memo.reads.delete(key));
+    }
+    return copyRows(await read);
+}
+
+// Callers may change the rows they get.
+const copyRows = result => ({ ...result, rows: structuredClone(result.rows) });
 
 // Handle idle client errors to prevent the application from crashing
 pool.on('error', () => {
@@ -84,7 +131,7 @@ const clientProxy = new Proxy(pool, {
                     return store.client.query(...args);
                 }
                 if (store?.workspaceId) {
-                    return runScopedQuery(target, store.workspaceId, store.readOnly, args);
+                    return runRememberedQuery(target, store, args);
                 }
                 return target.query(...args);
             };
@@ -106,13 +153,9 @@ const clientProxy = new Proxy(pool, {
                 }
                 const connection = await target.connect();
                 try {
-                    await connection.query('BEGIN');
-                    if (parentStore?.readOnly) {
-                        await connection.query('SET TRANSACTION READ ONLY');
-                    }
-                    if (parentStore?.workspaceId) {
-                        await applyWorkspaceScope(connection, parentStore.workspaceId);
-                    }
+                    parentStore?.memo?.reads.clear();
+                    await connection.query(`BEGIN${parentStore?.readOnly ? ' READ ONLY' : ''}` +
+                        (parentStore?.workspaceId ? `; ${scopeSql(connection, parentStore.workspaceId)}` : ''));
                     const store = { ...parentStore, client: connection };
                     const enterWorkspace = async workspaceId => {
                         await applyWorkspaceScope(connection, workspaceId);
@@ -125,8 +168,18 @@ const clientProxy = new Proxy(pool, {
                     await connection.query('ROLLBACK');
                     throw err;
                 } finally {
+                    parentStore?.memo?.reads.clear();
                     connection.release();
                 }
+            };
+        }
+        if (prop === 'withRememberedReads') {
+            // Express middleware for routes that only read.
+            return function (req, res, next) {
+                if (req.method !== 'GET') return next();
+                const memo = { open: true, reads: new Map() };
+                res.once('close', () => { memo.open = false; memo.reads.clear(); });
+                return als.run({ ...als.getStore(), memo }, () => next());
             };
         }
         if (prop === 'withUnscopedServiceTransaction') {
