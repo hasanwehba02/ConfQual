@@ -1,4 +1,4 @@
-import { getSession, getSupabase, getWorkspaceAccount, needsMfa, signOut } from './auth.js';
+import { getSession, getSupabase, getWorkspaceAccount, needsMfa, sessionEnded, signOut } from './auth.js';
 
 const description = document.getElementById('mfa-description');
 const message = document.getElementById('mfa-message');
@@ -16,14 +16,9 @@ const skipButton = document.getElementById('mfa-skip');
 
 skipButton.addEventListener('click', () => continueAsViewer());
 
-document.getElementById('mfa-signout').addEventListener('click', async () => {
-    message.textContent = '';
-    try {
-        await signOut();
-    } catch {
-        message.textContent = 'Sign out failed. Try again.';
-    }
-});
+document.getElementById('mfa-signout').addEventListener('click', signOut);
+
+const sessionIsGone = error => error.status === 401 || error.name === 'AuthSessionMissingError';
 
 export async function initializeMfa(account, onVerified, onSkip) {
     finishSignIn = onVerified;
@@ -34,6 +29,7 @@ export async function initializeMfa(account, onVerified, onSkip) {
     try {
         await initialize(account);
     } catch (error) {
+        if (sessionIsGone(error)) return sessionEnded();
         description.textContent = 'Authenticator setup is unavailable.';
         message.textContent = error.message || 'Please try again later.';
     }
@@ -176,6 +172,7 @@ form.addEventListener('submit', async (event) => {
         }
         await finishSignIn(session);
     } catch (error) {
+        if (sessionIsGone(error)) return sessionEnded();
         message.textContent = error.message || 'Verification failed';
         form.elements.code.value = '';
         form.elements.code.focus();

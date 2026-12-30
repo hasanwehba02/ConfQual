@@ -3,15 +3,14 @@ const { resolveEditionId, getAnonymizationSettings, maskNames, buildOrderBy, get
 
 async function getReviewerQuality(options = {}) {
     const eid = await resolveEditionId(options);
-    const settings = options.settings || await getAnonymizationSettings(eid);
+    const { getAlertRules: _getRules, assertSafeNumber: _assert } = require("./helpers");
+    const [settings, _rules] = await Promise.all([options.settings || getAnonymizationSettings(eid), _getRules(eid)]);
 
     const values = [eid];
     let paramIdx = 2;
 
     let filterClause = '';
     const modes = getFilterModes(options);
-    const { getAlertRules: _getRules, assertSafeNumber: _assert } = require("./helpers");
-    const _rules = await _getRules(eid);
     const _th = (k) => _assert(_rules[k]?.value ?? require('../../config/alertRuleDefaults')[k].default, k);
     if (modes.includes('no_comments')) {
         filterClause += ` AND COALESCE(rc.total_comments, 0) = 0`;
@@ -56,7 +55,7 @@ async function getReviewerQuality(options = {}) {
     }
 
     const query = `
-        WITH PaperStats AS (\n            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.id) as review_count
+        WITH PaperStats AS (\n            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
             FROM review r
             JOIN paper p ON r.paper_id = p.id AND p.is_deleted = false
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
@@ -73,7 +72,7 @@ async function getReviewerQuality(options = {}) {
             JOIN PaperStats ps ON r.paper_id = ps.paper_id
             WHERE r.is_superseded = false
             GROUP BY pt.id
-            HAVING COUNT(CASE WHEN ps.review_count > 1 THEN 1 END) >= 3
+            HAVING COUNT(CASE WHEN ps.review_count > 1 THEN r.total_score END) >= 3
         ),
         ReviewerBidding AS (
             SELECT
@@ -151,6 +150,7 @@ async function getReviewerQuality(options = {}) {
             ev.evaluator_role as role,
             r.email,
             COUNT(DISTINCT rv.id) as total_reviews_completed,
+            COUNT(DISTINCT rv.id) FILTER (WHERE rv.total_score IS NOT NULL) as scored_reviews,
             ROUND(AVG(CASE WHEN rv.review_text IS NULL OR trim(rv.review_text) = '' THEN NULL ELSE cardinality(regexp_split_to_array(trim(rv.review_text), '\\s+')) END), 0) as avg_word_count,
             ROUND(AVG(rv.total_score), 2) as avg_score_given,
             ROUND(STDDEV(rv.total_score), 2) as reviewer_std,
@@ -180,6 +180,9 @@ async function getReviewerQuality(options = {}) {
         LEFT JOIN AssignStats ast ON ast.participant_id = pt.id
         CROSS JOIN ConferenceStats cs
         WHERE pt.edition_id = $1
+            -- Authors are participants too: keep committee members and people who were assigned or wrote a review.
+            AND (ev.participant_id IS NOT NULL OR ast.participant_id IS NOT NULL OR srp.sub_reviewer_person_id IS NOT NULL
+                OR EXISTS (SELECT 1 FROM review own WHERE own.participant_id = pt.id))
         ${filterClause}
         GROUP BY pt.id, pt.external_person_id, r.first_name, r.last_name, ev.evaluator_role, r.email, rc.total_comments, rb.bidding_match_percentage, rcal.peers_avg, rcal.calibration_index,
                  srp.parent_participant_id, srp.parent_reviewer_id, srp.parent_first_name, srp.parent_last_name,
@@ -194,7 +197,7 @@ async function getReviewerQuality(options = {}) {
 async function getReviewerStatsById(reviewerId) {
     const query = `
         WITH PaperStats AS (
-            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.id) as review_count
+            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
             FROM review r
             JOIN paper p ON r.paper_id = p.id AND p.is_deleted = false
             WHERE r.is_superseded = false AND p.is_deleted = false
@@ -212,7 +215,7 @@ async function getReviewerStatsById(reviewerId) {
             JOIN PaperStats ps ON r.paper_id = ps.paper_id
             WHERE r.is_superseded = false
             GROUP BY pt.id
-            HAVING COUNT(CASE WHEN ps.review_count > 1 THEN 1 END) >= 3
+            HAVING COUNT(CASE WHEN ps.review_count > 1 THEN r.total_score END) >= 3
         ),
         ReviewerBidding AS (
             SELECT
@@ -238,6 +241,7 @@ async function getReviewerStatsById(reviewerId) {
         )
         SELECT
             COUNT(DISTINCT r.id)::int as total_reviews_completed,
+            COUNT(DISTINCT r.id) FILTER (WHERE r.total_score IS NOT NULL)::int as scored_reviews,
             ROUND(AVG(r.total_score), 2) as avg_score_given,
             ROUND(STDDEV(r.total_score), 2) as reviewer_std,
             MAX(rcal.peers_avg) as peers_avg,
@@ -263,16 +267,15 @@ async function getTopReviewers(editionId = null) {
 
     const query = `
         WITH PaperStats AS (
-            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.id) as review_count
+            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
             FROM review r
             JOIN paper p ON r.paper_id = p.id AND p.is_deleted = false
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
             GROUP BY r.paper_id
         ),
         AvgScores AS (
-            SELECT p.paper_id, (CAST(p.sum_score AS FLOAT) / p.review_count) as avg_score
+            SELECT p.paper_id, (CAST(p.sum_score AS FLOAT) / NULLIF(p.review_count, 0)) as avg_score
             FROM PaperStats p
-            WHERE p.review_count > 0
         ),
         ReviewerStats AS (
             SELECT

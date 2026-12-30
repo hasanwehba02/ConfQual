@@ -1,7 +1,6 @@
 **
 !Dockerfile
 !IMPORT_FORMATS.md
-!backend/
 !backend/app.js
 !backend/server.js
 !backend/package.json

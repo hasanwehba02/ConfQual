@@ -1,4 +1,5 @@
 const client = require("../../config/database");
+const { authorSheetState, authorWarning } = require("../../utils/authorWarning");
 const { resolveEditionId, getAnonymizationSettings, maskNames } = require("./helpers");
 
 async function getExpertiseMismatches(editionId = null, settingsArg = null) {
@@ -23,7 +24,7 @@ async function getExpertiseMismatches(editionId = null, settingsArg = null) {
         JOIN paper p ON rv.paper_id = p.id
         JOIN participant pt ON rv.participant_id = pt.id
         JOIN researcher r ON r.id = pt.researcher_id
-        WHERE rv.is_superseded = false AND p.edition_id = $1
+        WHERE rv.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
         AND EXISTS (SELECT 1 FROM paper_topic pt2 WHERE pt2.paper_id = p.id)
         AND NOT EXISTS (
             SELECT 1 FROM paper_topic pt2
@@ -41,22 +42,51 @@ async function getCOIViolations(editionId = null, settingsArg = null) {
 
     const query = `
         SELECT
-            a.id as assignment_id,
+            work.assignment_id,
+            work.review_id,
             p.external_submission_id,
             p.title as paper_title,
             pt.id as reviewer_id,
             r.first_name as reviewer_first_name,
             r.last_name as reviewer_last_name,
             r.email as reviewer_email
-        FROM assignment a
-        JOIN conflict c ON a.paper_id = c.paper_id AND a.participant_id = c.participant_id
-        JOIN paper p ON a.paper_id = p.id
-        JOIN participant pt ON a.participant_id = pt.id
+        FROM (
+            -- A review can exist without an assignment. Each person counts once per paper.
+            SELECT paper_id, participant_id, MAX(assignment_id) AS assignment_id, MAX(review_id) AS review_id
+            FROM (
+                SELECT paper_id, participant_id, id AS assignment_id, NULL::int AS review_id FROM assignment
+                UNION ALL
+                SELECT paper_id, participant_id, NULL, id FROM review WHERE is_superseded = false
+            ) involved
+            GROUP BY paper_id, participant_id
+        ) work
+        JOIN paper p ON work.paper_id = p.id
+        JOIN participant pt ON work.participant_id = pt.id
         JOIN researcher r ON r.id = pt.researcher_id
-        WHERE p.edition_id = $1
+        WHERE p.is_deleted = false AND p.edition_id = $1
+            AND EXISTS (SELECT 1 FROM conflict c WHERE c.paper_id = work.paper_id AND c.participant_id = work.participant_id)
+        ORDER BY p.external_submission_id, pt.id
     `;
     const result = await client.query(query, [eid]);
     return maskNames(result.rows, settings, 'reviewer_id');
+}
+
+// The edition's papers without any author. Outside a workspace scope the caller must have checked
+// access to the edition. Holds counts and submission numbers only, so every role may see it.
+async function getMissingAuthors(editionId) {
+    const { rows: [row] } = await client.query(`
+        SELECT found.total, found.papers, found.paper_ids, run.recorded, run.authors
+        FROM (SELECT p.workspace_id, count(*)::int AS total, count(*) FILTER (WHERE NOT x.listed)::int AS papers,
+                array_agg(p.external_submission_id ORDER BY p.external_submission_id)
+                    FILTER (WHERE NOT x.listed AND p.external_submission_id IS NOT NULL) AS paper_ids
+            FROM paper p CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM paper_author_new a
+                WHERE a.workspace_id = p.workspace_id AND a.paper_id = p.id) AS listed) x
+            WHERE p.edition_id = $1 AND NOT COALESCE(p.is_deleted, false) GROUP BY p.workspace_id) found
+        LEFT JOIN LATERAL (SELECT jsonb_exists(reconciliation, 'authors') AS recorded, reconciliation -> 'authors' AS authors
+            FROM import_run WHERE workspace_id = found.workspace_id AND edition_id = $1 AND status = 'done'
+            ORDER BY id DESC LIMIT 1) run ON found.papers > 0`, [editionId]);
+    const missing = { papers: row?.papers || 0, total: row?.total || 0, paperIds: row?.paper_ids || [] };
+    return { ...missing, message: authorWarning({ ...missing, sheet: row?.recorded ? authorSheetState(row.authors) : undefined }) };
 }
 
 async function getMissingMetareviews(editionId = null, settingsArg = null) {
@@ -151,6 +181,7 @@ async function getSentimentMismatches(editionId = null, settingsArg = null, thre
             (rv.total_score > 1 AND rv.sentiment_score <= -$2)
         )
         AND rv.is_superseded = false
+        AND p.is_deleted = false
         AND p.edition_id = $1
         AND NOT EXISTS (SELECT 1 FROM edition_sentiment s WHERE s.edition_id = p.edition_id AND NOT s.enabled)
     `;
@@ -161,6 +192,7 @@ async function getSentimentMismatches(editionId = null, settingsArg = null, thre
 module.exports = {
     getExpertiseMismatches,
     getCOIViolations,
+    getMissingAuthors,
     getMissingMetareviews,
     getReviewersForPapers,
     getSentimentMismatches

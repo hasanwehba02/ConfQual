@@ -6,13 +6,16 @@ const actionQueue = require('../services/actionQueueService');
 const analytics = require('../services/analyticsService');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleConferenceInvitation, staleAuthorInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { trackTemplates, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
+const { trackTemplates, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
 const imports = require('../controllers/analyticsController');
 const { createImportReadinessRouter } = require('./importReadinessRoutes');
 const { createImportContinuationRouter } = require('./importContinuationRoutes');
 const { createNativeSubmissionRouter } = require('./nativeSubmissionRoutes');
+const { createNativeDeadlineRouter } = require('./nativeDeadlineRoutes');
 const { createNativeChairRouter } = require('./nativeChairRoutes');
 const { createNativeReviewerRouter } = require('./nativeReviewerRoutes');
+const { createNativeReviewRouter } = require('./nativeReviewRoutes');
+const { createNativeReviewerPoolRouter } = require('./nativeReviewerPoolRoutes');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 
@@ -193,8 +196,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             JOIN conference_draft d ON d.id = p.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id
                 AND m.role = 'admin'
-            JOIN draft_track_policy t ON t.draft_id = p.draft_id AND t.track = $2
-                AND t.version = CASE WHEN $2 = 'research' THEN p.research_version ELSE p.demos_version END
+            JOIN native_published_track t ON t.draft_id = p.draft_id AND t.track = $2
             WHERE p.draft_id = $1 FOR SHARE OF m`, [draftId, track]);
         if (!policy) throw new NotFoundError('Published native track not found');
         return policy;
@@ -312,8 +314,11 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     }));
 
     router.use('/native-author', createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }));
+    router.use(createNativeDeadlineRouter({ requireCreatorMfa, withOwnedDraft }));
     router.use(createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
     router.use(createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
 
     router.get('/drafts/:draftId/tracks/:track/rehearsal', requireCreatorMfa, asyncHandler(async (req, res) => {
@@ -334,10 +339,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Track template not found');
         const template = trackTemplates[track];
         const { version, deadline, timeZone } = req.body ?? {};
-        const instant = typeof deadline === 'string' ? new Date(deadline) : new Date(NaN);
         if (!Number.isInteger(version) || version < 0 || version >= 2147483647 ||
-            !Number.isFinite(instant.getTime()) || instant.toISOString() !== deadline ||
-            !/^[1-9]\d{3}-/.test(deadline) || typeof timeZone !== 'string' ||
+            !isUtcInstant(deadline) || typeof timeZone !== 'string' ||
             !/^[A-Za-z_]+(?:[\w+/-]*)$/.test(timeZone) || timeZone.length > 100) {
             throw new ValidationError('Enter a valid UTC deadline and IANA time zone');
         }
@@ -594,7 +597,11 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 SELECT email FROM conference_invitation
                 WHERE workspace_id = $1 AND conference_id = $2 AND accepted_by = $3 AND status = 'accepted'
             ) RETURNING id`, target);
-        for (const { id } of rows) {
+        // An unfinished code from an accepted invitation must not work again after a later promotion.
+        const { rows: accepted } = await client.query(`
+            SELECT id FROM conference_invitation
+            WHERE workspace_id = $1 AND conference_id = $2 AND accepted_by = $3 AND status = 'accepted'`, target);
+        for (const { id } of [...rows, ...accepted]) {
             await activationProofService.revokeScope({ scopeKind: 'conference_invitation', scopeId: id }, client);
         }
     }

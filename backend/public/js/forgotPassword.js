@@ -1,4 +1,4 @@
-import { getSupabase } from './auth.js';
+import { authMessage, getSupabase } from './auth.js';
 import { recoveryRedirect } from './recovery.mjs';
 
 const form = document.getElementById('recovery-request-form');
@@ -16,8 +16,10 @@ form.addEventListener('submit', async (event) => {
         if (error) throw error;
         form.hidden = true;
         message.textContent = 'If this account exists, a password reset link has been sent.';
-    } catch {
-        message.textContent = 'The reset request could not be sent. Please try again later.';
+    } catch (error) {
+        message.textContent = error.status === 429
+            ? authMessage(error)
+            : 'The reset request could not be sent. Please try again later.';
         submit.disabled = false;
     }
 });

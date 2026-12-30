@@ -3,6 +3,11 @@ const trackTemplates = Object.freeze({
     demos: Object.freeze({ admission: 'invited', form: 'short_abstract', anonymous: false })
 });
 
+function isUtcInstant(value) {
+    const instant = typeof value === 'string' ? new Date(value) : new Date(NaN);
+    return Number.isFinite(instant.getTime()) && instant.toISOString() === value && /^[1-9]\d{3}-/.test(value);
+}
+
 function evaluateTrackPolicy(policy, { actor, at, invited, eligible, conflicted }) {
     if (!Object.hasOwn(trackTemplates, policy.track)) return { allowed: false, reason: 'unknown_track' };
     if (!['open', 'invited'].includes(policy.template?.admission)) {
@@ -57,4 +62,4 @@ function validatePublicationPolicies(policies) {
     };
 }
 
-module.exports = { trackTemplates, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies };
+module.exports = { trackTemplates, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies };

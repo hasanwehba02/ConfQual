@@ -205,7 +205,7 @@ export function renderReviewersTable(reviewers) {
             : (bm < 50 ? `<strong class="text-danger">${bm}%</strong>` : `${bm}%`);
 
         const calHtml = r.calibration_index === null || r.calibration_index === undefined
-            ? '<span class="text-muted" data-tip="Calibration needs at least 2 completed reviews to compute">-</span>'
+            ? '<span class="text-muted" data-tip="Calibration needs at least 3 scored reviews on papers that another reviewer also scored">-</span>'
             : `
                 <div class="sparkline-container">
                     <span style="font-family: 'Roboto Mono', monospace; width: 45px; display: inline-block;">${textDisplay}</span>
@@ -217,7 +217,7 @@ export function renderReviewersTable(reviewers) {
 
         const biasHtml = r.bias_label
             ? formatBiasCell(r)
-            : `<span class="text-muted" data-tip="${doneCount < 3 ? 'Bias needs at least 3 completed reviews to compute' : 'No bias classification available'}">-</span>`;
+            : `<span class="text-muted" data-tip="${doneCount < 3 ? 'Bias needs at least 3 scored reviews to compute' : 'No bias classification available'}">-</span>`;
 
         const isSub = r.role === 'Sub-reviewer';
         const subCount = parseInt(r.sub_reviewer_count) || 0;
@@ -592,14 +592,14 @@ export function renderAwardsTab(data) {
                 card.style = 'background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);';
 
                 let paperListHtml = papers.map(p => `
-                    <div style="font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${p.title}">
-                        <span style="font-family: 'Roboto Mono', monospace; color: var(--primary); margin-right: 5px;">#${p.id}</span>
-                        ${p.title}
+                    <div style="font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(p.title)}">
+                        <span style="font-family: 'Roboto Mono', monospace; color: var(--primary); margin-right: 5px;">#${escapeHtml(p.id)}</span>
+                        ${escapeHtml(p.title)}
                     </div>
                 `).join('');
 
                 card.innerHTML = `
-                    <h4 style="margin-top: 0; margin-bottom: 10px; color: var(--text-main); font-size: 1rem;">${topic} <span class="badge bg-neutral" style="float: right;">${papers.length}</span></h4>
+                    <h4 style="margin-top: 0; margin-bottom: 10px; color: var(--text-main); font-size: 1rem;">${escapeHtml(topic)} <span class="badge bg-neutral" style="float: right;">${papers.length}</span></h4>
                     <div style="max-height: 150px; overflow-y: auto;">
                         ${paperListHtml}
                     </div>

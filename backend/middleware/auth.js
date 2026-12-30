@@ -27,6 +27,10 @@ function getSupabase() {
     return supabase;
 }
 
+// A provider outage or rate limit is not evidence about the session: deny with 503 so browsers keep it.
+const providerUnavailable = error => error?.name === 'AuthRetryableFetchError' ||
+    error?.status === 429 || error?.status >= 500;
+
 function createAuthMiddleware(getClaims, getUser) {
     return async function requireAuth(req, res, next) {
         const header = req.get('authorization');
@@ -40,6 +44,10 @@ function createAuthMiddleware(getClaims, getUser) {
             const { data, error } = await getClaims(token);
             const claims = data?.claims;
 
+            if (providerUnavailable(error)) {
+                return res.status(503).json({ error: 'The sign-in service is temporarily unavailable. Try again shortly.' });
+            }
+
             const sessionId = claims?.session_id;
             if (error || !claims?.sub || typeof sessionId !== 'string' ||
                 !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId) ||
@@ -50,6 +58,9 @@ function createAuthMiddleware(getClaims, getUser) {
             // getClaims verifies the JWT but cannot detect a signed-out session.
             // Supabase's user endpoint checks the session against its auth store.
             const verifiedUser = await getUser(token);
+            if (providerUnavailable(verifiedUser.error)) {
+                return res.status(503).json({ error: 'The sign-in service is temporarily unavailable. Try again shortly.' });
+            }
             if (verifiedUser.error || verifiedUser.data?.user?.id !== claims.sub) {
                 return res.status(401).json({ error: 'Invalid or expired session' });
             }

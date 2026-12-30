@@ -23,6 +23,7 @@ const {
 const {
     getExpertiseMismatches,
     getCOIViolations,
+    getMissingAuthors,
     getMissingMetareviews,
     getReviewersForPapers,
     getSentimentMismatches
@@ -37,6 +38,7 @@ module.exports = {
     getPaperDebates,
     getExpertiseMismatches,
     getCOIViolations,
+    getMissingAuthors,
     getMissingMetareviews,
     getPaperDetails,
     getReviewerDetails,

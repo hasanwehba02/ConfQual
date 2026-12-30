@@ -17,7 +17,16 @@
     <script src="/vendor/supabase.js"></script>
 </head>
 <body class="auth-page">
-    <main id="login-view" class="auth-card">
+    <main id="restore-view" class="auth-card">
+        <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
+        <p id="restore-message" class="text-muted" role="status" aria-live="polite">Checking your session…</p>
+        <div id="restore-actions" hidden>
+            <button id="restore-retry" class="btn btn-primary mt-4" type="button">Try again</button>
+            <button id="restore-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
+        </div>
+    </main>
+
+    <main id="login-view" class="auth-card" hidden>
         <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
         <h1>Sign in</h1>
         <p class="text-muted">Use your invited conference account.</p>
@@ -831,7 +840,7 @@
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="chair-portal-status" role="status"></p>
         <section aria-label="Chair invitations">
-            <h3>Invitations</h3>
+            <h3>Native conference invitations</h3>
             <ul id="chair-invitations"></ul>
         </section>
         <label>Conference <select id="chair-conference"></select></label>
@@ -852,10 +861,26 @@
             <button id="chair-assign-reviewer" class="btn btn-outline" type="button">Assign reviewer</button>
             <ul id="chair-reviewer-assignments" aria-label="Reviewers assigned to selected paper"></ul>
         </section>
+        <section aria-labelledby="chair-reviews-title">
+            <h3 id="chair-reviews-title">Reviews</h3>
+            <p id="chair-bidding"></p>
+            <button id="chair-toggle-bidding" class="btn btn-outline" type="button">Open or close bidding for this track</button>
+            <ul id="chair-reviewer-options" aria-label="Reviewers available for the selected paper"></ul>
+            <ul id="chair-possible-conflicts" aria-label="Possible conflicts on the selected paper"></ul>
+            <p id="chair-review-deadlines"></p>
+            <form id="chair-review-deadline-form" class="auth-form">
+                <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                <label>Review deadline (UTC) <input name="deadline" type="datetime-local" required></label>
+                <button type="submit" class="btn btn-outline">Set review deadline</button>
+            </form>
+            <button id="chair-show-reviews" class="btn btn-outline" type="button">Show submitted reviews of the selected paper</button>
+            <ul id="chair-review-list" aria-label="Submitted reviews of the selected paper"></ul>
+        </section>
         <section id="chair-submission-detail" aria-label="Submission details" hidden>
             <h3 id="chair-paper-title"></h3>
             <p id="chair-paper-abstract"></p>
             <dl id="chair-paper-metadata"></dl>
+            <p id="chair-file-guidance">ConfQual does not check or change PDFs. Reviewers receive the file exactly as the author uploaded it. Before you assign a reviewer, open the PDF and check its pages and document properties for author names.</p>
             <button id="chair-download-pdf" type="button" class="btn btn-outline">Download PDF</button>
             <button id="chair-declare-conflict" type="button" class="btn btn-outline">Declare conflict and close</button>
         </section>
@@ -876,6 +901,25 @@
             <p id="reviewer-paper-abstract"></p>
             <dl id="reviewer-paper-metadata"></dl>
             <button id="reviewer-download-pdf" type="button" class="btn btn-outline" hidden>Download paper</button>
+            <section id="reviewer-review" aria-labelledby="reviewer-review-title" hidden>
+                <h4 id="reviewer-review-title">Your review</h4>
+                <p id="reviewer-review-deadline"></p>
+                <form id="reviewer-review-form" class="auth-form">
+                    <div id="reviewer-review-fields" class="auth-form"></div>
+                    <p id="reviewer-review-status" role="status" aria-live="polite"></p>
+                    <div id="reviewer-review-conflict" role="group" aria-label="Choose which text to keep" hidden>
+                        <p>This review was changed in another window. Nothing has been overwritten. The other version is:</p>
+                        <div id="reviewer-review-other"></div>
+                        <button id="reviewer-review-keep" class="btn btn-outline" type="button">Keep the text in the form</button>
+                        <button id="reviewer-review-take" class="btn btn-outline" type="button">Replace it with the other version</button>
+                    </div>
+                    <button id="reviewer-review-submit" class="btn btn-primary" type="submit">Submit review</button>
+                </form>
+                <h4>Submitted versions</h4>
+                <ul id="reviewer-review-history"></ul>
+                <button id="reviewer-declare-conflict" class="btn btn-outline" type="button">Declare a conflict and close</button>
+                <button id="reviewer-possible-conflict" class="btn btn-outline" type="button">Report a possible conflict</button>
+            </section>
         </section>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
     </dialog>
@@ -904,7 +948,7 @@
             <label id="author-file-label">Blind PDF (maximum 10 MiB)
                 <input type="file" name="file" accept="application/pdf">
             </label>
-            <p id="author-file-guidance">Remove author names and identifying details from the PDF and its properties before uploading.</p>
+            <p id="author-file-guidance">ConfQual does not check or change your PDF. Reviewers receive the file exactly as you upload it, including its hidden properties. Remove author names, affiliations and acknowledgements from the pages, and clear the author, title and other document properties, before uploading.</p>
             <button class="btn btn-primary" type="submit">Save submission</button>
             <button class="btn btn-outline" type="button" id="author-withdraw">Withdraw submission</button>
         </form>
@@ -950,7 +994,7 @@
         <button id="members-bootstrap" type="button" class="btn btn-primary" hidden>Become lead chair</button>
         <ul id="members-roster" aria-label="Conference roster"></ul>
         <form id="member-invite-form" class="auth-form" hidden>
-            <p>Invitations appear in Members for the account with this verified email and expire after seven days.</p>
+            <p>This gives access to the imported conference selected above. Native conference chairs are invited in Conference setup. Invitations appear in Members for the account with this verified email and expire after seven days.</p>
             <label>Email <input name="email" type="email" required maxlength="254"></label>
             <label>Role <select name="role"><option value="viewer">Viewer</option><option value="chair">Chair</option></select></label>
             <button type="submit" class="btn btn-primary">Invite</button>

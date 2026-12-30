@@ -160,7 +160,10 @@ export function wireAuthorPortal() {
         const deadline = new Intl.DateTimeFormat(undefined, {
             dateStyle: 'medium', timeStyle: 'short', timeZone: active.time_zone
         }).format(new Date(active.deadline));
-        policy.textContent = `Submission deadline: ${deadline} (${active.time_zone}). ${active.allowed ? '' : 'Submissions are currently closed.'}`;
+        const closed = active.reason === 'invitation_required'
+            ? 'You need an accepted author invitation to submit or make changes.'
+            : 'The deadline has passed. Submissions can no longer be created, changed or withdrawn here. Contact the conference chair if you need to withdraw.';
+        policy.textContent = `Submission deadline: ${deadline} (${active.time_zone}). ${active.allowed ? '' : closed}`;
         const submissions = await send(path());
         submissionSelect.replaceChildren(new window.Option('New submission', ''),
             ...submissions.map(item => new window.Option(item.title, item.id)));
@@ -184,7 +187,7 @@ export function wireAuthorPortal() {
             form.elements.coauthors.value = (selected.coauthors || []).map(author => `${author.name}, ${author.email}`).join('\n');
             for (const revision of selected.revisions || []) {
                 const item = document.createElement('li');
-                item.textContent = `Version ${revision.version} · ${revision.status} · ${new Date(revision.accepted_at).toLocaleString()} · Receipt ${revision.receipt_id}`;
+                item.textContent = `Version ${revision.version} · ${revision.status} · ${new Date(revision.accepted_at).toLocaleString()} · Policy version ${revision.policy_version} · Receipt ${revision.receipt_id}${revision.file_id ? ` · File ${revision.file_id}` : ''}`;
                 if (revision.file_id && revision.version === selected.version && selected.status === 'submitted') {
                     const download = document.createElement('button');
                     download.type = 'button';
@@ -274,7 +277,7 @@ export function wireAuthorPortal() {
         });
     });
     withdraw.addEventListener('click', () => {
-        if (!selected || !window.confirm('Withdraw this submission?')) return;
+        if (!selected || !window.confirm('Withdraw this submission? This is final: it cannot be edited or restored. Coauthors, reviewers and chairs lose access to it.')) return;
         void run(async () => {
             await send(`${path()}/${selected.id}/withdraw`, 'POST', { requestId, version: selected.version });
             await loadSubmissions(draftId);

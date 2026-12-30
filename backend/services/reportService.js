@@ -40,7 +40,7 @@ async function buildReportData(reviewerId, conferenceId = null) {
     const biasLabel = scoreNormalization.deriveBiasLabel(
         stats.avg_score_given,
         stats.conf_mean,
-        stats.total_reviews_completed
+        stats.scored_reviews ?? stats.total_reviews_completed
     );
     // Private notes for this reviewer (participant) and for their assigned papers
     let notes = [];

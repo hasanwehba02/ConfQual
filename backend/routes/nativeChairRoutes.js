@@ -5,26 +5,19 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { evaluateTrackPolicy } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleChairInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { importedConflict, importedSourceMissing } = require('../services/importedConflict');
+const { uuid, conflictSql } = require('../services/nativeAccess');
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const activationProofService = createActivationProofService();
 const unavailable = 'Submission unavailable. If a chair has a conflict, appoint an eligible chair.';
 const currentSubmissions = `FROM native_submission s
     JOIN draft_track_policy t ON (t.draft_id, t.track, t.version) = (s.draft_id, s.track, s.policy_version)
     JOIN LATERAL (SELECT * FROM native_submission_revision WHERE submission_id = s.id
         ORDER BY version DESC LIMIT 1) r ON true`;
-const conflictCheck = `(s.author_id = $2 OR EXISTS (SELECT 1 FROM native_submission_conflict c
-        WHERE c.submission_id = s.id AND c.account_id = $2) OR EXISTS (
-        SELECT 1 FROM native_submission_revision h WHERE h.submission_id = s.id AND
-        (h.author_email = $3 OR h.coauthors @> jsonb_build_array(jsonb_build_object('email', $3::text)))) OR
-        EXISTS (SELECT 1 FROM native_import_continuation c WHERE c.submission_id = s.id
-            AND c.status IN ('claimed', 'linked') AND (${importedConflict('c', '$3')} OR ${importedSourceMissing('c')})))`;
 const projection = `s.id, s.draft_id, s.track, s.policy_version, r.version, r.status,
     r.title, r.abstract, r.accepted_at, r.file_id, t.template,
     CASE WHEN t.template->>'anonymous' = 'false' THEN r.author_email END AS author_email,
     CASE WHEN t.template->>'anonymous' = 'false' THEN r.coauthors END AS coauthors,
-    ${conflictCheck} AS conflicted`;
+    ${conflictSql('s')} AS conflicted`;
 
 function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }) {
     const router = express.Router();
@@ -76,13 +69,18 @@ function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDr
     router.delete(`${invitations}/:invitationId`, ...chairAuth, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.invitationId)) throw new NotFoundError('Chair invitation not found');
         await withOwnedDraft(req, async (client, draftId) => {
-            const { rowCount } = await client.query(`UPDATE native_chair_invitation SET status = 'revoked', resolved_at = clock_timestamp()
-                WHERE draft_id = $1 AND id = $2 AND status IN ('pending', 'accepted')`, [draftId, req.params.invitationId]);
-            if (!rowCount) throw new NotFoundError('Chair invitation not found');
-            await activationProofService.revokeScope({
-                scopeKind: 'native_chair_invitation',
-                scopeId: req.params.invitationId
-            }, client);
+            const { rows: [revoked] } = await client.query(`UPDATE native_chair_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE draft_id = $1 AND id = $2 AND status IN ('pending', 'accepted') RETURNING accepted_by`, [draftId, req.params.invitationId]);
+            if (!revoked) throw new NotFoundError('Chair invitation not found');
+            // Also cancel pending invitations to addresses this chair accepted from before.
+            // Accepting checks the account itself.
+            const { rows: pending } = await client.query(`UPDATE native_chair_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+                WHERE draft_id = $1 AND status = 'pending' AND email IN (
+                    SELECT email FROM native_chair_invitation WHERE draft_id = $1 AND accepted_by = $2)
+                RETURNING id`, [draftId, revoked.accepted_by]);
+            for (const id of [req.params.invitationId, ...pending.map(row => row.id)]) {
+                await activationProofService.revokeScope({ scopeKind: 'native_chair_invitation', scopeId: id }, client);
+            }
         });
         res.status(204).end();
     }));
@@ -174,7 +172,7 @@ function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDr
         if (!Number.isInteger(page) || page < 1 || page > 10000) throw new ValidationError('Invalid page.');
         res.json(await withChair(req, async (client, params) => {
             const { rows } = await client.query(`SELECT ${projection} ${currentSubmissions}
-                WHERE s.draft_id = $1 AND r.status = 'submitted' AND NOT ${conflictCheck}
+                WHERE s.draft_id = $1 AND r.status = 'submitted' AND NOT ${conflictSql('s')}
                 ORDER BY r.accepted_at DESC, s.id LIMIT 100 OFFSET $4`, [...params, (page - 1) * 100]);
             return rows.map(project).filter(Boolean);
         }));

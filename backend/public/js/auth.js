@@ -1,6 +1,19 @@
 const nativeFetch = window.fetch.bind(window);
 let clientPromise;
 let supportToken = null;
+let leaving = false;
+const SESSION_KEY = 'confqual-session';
+
+// sessionStorage belongs to one tab: a reload keeps it, closing the tab drops it.
+// shortcut: a duplicated tab copies the session, and if it sleeps through two refreshes the provider
+// ends both; share rotated tokens between tabs if people hit this.
+function tabStorage() {
+    try {
+        return window.sessionStorage;
+    } catch {
+        return undefined;
+    }
+}
 
 const supportApiPath = url => url === '/api/analytics' || url.startsWith('/api/analytics/') ||
     url === '/api/settings' || url.startsWith('/api/settings/');
@@ -16,13 +29,14 @@ export function clearSupportToken() {
     supportToken = null;
 }
 
-export async function getSupabase() {
+// Pass persist: false where a session must not outlive the page, such as password recovery.
+export async function getSupabase({ persist = true } = {}) {
     if (!clientPromise) {
         clientPromise = nativeFetch('/api/auth/config')
             .then(async (response) => {
                 if (!response.ok) {
                     const body = await response.json().catch(() => ({}));
-                    throw new Error(body.error || 'Authentication is not configured');
+                    throw Object.assign(new Error(body.error || 'Authentication is not configured'), { status: response.status });
                 }
 
                 const config = await response.json();
@@ -33,9 +47,16 @@ export async function getSupabase() {
                 } catch {
                     // The browser may already disallow access to local storage.
                 }
+                const storage = tabStorage();
+                if (!persist) storage?.removeItem(SESSION_KEY);
+                // Without explicit storage the client would persist to localStorage.
                 return window.supabase.createClient(config.url, config.publishableKey, {
-                    auth: { persistSession: false, detectSessionInUrl: false }
+                    auth: { persistSession: Boolean(persist && storage), storage, storageKey: SESSION_KEY, detectSessionInUrl: false }
                 });
+            })
+            .catch(error => {
+                clientPromise = undefined;
+                throw error;
             });
     }
 
@@ -54,9 +75,27 @@ export async function getWorkspaceAccount(session) {
         headers: { Authorization: `Bearer ${session.access_token}` }
     });
     const account = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(account.error || 'Unable to verify workspace access');
-    if (account.accessUnavailable) throw new Error('No active conference access. Ask your chair or administrator to set up your access.');
+    if (!response.ok) {
+        throw Object.assign(new Error(account.error || 'Unable to verify workspace access'), { status: response.status });
+    }
+    if (account.accessUnavailable) {
+        throw Object.assign(new Error('No active conference access. Ask your chair or administrator to set up your access.'), { status: 403 });
+    }
     return account;
+}
+
+export function hasStoredSession() {
+    return Boolean(tabStorage()?.getItem(SESSION_KEY));
+}
+
+// An outage or rate limit says nothing about the session, so it must not end it.
+export function isTransient(error) {
+    return !error.status || error.status === 429 || error.status >= 500;
+}
+
+export function authMessage(error, fallback) {
+    if (error.status === 429) return 'Too many attempts. Wait a few minutes and try again. Email limits can last up to an hour.';
+    return error.message || fallback;
 }
 
 export function needsMfa(account) {
@@ -71,12 +110,34 @@ window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
 });
 
-export async function signOut() {
+// Always forgets the session in this tab. Returns whether the provider confirmed it is revoked.
+export async function forgetSession(scope) {
     clearSupportToken();
-    const supabase = await getSupabase();
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
-    window.location.replace('/login.html');
+    try {
+        const supabase = await getSupabase();
+        const { error } = await supabase.auth.signOut({ scope });
+        return !error;
+    } catch {
+        return false;
+    } finally {
+        tabStorage()?.removeItem(SESSION_KEY);
+    }
+}
+
+async function leave(scope, reason) {
+    if (leaving) return;
+    leaving = true;
+    const confirmed = await forgetSession(scope);
+    const notice = reason || (confirmed ? '' : 'unconfirmed');
+    window.location.replace(`/login.html${notice && `?reason=${notice}`}`);
+}
+
+export function signOut() {
+    return leave('global');
+}
+
+export function sessionEnded() {
+    return leave('local', 'expired');
 }
 
 export function installAuthenticatedFetch() {
@@ -86,7 +147,13 @@ export function installAuthenticatedFetch() {
             return nativeFetch(input, init);
         }
 
-        const session = await getSession();
+        let session;
+        try {
+            session = await getSession();
+        } catch (error) {
+            if (!isTransient(error)) await sessionEnded();
+            throw error;
+        }
         const headers = new window.Headers(
             init.headers || (input instanceof window.Request ? input.headers : undefined)
         );
@@ -100,7 +167,7 @@ export function installAuthenticatedFetch() {
 
         const response = await nativeFetch(input, { ...init, headers });
         if (response.status === 401 && window.location.pathname !== '/login.html') {
-            window.location.replace('/login.html');
+            await sessionEnded();
         }
         return response;
     };

@@ -52,7 +52,8 @@ export function wireConferenceSetup() {
         try {
             const path = `/drafts/${draftId}/tracks`;
             const publicationPath = `/drafts/${draftId}/publication`;
-            const [policies, publication] = await Promise.all([send(path, signal), send(publicationPath, signal)]);
+            const [saved, publication] = await Promise.all([send(path, signal), send(publicationPath, signal)]);
+            const policies = publication ? await send(`/drafts/${draftId}/deadlines`, signal) : saved;
             const validate = document.createElement('button');
             validate.type = 'button';
             validate.className = 'btn';
@@ -73,7 +74,7 @@ export function wireConferenceSetup() {
                 validationStatus.textContent = '';
             }
             for (const track of templates) {
-                let policy = policies.find(saved => saved.track === track.id);
+                let policy = policies.find(entry => entry.track === track.id);
                 const form = template.content.firstElementChild.cloneNode(true);
                 const fieldset = form.querySelector('fieldset');
                 form.querySelector('legend').textContent = track.name;
@@ -89,20 +90,37 @@ export function wireConferenceSetup() {
                     if (!policy) return;
                     deadline.value = policy.deadline.slice(0, 16);
                     timeZone.value = policy.time_zone;
-                    const localDeadline = new Intl.DateTimeFormat(undefined, {
+                    const localTime = value => new Intl.DateTimeFormat(undefined, {
                         dateStyle: 'medium', timeStyle: 'short', timeZone: policy.time_zone
-                    }).format(new Date(policy.deadline));
-                    feedback.textContent = `Version ${policy.version} · ${localDeadline} (${policy.time_zone})`;
+                    }).format(new Date(value));
+                    feedback.textContent = `Version ${policy.version} · ${localTime(policy.deadline)} (${policy.time_zone})`;
+                    if (policy.extensions?.length) {
+                        const earlier = policy.extensions.map(extension => localTime(extension.previous_deadline));
+                        feedback.textContent += ` · Extended. Earlier deadlines: ${earlier.join('; ')}`;
+                    }
                 }
                 showPolicy();
                 if (publication) {
-                    deadline.readOnly = true;
                     timeZone.readOnly = true;
-                    form.querySelector('button[type="submit"], button:not([type])').disabled = true;
+                    form.querySelector('button[type="submit"], button:not([type])').textContent = 'Extend deadline';
                 }
                 form.addEventListener('submit', async event => {
                     event.preventDefault();
-                    if (publication) return;
+                    if (publication) {
+                        if (!window.confirm(`Extend the ${track.name} deadline to ${deadline.value.replace('T', ' ')} UTC? Authors see it immediately. A closed track reopens for submissions, edits and withdrawals. You cannot move a deadline earlier.`)) return;
+                        fieldset.disabled = true;
+                        try {
+                            policy = await send(`${path}/${track.id}/deadline-extension`, signal, 'POST', {
+                                currentDeadline: policy.deadline, deadline: new Date(`${deadline.value}Z`).toISOString()
+                            });
+                            showPolicy();
+                        } catch (error) {
+                            if (!signal.aborted) feedback.textContent = error.message;
+                        } finally {
+                            fieldset.disabled = false;
+                        }
+                        return;
+                    }
                     fieldset.disabled = true;
                     resetValidation();
                     try {
@@ -160,7 +178,7 @@ export function wireConferenceSetup() {
                             demosVersion: result.revisions.find(item => item.track === 'demos').version
                         };
                         publish.disabled = false;
-                        validationStatus.textContent += ' Publication locks these revisions. Invitations can be managed after publication.';
+                        validationStatus.textContent += ' Publication locks these revisions. After that you can only extend a deadline and manage invitations.';
                     }
                 } catch (error) {
                     if (!signal.aborted && sequence === validationSequence) validationStatus.textContent = error.message;
@@ -189,11 +207,12 @@ export function wireConferenceSetup() {
                 tracks.append(validationStatus);
                 async function manageInvitations(kind, heading) {
                     const invitationSection = document.createElement('section');
-                    invitationSection.innerHTML = '<h3></h3><form class="auth-form"><label>Email <input name="email" type="email" required maxlength="254"></label><button class="btn btn-primary"></button></form><p role="status"></p><ul></ul>';
-                    invitationSection.querySelector('h3').textContent = heading;
+                    invitationSection.innerHTML = '<h3></h3><p data-scope></p><form class="auth-form"><label>Email <input name="email" type="email" required maxlength="254"></label><button class="btn btn-primary"></button></form><p role="status"></p><ul></ul>';
+                    invitationSection.querySelector('h3').textContent = `${heading} · ${draftSelect.selectedOptions[0].textContent}`;
+                    invitationSection.querySelector('[data-scope]').textContent = 'For this native conference only. Imported conferences are managed in Members.';
                     invitationSection.querySelector('button').textContent = `Invite ${kind}`;
                     const inviteForm = invitationSection.querySelector('form');
-                    const inviteStatus = invitationSection.querySelector('p');
+                    const inviteStatus = invitationSection.querySelector('[role="status"]');
                     const inviteList = invitationSection.querySelector('ul');
                     const invitationPath = `/drafts/${draftId}/${kind}-invitations`;
                     async function refreshInvitations() {
@@ -201,25 +220,32 @@ export function wireConferenceSetup() {
                         inviteList.replaceChildren();
                         for (const invitation of invitations) {
                             const item = document.createElement('li');
-                            item.textContent = `${invitation.email} · ${invitation.status} · ${new Date(invitation.expires_at).toLocaleString()} `;
+                            const active = invitation.status === 'accepted';
+                            item.textContent = `${invitation.email} · ${active ? `Accepted, ${kind} access active` : `Pending, expires ${new Date(invitation.expires_at).toLocaleString()}`} `;
                             const revoke = document.createElement('button');
                             revoke.type = 'button';
                             revoke.className = 'btn btn-sm';
-                            revoke.textContent = 'Revoke invitation';
+                            revoke.textContent = active ? `Revoke ${kind} access` : 'Revoke invitation';
+                            revoke.ariaLabel = `${revoke.textContent} for ${invitation.email}`;
                             revoke.addEventListener('click', async () => {
                                 revoke.disabled = true;
                                 try {
                                     await send(`${invitationPath}/${invitation.id}`, signal, 'DELETE');
                                     await refreshInvitations();
-                                    inviteStatus.textContent = 'Invitation revoked.';
+                                    inviteStatus.textContent = active ? `Access revoked for ${invitation.email}.` : 'Invitation revoked.';
                                 } catch (error) {
-                                    if (!signal.aborted) inviteStatus.textContent = error.message;
                                     revoke.disabled = false;
+                                    await showInvitationError(error);
                                 }
                             });
                             item.append(revoke);
                             inviteList.append(item);
                         }
+                    }
+                    // The invitation may have changed since the list loaded, so reload it too.
+                    async function showInvitationError(error) {
+                        await refreshInvitations().catch(() => {});
+                        if (!signal.aborted) inviteStatus.textContent = error.message;
                     }
                     inviteForm.addEventListener('submit', async event => {
                         event.preventDefault();
@@ -231,7 +257,7 @@ export function wireConferenceSetup() {
                             await refreshInvitations();
                             inviteStatus.textContent = invitationStatus(created);
                         } catch (error) {
-                            if (!signal.aborted) inviteStatus.textContent = error.message;
+                            await showInvitationError(error);
                         } finally {
                             button.disabled = false;
                         }
@@ -263,13 +289,39 @@ export function wireConferenceSetup() {
             const sourcePaper = continuationForm.elements.paperId;
             const nominate = continuationForm.querySelector('button');
             nominate.disabled = true;
+            let continued = new Map();
+            let papers = [];
+
+            // The import itself never holds an abstract, PDF or claim, so a paper being
+            // continued shows what its native submission still lacks.
+            function showPapers() {
+                const open = papers.filter(paper => !continued.has(paper.paperId));
+                sourcePaper.replaceChildren(...open.map(paper =>
+                    new window.Option(`${paper.sourceSubmissionId ?? paper.paperId} · ${paper.title}`, String(paper.paperId))));
+                nominate.disabled = !sourcePaper.value;
+                paperList.replaceChildren(...papers.map(paper => {
+                    const active = continued.get(paper.paperId);
+                    const state = active ?? paper;
+                    const missing = [
+                        state.missingAbstract && 'Abstract',
+                        state.missingPdf && 'PDF (Research Papers)',
+                        !state.verifiedAuthorClaim && 'Verified author claim'
+                    ].filter(Boolean);
+                    const item = document.createElement('li');
+                    item.textContent = `Source ${paper.sourceSubmissionId ?? paper.paperId} · ${paper.title}${active ? ` · ${active.status}` : ''} · Missing: ${missing.join(', ') || 'None'}`;
+                    return item;
+                }));
+            }
 
             async function loadContinuations() {
                 const rows = await send(continuationPath, signal);
+                continued = new Map(rows.filter(row => ['nominated', 'claimed', 'linked'].includes(row.status))
+                    .map(row => [row.paperId, row]));
+                showPapers();
                 continuationList.replaceChildren();
                 for (const item of rows) {
                     const row = document.createElement('li');
-                    row.textContent = `${item.title || 'Imported paper ' + item.paperId} · ${item.track === 'research' ? 'Research Papers' : 'Invited Demos'} · ${item.status} `;
+                    row.textContent = `${item.title || 'Imported paper ' + item.paperId} · ${item.track === 'research' ? 'Research Papers' : 'Invited Demos'} · ${item.status}${item.nativeStatus === 'withdrawn' ? ' · withdrawn by the author' : ''} `;
                     if (item.status === 'claimed') {
                         const confirm = document.createElement('button');
                         confirm.type = 'button';
@@ -327,28 +379,15 @@ export function wireConferenceSetup() {
                 }
             });
             async function loadReadiness() {
-                paperList.replaceChildren();
-                sourcePaper.replaceChildren();
-                nominate.disabled = true;
+                papers = [];
+                showPapers();
                 if (!edition.value) return;
                 edition.disabled = true;
                 readinessStatus.textContent = 'Checking imported submissions…';
                 try {
                     const result = await send(`${readinessPath}/${edition.value}`, signal);
-                    sourcePaper.replaceChildren(...result.papers.map(paper =>
-                        new window.Option(`${paper.sourceSubmissionId ?? paper.paperId} · ${paper.title}`, String(paper.paperId))));
-                    nominate.disabled = !sourcePaper.value;
-                    for (const paper of result.papers) {
-                        const item = document.createElement('li');
-                        const missing = [
-                            paper.missingAbstract && 'Abstract',
-                            paper.missingPdf && 'PDF (Research Papers)',
-                            !paper.verifiedAuthorClaim && 'Verified author claim'
-                        ].filter(Boolean);
-                        const source = paper.sourceSubmissionId ?? paper.paperId;
-                        item.textContent = `Source ${source} · ${paper.title} · Missing: ${missing.join(', ') || 'None'}`;
-                        paperList.append(item);
-                    }
+                    papers = result.papers;
+                    showPapers();
                     readinessStatus.textContent = result.truncated
                         ? 'Showing the first 100 visible imported submissions.'
                         : `${result.papers.length} visible imported submissions. No account access is granted by this preview.`;
@@ -399,7 +438,9 @@ export function wireConferenceSetup() {
                 send('/draft-workspaces', signal), send('/drafts', signal)
             ]);
             workspace.replaceChildren(...workspaces.map(item => new window.Option(item.name, item.id)));
+            const previous = draftSelect.value;
             draftSelect.replaceChildren(...drafts.map(item => new window.Option(`${item.name} (${item.year})`, item.id)));
+            if (drafts.some(item => item.id === previous)) draftSelect.value = previous;
             createForm.hidden = !workspaces.length;
             draftLabel.hidden = !drafts.length;
             status.textContent = workspaces.length ? '' : 'Workspace administrator access is required.';

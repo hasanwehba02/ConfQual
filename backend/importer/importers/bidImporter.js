@@ -13,11 +13,12 @@ async function importBidsForSheet(sheet, edition, context = {}) {
         dto.bid = String(dto.bid).trim();
         return dto;
     };
-    const { imported, skipped } = await importPaperParticipantRows(
+    const { counts } = await importPaperParticipantRows(
         sheet, edition.id, context, mapRow, bidRepository.bulkCreateBids, 1, mapBid.MEMBER_HEADERS
     );
-    console.log(`Imported bids: ${imported}`);
-    console.log(`Skipped bid rows: ${skipped}`);
+    console.log(`Imported bids: ${counts.stored}`);
+    console.log(`Skipped bid rows: ${counts.skipped}`);
+    return { bids: counts };
 }
 
 async function importBids(edition, context = {}) {
@@ -28,11 +29,11 @@ async function importBids(edition, context = {}) {
     ];
     const sheet = findWorksheet(workbook, candidateSheets);
     if (sheet) {
-        await importBidsForSheet(sheet, edition, context);
+        const counts = await importBidsForSheet(sheet, edition, context);
         console.log('Bids imported successfully.\n');
-    } else {
-        console.log("No bids sheet found. Skipping.\n");
+        return counts;
     }
+    console.log("No bids sheet found. Skipping.\n");
 }
 
 module.exports = importBids;

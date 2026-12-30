@@ -94,10 +94,10 @@ async function getPapersList(filters = {}, editionId = null) {
 function buildNormalizationCTEs() {
     return `
         ReviewerStats AS (
-            SELECT r.participant_id, AVG(r.total_score) as rev_mean, STDDEV_SAMP(r.total_score) as rev_std, COUNT(r.id) as rev_count
+            SELECT r.participant_id, AVG(r.total_score) as rev_mean, STDDEV_SAMP(r.total_score) as rev_std, COUNT(r.total_score) as rev_count
             FROM review r JOIN paper p ON r.paper_id = p.id
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
-            GROUP BY r.participant_id HAVING COUNT(r.id) >= 3 AND STDDEV_SAMP(r.total_score) > 0
+            GROUP BY r.participant_id HAVING COUNT(r.total_score) >= 3 AND STDDEV_SAMP(r.total_score) > 0
         ),
         ConfStats AS (
             SELECT AVG(r.total_score) as conf_mean, STDDEV_SAMP(r.total_score) as conf_std

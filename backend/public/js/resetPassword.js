@@ -1,4 +1,4 @@
-import { getSupabase } from './auth.js';
+import { authMessage, getSupabase, isTransient } from './auth.js';
 import { recoveryFactor, recoveryTokens } from './recovery.mjs';
 
 const description = document.getElementById('recovery-description');
@@ -16,7 +16,7 @@ async function initialize() {
         description.textContent = 'This reset link is invalid or has expired. Request a new link.';
         return;
     }
-    const supabase = await getSupabase();
+    const supabase = await getSupabase({ persist: false });
     const { data, error } = await supabase.auth.setSession(tokens);
     if (error || !data.session) throw error || new Error('Reset session unavailable');
     const factors = await supabase.auth.mfa.listFactors();
@@ -63,8 +63,10 @@ mfaForm.addEventListener('submit', async (event) => {
         const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assurance.error || assurance.data.currentLevel !== 'aal2') throw new Error('MFA verification failed');
         showPasswordForm();
-    } catch {
-        message.textContent = 'Authenticator verification failed. Try again.';
+    } catch (error) {
+        message.textContent = error.status === 429
+            ? authMessage(error)
+            : 'Authenticator verification failed. Try again.';
         mfaForm.elements.code.value = '';
         mfaForm.elements.code.focus();
     } finally {
@@ -86,8 +88,10 @@ form.addEventListener('submit', async (event) => {
         const supabase = await getSupabase();
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
-    } catch {
-        message.textContent = 'The password could not be updated. Please try again.';
+    } catch (error) {
+        message.textContent = error.status === 429 || ['same_password', 'weak_password'].includes(error.code)
+            ? authMessage(error)
+            : 'The password could not be updated. Try again, or request a new reset link.';
         submit.disabled = false;
         return;
     }
@@ -116,6 +120,8 @@ async function closeRecoverySession() {
 
 signoutRetry.addEventListener('click', closeRecoverySession);
 
-initialize().catch(() => {
-    description.textContent = 'This reset link is invalid or has expired. Request a new link.';
+initialize().catch(error => {
+    description.textContent = isTransient(error)
+        ? 'The sign-in service could not be reached to check this link. Wait a few minutes, then request a new link.'
+        : 'This reset link is invalid or has expired. Request a new link.';
 });

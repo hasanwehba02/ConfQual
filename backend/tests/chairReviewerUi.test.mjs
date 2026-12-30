@@ -207,3 +207,43 @@ test('closing and reopening during a paper response cannot render stale data', a
     assert.equal(elements.get('chair-paper-title').textContent, 'Current paper');
     assert.equal(elements.get('chair-paper-abstract').textContent, 'new');
 });
+
+test('chair invitations name the conference and role, and reload after an accept or a refusal', async () => {
+    const elements = new Map(); let refuse = true;
+    let rows = [{ id: 'invite-2', draft_id: 'draft-2', name: 'Second', year: 2027, status: 'pending', expires_at: '2027-01-01T00:00:00.000Z' }];
+    const conferences = [{ draft_id: 'draft-1', name: 'First', year: 2027, role: 'lead_chair' }];
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
+        if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => rows };
+        if (url.endsWith('/conferences')) return { ok: true, json: async () => conferences };
+        if (init.method === 'POST' && refuse) {
+            rows = [];
+            return { ok: false, status: 409, json: async () => ({ error: 'Ask the chair for a new one.' }) };
+        }
+        if (init.method === 'POST') {
+            rows = [{ ...rows[0], status: 'accepted' }];
+            conferences.push({ draft_id: 'draft-2', name: 'Second', year: 2027, role: 'chair' });
+            return { ok: true, status: 204 };
+        }
+        return { ok: true, json: async () => [] };
+    } };
+    vm.runInNewContext(`${source}\nglobalThis.wireChairPortal = wireChairPortal;`, context); context.wireChairPortal();
+    const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+    const list = elements.get('chair-invitations');
+    const offer = rows;
+    elements.get('chair-portal-btn').handlers.click(); await settle();
+    assert.match(list.children[0].textContent, /^Second \(2027\) · Assisting chair · Pending, expires /);
+    list.children[0].children[0].handlers.click(); await settle();
+    assert.match(list.textContent, /No chair invitations/);
+    assert.equal(elements.get('chair-portal-status').textContent, 'Ask the chair for a new one.');
+
+    refuse = false; rows = offer;
+    elements.get('chair-portal-btn').handlers.click(); await settle();
+    list.children[0].children[0].handlers.click(); await settle();
+    assert.equal(list.children[0].textContent.trim(), 'Second (2027) · Assisting chair · Accepted, access active');
+    assert.equal(elements.get('chair-conference').value, 'draft-2', 'the accepted conference is selected');
+    assert.equal(elements.get('chair-portal-status').textContent, 'You are now an assisting chair of Second (2027).');
+    elements.get('chair-portal-btn').handlers.click(); await settle();
+    assert.equal(elements.get('chair-conference').value, 'draft-2', 'and stays selected on reopening');
+});

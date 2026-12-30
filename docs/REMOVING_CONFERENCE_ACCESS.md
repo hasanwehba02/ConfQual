@@ -13,8 +13,8 @@ not name or email, so confirm the ID with the person or your operator first.
 1. **Conference role.** Open **Members**, choose the conference, and select
    **Remove** next to the account. This ends chair or viewer access immediately.
 2. **Assisting chair.** Open **Conference setup** and the published edition. In the
-   chair invitations list, select **Revoke invitation** next to their entry, even
-   if it says *accepted*. Only the lead chair can do this.
+   chair invitations list, select **Revoke chair access** next to their entry, or
+   **Revoke invitation** if it is still pending. Only the lead chair can do this.
 3. **Reviewer.** Open **Chair submissions**, choose the conference, and select
    **Revoke reviewer access** next to the person, once for each track. They lose
    access to their assigned papers and PDFs immediately.

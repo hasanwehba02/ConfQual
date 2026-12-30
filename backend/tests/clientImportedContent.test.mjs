@@ -28,6 +28,12 @@ test('awards and quality profile escape imported names, titles, topics, and coun
     papers.onclick({ target: { closest: () => ({ dataset: { index: '0' } }) } });
     assert.deepEqual(calls, [['reviewer', 7, `${payload} Reviewer`], ['paper', 8]]);
 
+    const quoted = `Title" onmouseover="alert(1)${payload}`;
+    context.renderAwardsTab({ sessionClusters: { [payload]: [{ id: 9, title: quoted }] } });
+    const [cluster] = nodes.get('session-clusters-container').children;
+    assert.doesNotMatch(cluster.innerHTML, /<img|" onmouseover=/i);
+    assert.match(cluster.innerHTML, /<h4[^>]*>&lt;img/);
+
     context.renderQualityProfile({
         compatibilityStatement: '', selectivity: { acceptanceRate: 0, rank: '' }, rigor: { avgReviewsPerPaper: 0 },
         internationalization: { internationalPercentage: 0, domesticCount: 1, internationalCount: 0, totalCountries: 1, domesticCountry: payload },

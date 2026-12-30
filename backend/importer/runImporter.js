@@ -13,6 +13,8 @@ const client = require("../config/database");
 const paperRepository = require("../repositories/paperRepository");
 const participantRepository = require("../repositories/participantRepository");
 
+const { getMissingAuthors } = require("../repositories/analytics/integrityQueries");
+const { authorSheetState, authorWarning } = require("../utils/authorWarning");
 const { runWithFileContext } = require("./workbookReader");
 
 async function runImporter(filePath, meta = {}, layout, options = {}) {
@@ -25,7 +27,8 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
     };
     const executeImport = async () => {
         console.log("Starting ConfQual import...\n");
-        
+        let sheetName = 'Submissions';
+
         try {
             const result = await client.withTransaction(async () => {
                 checkpoint();
@@ -58,8 +61,10 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
                     );
                 }
                 checkpoint();
+                sheetName = 'Program committee';
                 const context = { members: new Map(), deferSentiment: true };
-                await importProgramCommittee(conference, context);
+                const sheets = { ...await importProgramCommittee(conference, context) };
+                sheetName = 'Authors';
                 const summary = await importAuthors(conference, layout);
 
                 // Build shared lookup maps ONCE after foundational tables are populated.
@@ -67,10 +72,12 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
                 context.paperMap = await paperRepository.getIdMap(conference.id);
                 context.participantMap = await participantRepository.getParticipantIdMap(conference.id);
 
-                for (const importer of [importAssignments, importBids, importConflicts, importReviews,
-                    importComments, importMetaReviews, importTopics]) {
+                for (const [name, importer] of [['Assignments', importAssignments], ['Bids', importBids],
+                    ['Conflicts', importConflicts], ['Reviews', importReviews], ['Comments', importComments],
+                    ['Metareviews', importMetaReviews], ['Topics', importTopics]]) {
                     checkpoint();
-                    await importer(conference, context);
+                    sheetName = name;
+                    Object.assign(sheets, await importer(conference, context));
                 }
                 checkpoint();
                 const { rows: [counts] } = await client.query(
@@ -86,10 +93,22 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
                         (SELECT count(*)::int FROM meta_review m JOIN paper p ON p.id = m.paper_id WHERE p.edition_id = $1) AS metareviews`,
                     [conference.id]
                 );
+                // Compare, Shared conferences and the dashboard count current reviews only.
+                const { rows: [{ deletedPapers, ...reviews }] } = await client.query(
+                    `SELECT
+                        (count(r.id) FILTER (WHERE NOT r.is_superseded AND NOT p.is_deleted))::int AS current,
+                        (count(r.id) FILTER (WHERE r.is_superseded))::int AS superseded,
+                        (count(r.id) FILTER (WHERE NOT r.is_superseded AND p.is_deleted))::int AS "onDeletedPapers",
+                        (count(DISTINCT p.id) FILTER (WHERE p.is_deleted))::int AS "deletedPapers"
+                     FROM paper p LEFT JOIN review r ON r.paper_id = p.id WHERE p.edition_id = $1`,
+                    [conference.id]
+                );
+                const missingAuthors = await getMissingAuthors(conference.id);
                 const reconciliation = {
                     editionId: conference.id,
                     authorSummary: summary,
-                    reconciliation: { totals: counts, authors: summary }
+                    reconciliation: { totals: counts, authors: summary, reviews, deletedPapers, sheets,
+                        authorWarning: authorWarning({ ...missingAuthors, sheet: authorSheetState(summary) }) }
                 };
                 checkpoint();
                 if (options.beforeCommit) await options.beforeCommit(reconciliation);
@@ -100,11 +119,17 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
                 const { scheduleImportedSentiment } = require('../services/sentimentJobs');
                 scheduleImportedSentiment(workspaceId, result.editionId);
             } catch (error) {
-                console.error('Could not schedule post-import sentiment analysis', error);
+                console.error('Could not schedule post-import sentiment analysis:', error?.code || error?.name);
             }
             return result;
         } catch (error) {
             console.error("\nImport failed");
+            // PostgreSQL class 22: a cell holds a number, date or text the column cannot store.
+            if (/^22/.test(error.code)) {
+                const { ImportFormatError } = require('../utils/appError');
+                throw new ImportFormatError(`The ${sheetName} sheet has a value that cannot be stored. ` +
+                    'Check its numbers and dates, then upload the workbook again. No conference data was saved.');
+            }
             throw error;
         }
     };

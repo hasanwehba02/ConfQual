@@ -21,10 +21,13 @@ async function importProgramCommittee(edition, context) {
     // --- Step 1: Parse all rows first ---
     const seenIds = new Set();
     const members = [];
+    let populated = 0;
     let skipped = 0;
 
     for (let i = 2; i <= sheet.rowCount; i++) {
         const row = sheet.getRow(i);
+        if (!row.hasValues) continue;
+        populated++;
         const member = mapProgramCommitteeMember(row, edition.id, columns.role, columns);
 
         if (!member.externalPersonId) { skipped++; continue; }
@@ -41,7 +44,7 @@ async function importProgramCommittee(edition, context) {
         console.log(`Imported program committee members: 0`);
         console.log(`Skipped rows: ${skipped}`);
         console.log("Program committee imported successfully.\n");
-        return;
+        return { programCommittee: { rows: populated, stored: 0, skipped } };
     }
 
     // --- Step 2: Bulk find-or-create researchers (2 queries for email rows, 1 per no-email row) ---
@@ -72,8 +75,11 @@ async function importProgramCommittee(edition, context) {
     const participantByExtId = await participantRepository.bulkFindOrCreateParticipants(participantItems);
     // participantByExtId: externalPersonId → participant row
 
+    const names = new Map(members.map(m => [m.externalPersonId, `${m.firstName ?? ''} ${m.lastName ?? ''}`]));
     for (const [number, person] of personByMember) {
-        if (participantByExtId.has(person)) context.members.set(number, participantByExtId.get(person).id);
+        if (participantByExtId.has(person)) {
+            context.members.set(number, { participantId: participantByExtId.get(person).id, name: names.get(person) });
+        }
     }
 
     // --- Step 4: Bulk upsert evaluator roles (1 query) ---
@@ -96,6 +102,7 @@ async function importProgramCommittee(edition, context) {
     console.log(`Imported program committee members: ${imported}`);
     console.log(`Skipped rows: ${skipped}`);
     console.log("Program committee imported successfully.\n");
+    return { programCommittee: { rows: populated, stored: imported, skipped } };
 }
 
 function mapRole(role) {
