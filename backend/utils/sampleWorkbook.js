@@ -13,6 +13,20 @@ const praise = ['The problem is important and clearly motivated.', 'The method i
 const criticism = ['The contribution over earlier work is unclear.', 'The evaluation is weak and uses very little data.', 'The method has serious flaws and key steps are missing.', 'The paper is hard to follow and the claims are not supported.', 'The results are not convincing and cannot be repeated.'];
 const neutral = ['The authors should describe the setup in more detail.', 'A discussion of the limits of the approach would help the reader.', 'Figure 2 needs a longer caption and larger labels.', 'Please explain how the parameters were chosen.', 'The final section could say more about future work.'];
 
+// The first row of each sheet the importer reads.
+const headers = {
+    'Submissions': ['#', 'Title', 'Authors', 'Submitted', 'Last updated', 'Form', 'Keywords', 'Decision'],
+    'Program committee': ['#', 'Person #', 'First name', 'Last name', 'Email', 'Country', 'Affiliation', 'Role'],
+    'Authors': ['Submission #', 'First name', 'Last name', 'Email', 'Country', 'Affiliation', 'Person #', 'Corresponding?'],
+    'Submission assignment': ['Member #', 'Submission #'],
+    'Bids': ['Member #', 'Submission #', 'Bid'],
+    'Conflicts of interest': ['Member #', 'Submission #'],
+    'Reviews': ['#', 'Submission #', 'Member #', 'Member name', 'Review #', 'Version', 'Review', 'Scores', 'Total score'],
+    'Comments': ['Submission #', 'Member #', 'Member name', 'Comment', 'Date', 'Time'],
+    'PC topics': ['Member #', 'Member name', 'Topic'],
+    'Submission topics': ['Submission #', 'Topic']
+};
+
 const PAPERS = 40;
 const REVIEWERS = 18;
 const HARSH = 4; // scores two points below the others
@@ -48,43 +62,54 @@ function sampleWorkbook(year) {
     };
 
     add('Submissions', [
-        ['#', 'Title', 'Authors', 'Submitted', 'Last updated', 'Form', 'Keywords', 'Decision'],
+        headers['Submissions'],
         ...papers.map(paper => [paper.id, paper.title, null, `${year}-01-${String(1 + paper.id % 27).padStart(2, '0')} 12:00`, null, null, null,
             paper.quality > 0.4 ? 'accept' : 'reject'])
     ]);
     add('Program committee', [
-        ['#', 'Person #', 'First name', 'Last name', 'Email', 'Country', 'Affiliation', 'Role'],
+        headers['Program committee'],
         ...first.map((_, i) => reviewer(i)).map((person, i) => [person.id, person.id, person.first, person.last, address(person), countries[i % countries.length],
             `Example University ${1 + i % 6}`, i === 0 ? 'chair' : i < 4 ? 'senior PC member' : 'PC member'])
     ]);
     add('Authors', [
-        ['Submission #', 'First name', 'Last name', 'Email', 'Country', 'Affiliation', 'Person #', 'Corresponding?'],
+        headers['Authors'],
         ...papers.flatMap(paper => [0, 1].map(k => {
             const person = { first: `Author${(paper.id * 2 + k) % 60 + 1}`, last: 'Invented' };
             return [paper.id, person.first, person.last, address(person), countries[(paper.id + k) % countries.length], `Example Institute ${paper.id % 8 + 1}`,
                 100 + (paper.id * 2 + k) % 60, k ? 'no' : 'yes'];
         }))
     ]);
-    add('Submission assignment', [['Member #', 'Submission #'], ...work.map(({ paper, person }) => [person + 1, paper.id])]);
-    add('Bids', [['Member #', 'Submission #', 'Bid'], ...work.map(({ paper, person }) => [person + 1, paper.id, pick(['yes', 'yes', 'maybe', 'no'])])]);
+    add('Submission assignment', [headers['Submission assignment'], ...work.map(({ paper, person }) => [person + 1, paper.id])]);
+    add('Bids', [headers['Bids'], ...work.map(({ paper, person }) => [person + 1, paper.id, pick(['yes', 'yes', 'maybe', 'no'])])]);
     // Two people were assigned a paper they have a conflict with.
-    add('Conflicts of interest', [['Member #', 'Submission #'], [work[6].person + 1, work[6].paper.id], [work[31].person + 1, work[31].paper.id], [1, 40]]);
+    add('Conflicts of interest', [headers['Conflicts of interest'], [work[6].person + 1, work[6].paper.id], [work[31].person + 1, work[31].paper.id], [1, 40]]);
     add('Reviews', [
-        ['#', 'Submission #', 'Member #', 'Member name', 'Review #', 'Version', 'Review', 'Scores', 'Total score'],
+        headers['Reviews'],
         ...work.filter(item => !missing(item)).map((item, i) => {
             const value = item.paper.id === 12 ? -2 : score(item);
             return [i + 1, item.paper.id, item.person + 1, null, item.k + 1, 1, text(value, item), null, value];
         })
     ]);
     add('Comments', [
-        ['Submission #', 'Member #', 'Member name', 'Comment', 'Date', 'Time'],
+        headers['Comments'],
         ...work.filter(({ paper }) => paper.id % 4 === 1 && paper.id !== 5).map(({ paper, person }) => [paper.id, person + 1, null,
             'I read the other reviews and would like to discuss the evaluation.', `${year}-03-05`, '10:30:00'])
     ]);
-    add('PC topics', [['Member #', 'Member name', 'Topic'],
+    add('PC topics', [headers['PC topics'],
         ...Array.from({ length: REVIEWERS }, (_, i) => [0, 1, 2].map(k => [i + 1, null, topics[(i + k) % topics.length]])).flat()]);
-    add('Submission topics', [['Submission #', 'Topic'], ...papers.map(paper => [paper.id, topics[paper.topic]])]);
+    add('Submission topics', [headers['Submission topics'], ...papers.map(paper => [paper.id, topics[paper.topic]])]);
     return workbook;
 }
 
-module.exports = { sampleWorkbook };
+// An empty workbook with those sheets, for a conference that has no EasyChair export.
+function templateWorkbook() {
+    const workbook = new ExcelJS.Workbook();
+    for (const [name, header] of Object.entries(headers)) {
+        const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
+        sheet.addRow(header).font = { bold: true };
+        sheet.columns.forEach(column => { column.width = 18; });
+    }
+    return workbook;
+}
+
+module.exports = { sampleWorkbook, templateWorkbook };

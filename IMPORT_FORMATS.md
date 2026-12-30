@@ -14,6 +14,10 @@ ConfQual supports the EasyChair XLSX layout described here. Verification covers 
 - **Chairs and admins** is the default visibility. **Workspace members** also includes viewers. Paper Explorer displays the permitted fields as columns and offers a **Contains** filter. Its CSV exports the displayed rows and permitted columns. Anonymized workspaces and support sessions omit custom fields. Reimporting a field with the same name replaces its values for that edition.
 - Workbook writes run in one PostgreSQL transaction. A failed import rolls them back. An existing paper in the same edition is matched by submission ID, and the import updates its decision category. An existing paper–author link is counted as a duplicate and left as stored.
 
+## Without an EasyChair export
+
+Download the empty template from the upload panel (`/import-template.xlsx`), fill it in and import it like an export. Only `Submissions` with a number and a title for each paper is required; leave the sheets you do not need empty. Use the same member number for a person in every sheet. Scores are numbers, and a conflict is one row with a member number and a submission number.
+
 ## Repeat, failure, and cancellation policy
 
 - ConfQual records the original file name, SHA-256 source fingerprint, requested conference metadata, mapping signature, timestamps, status, and final reconciliation inside the owning workspace. Temporary workbooks are removed after processing. **Purge Data** clears import history for that workspace along with conference data.

@@ -15,6 +15,8 @@ const { requireAuth, createPrivilegedMfaMiddleware } = require('./middleware/aut
 const { requireWorkspace } = require('./middleware/workspace');
 const { createSupportWorkspaceMiddleware } = require('./middleware/supportWorkspace');
 const { useSample } = require('./services/sampleConference');
+const { asyncHandler, errorHandler } = require('./middleware/errorHandler');
+const { templateWorkbook } = require('./utils/sampleWorkbook');
 
 // One proxy address or subnet. A very wide subnet would trust forwarding headers from anyone, and
 // IPv6 ranges that start with zeros include every IPv4 address.
@@ -98,6 +100,9 @@ function createApp({
         res.sendFile('index.html', { root: path.join(__dirname, 'public') });
     });
     app.use(express.static(path.join(__dirname, 'public')));
+    app.get('/import-template.xlsx', asyncHandler(async (_req, res) => {
+        res.attachment('confqual-import-template.xlsx').send(Buffer.from(await templateWorkbook().xlsx.writeBuffer()));
+    }));
     app.get('/import-formats', (_req, res) => {
         res.type('text/plain').sendFile('IMPORT_FORMATS.md', { root: path.join(__dirname, '..') });
     });
@@ -120,7 +125,6 @@ function createApp({
         res.status(404).sendFile('404.html', { root: path.join(__dirname, 'public') });
     });
 
-    const { errorHandler } = require('./middleware/errorHandler');
     app.use(errorHandler);
 
     return app;
