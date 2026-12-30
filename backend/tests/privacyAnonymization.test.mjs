@@ -63,6 +63,16 @@ test('maskNames: privacy and anonymization verification', async (t) => {
         assert.ok(!JSON.stringify(result[0]).includes('Brown'));
     });
 
+    await t.test('masks the names that link a member and a subreviewer', () => {
+        const settings = { is_anonymized: true, anonymization_prefix: 'P' };
+        const [row] = maskNames([{
+            id: 5, first_name: 'Ada', last_name: 'Stone', parent_participant_id: 9,
+            parent_first_name: 'Kim', parent_last_name: 'Rivers', sub_reviewer_names: 'Omar Fields'
+        }], settings, 'id');
+        assert.equal(row.parent_first_name, 'P_Reviewer_9');
+        assert.doesNotMatch(JSON.stringify(row), /Ada|Stone|Kim|Rivers|Omar|Fields/);
+    });
+
     await t.test('masks compound reviewer fields (reviewer_name, reviewer_email)', () => {
         const rawRows = [
             {

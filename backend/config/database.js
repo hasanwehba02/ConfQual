@@ -111,12 +111,32 @@ const clientProxy = new Proxy(pool, {
                         await applyWorkspaceScope(connection, parentStore.workspaceId);
                     }
                     const store = { ...parentStore, client: connection };
-                    const result = await als.run(store, () => callback(connection));
+                    const enterWorkspace = async workspaceId => {
+                        await applyWorkspaceScope(connection, workspaceId);
+                        store.workspaceId = workspaceId;
+                    };
+                    const result = await als.run(store, () => callback(connection, enterWorkspace));
                     await connection.query('COMMIT');
                     return result;
                 } catch (err) {
                     await connection.query('ROLLBACK');
                     throw err;
+                } finally {
+                    connection.release();
+                }
+            };
+        }
+        if (prop === 'withUnscopedServiceTransaction') {
+            return async function (callback) {
+                const connection = await target.connect();
+                try {
+                    await connection.query('BEGIN');
+                    const result = await als.run({ client: connection }, () => callback(connection));
+                    await connection.query('COMMIT');
+                    return result;
+                } catch (error) {
+                    await connection.query('ROLLBACK');
+                    throw error;
                 } finally {
                     connection.release();
                 }

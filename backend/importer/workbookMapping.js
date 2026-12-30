@@ -195,15 +195,18 @@ function personIdentity({ firstName, lastName, email }) {
     const address = normalize(email);
     return {
         name: first && last ? `${first} ${last}` : '',
+        last,
         email: address === 'hidden' ? '' : address
     };
 }
 
 function committeeIdentities(workbook) {
     const identities = new Map();
-    workbook.getWorksheet('Program committee')?.eachRow((row, number) => {
+    const sheet = workbook.getWorksheet('Program committee');
+    const columns = sheet && mapCommitteeMember.committeeColumns(sheet);
+    sheet?.eachRow((row, number) => {
         if (number < 2) return;
-        const member = mapCommitteeMember(row);
+        const member = mapCommitteeMember(row, null, columns.role, columns);
         const id = externalId(member.externalPersonId);
         if (id && !identities.has(id)) identities.set(id, personIdentity(member));
     });
@@ -213,6 +216,8 @@ function committeeIdentities(workbook) {
 function differentPeople(author, committeeMember) {
     if (author.email && author.email === committeeMember.email) return false;
     if (author.name && committeeMember.name) return author.name !== committeeMember.name;
+    // Some exports leave first names out, so a different last name is the only sign.
+    if (author.last && committeeMember.last && author.last !== committeeMember.last) return true;
     return Boolean(author.email && committeeMember.email);
 }
 
@@ -314,4 +319,4 @@ function inspectWorkbook(workbook, requested = {}) {
     return { preview: { sheets, issues, otherSheets, mapping, canImport }, papers, authorHeaders, conflictingAuthorRows, customFields };
 }
 
-module.exports = { AUTHOR_SHEETS, parseMapping, externalId, chosenAuthorIds, inspectWorkbook, workbookSignature };
+module.exports = { AUTHOR_SHEETS, parseMapping, externalId, chosenAuthorIds, personIdentity, inspectWorkbook, workbookSignature };

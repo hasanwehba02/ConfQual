@@ -173,7 +173,7 @@ test('mapReview reads sub-reviewers only from explicit Subreviewer columns', () 
 });
 
 test('mapReview ignores reviewer identity columns when no Subreviewer headers exist', () => {
-    // conf2-style sheet: column 13 is "Reviewer Person #", NOT a sub-reviewer
+    // Some exports: column 13 is "Reviewer Person #", NOT a sub-reviewer
     const headers = ['#', 'Submission #', 'Member #', 'Member name', 'Number', 'Version', 'Text',
         'Scores', 'Total score', 'Reviewer first name', 'Reviewer last name',
         'Reviewer email', 'Reviewer Person #', 'Date', 'Time', 'Attachment?'];

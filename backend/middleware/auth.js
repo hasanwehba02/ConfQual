@@ -1,7 +1,9 @@
 const { createClient } = require('@supabase/supabase-js');
 const db = require('../config/database');
+const { createActivationProofService } = require('../services/activationProofService');
 
 let supabase;
+const activationProofService = createActivationProofService({ database: db });
 
 function getSupabase() {
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) {
@@ -98,8 +100,10 @@ function hasVerifiedTotp(user) {
     return Array.isArray(user?.amr) && user.amr.some(method => method?.method === 'totp');
 }
 
-function createPrivilegedMfaMiddleware(getSessionFactorId = ({ sessionId, userId }) =>
-    db.getSessionFactorId(sessionId, userId)) {
+function createPrivilegedMfaMiddleware(
+    getSessionFactorId = ({ sessionId, userId }) => db.getSessionFactorId(sessionId, userId),
+    getPinnedFactorId = userId => activationProofService.getPinnedFactorId(userId)
+) {
     return async function requirePrivilegedMfa(req, res, next) {
         if (!['admin', 'chair', 'viewer'].includes(req.workspaceRole)) {
             return res.status(403).json({ error: 'Workspace access required' });
@@ -107,13 +111,24 @@ function createPrivilegedMfaMiddleware(getSessionFactorId = ({ sessionId, userId
         const privileged = ['admin', 'chair'].includes(req.workspaceRole) || req.supportAccess;
         if (!privileged) return next();
 
-        const approvedFactorId = req.authUser?.app_metadata?.confqual_approved_totp_factor_id;
-        if (req.user?.aal !== 'aal2' || !hasVerifiedTotp(req.user) ||
-            typeof approvedFactorId !== 'string' || !approvedFactorId) {
+        if (req.user?.aal !== 'aal2' || !hasVerifiedTotp(req.user)) {
             return res.status(403).json({ error: 'Multi-factor authentication required', code: 'mfa_required' });
         }
 
         try {
+            const trustedSetupApproved = req.authUser?.app_metadata?.confqual_access_approved === true;
+            const metadataFactorId = trustedSetupApproved
+                ? req.authUser?.app_metadata?.confqual_approved_totp_factor_id
+                : null;
+            const databaseFactorId = await getPinnedFactorId(req.user.sub);
+            const hasMetadataFactor = typeof metadataFactorId === 'string' && metadataFactorId;
+            const hasDatabaseFactor = typeof databaseFactorId === 'string' && databaseFactorId;
+            const approvedFactorId = hasMetadataFactor && hasDatabaseFactor && metadataFactorId !== databaseFactorId
+                ? null
+                : (hasMetadataFactor ? metadataFactorId : databaseFactorId);
+            if (typeof approvedFactorId !== 'string' || !approvedFactorId) {
+                return res.status(403).json({ error: 'Multi-factor authentication required', code: 'mfa_required' });
+            }
             const sessionFactorId = await getSessionFactorId({ sessionId: req.user.session_id, userId: req.user.sub });
             if (sessionFactorId !== approvedFactorId) {
                 return res.status(403).json({ error: 'Multi-factor authentication required', code: 'mfa_required' });

@@ -11,3 +11,7 @@ One continuous appearance of the same underlying conference-quality issue. Its f
 ## Action queue event
 
 An immutable history entry recording when an alert occurrence was detected, assigned, resolved, reopened, or cleared.
+
+## Conference membership
+
+An account's staff role for one conference series and its editions. Conference staff roles include lead chair, chair, and viewer.

@@ -1,6 +1,6 @@
 # EasyChair XLSX import format
 
-ConfQual supports the EasyChair XLSX layout described here. Verification covers generated fixtures, a supplied mock workbook, and an anonymized export from EasyChair. The export was verified on November 27, 2026. Compatibility is recorded by layout and verification date.
+ConfQual supports the EasyChair XLSX layout described here. Verification covers generated fixtures, a mock workbook, and an anonymized EasyChair export. Compatibility is recorded by layout, not by EasyChair release.
 
 ## Upload constraints and processing
 
@@ -40,7 +40,7 @@ The sheet name is exact (`Submissions`). Data starts on row 2; the mapper uses p
 | 9 | Notified | no |
 | 10 | Reviews sent | no |
 
-The optional `Deleted` header can be in any column. Values of `yes`, `true`, or `1` mark the paper deleted. Keep other columns in the listed positions when renaming headers. Required headers must be present in row 1. Data rows need a positive integer submission number and a nonblank title. Invalid rows are skipped, and the sheet must contain at least one usable submission. Use the same submission number in every sheet that references the paper. Blank or whitespace-only date cells are stored as missing timestamps.
+The optional `Deleted` header can be in any column. Values of `✔`, `yes`, `true`, or `1` mark the paper deleted. Keep other columns in the listed positions when renaming headers. Required headers must be present in row 1. Data rows need a positive integer submission number and a nonblank title. Invalid rows are skipped, and the sheet must contain at least one usable submission. Use the same submission number in every sheet that references the paper. Blank or whitespace-only date cells are stored as missing timestamps.
 
 ### `Authors`
 
@@ -70,7 +70,7 @@ These sheets are optional. Rows that reference missing papers or people are skip
 
 | Type | Recognized names / primary sheet | Main columns for the documented layout |
 | --- | --- | --- |
-| Program committee | `Program committee` | B–G: person number, first name, last name, email, country, affiliation. Role is read from the `Role` header or column H by default. |
+| Program committee | `Program committee` | A–G: member number, person number, first name, last name, email, country, affiliation. Recognized headers select the column. Role is read from the `Role` header or column H by default. |
 | Assignments | `Assignments`, `Submission assignment`, and variants | A–B: member number, submission number |
 | Bids | Paper bidding / Paper bids / Bids / Bid / bidding variants | A–C: member number, submission number, bid |
 | Conflicts | `Conflicts of interest`, `Conflicts`, and variants | A–B: member number, submission number |
@@ -82,60 +82,34 @@ These sheets are optional. Rows that reference missing papers or people are skip
 
 Reviews store the score fields from the workbook. The import does not infer a scale from form-definition worksheets.
 
+### Member numbers and person numbers
+
+`Program committee` has two number columns: `#` is the committee member number, and `Person #` identifies the person. The two columns can hold the same values for different people.
+
+- `Member #` in assignments, bids, conflicts, reviews, comments, meta-reviews, and PC topics refers to the committee's `#` column.
+- `Person #` in those sheets, author numbers in `Authors`, and `Reviewer Person #` in reviews refer to the committee's `Person #` column.
+- A committee sheet with only one of the two columns uses it for both.
+- Without a `Program committee` sheet, `Member #` rows cannot be matched and are skipped.
+- When a review names a `Reviewer Person #` other than the member's own, that person is stored as the subreviewer.
+- Different person numbers in one edition stay different people when emails are hidden, even with the same name. An email address shared by people with different last names is treated as hidden.
+
 ## Verified fixtures
 
-The [submission and author tests](backend/tests/easyChairImport.test.mjs) and [related sheet tests](backend/tests/easyChairRelatedSheets.test.mjs) generate XLSX files in a temporary directory and import them into PostgreSQL.
+The [submission and author tests](backend/tests/easyChairImport.test.mjs), [member number tests](backend/tests/easyChairMemberNumbers.test.mjs), and [related sheet tests](backend/tests/easyChairRelatedSheets.test.mjs) generate XLSX files in a temporary directory and import them into PostgreSQL.
 
 | Workbook | Expected result |
 | --- | --- |
 | Standard sheets with multilingual text | One paper and two ordered author links, including one corresponding author |
 | Renamed submission headers, reordered author columns, and incomplete rows | One paper, two submission rows skipped, one new author link, one duplicate, and four author rows skipped |
 | Missing title header, unknown sheet, or zero usable submissions | Import fails with a correction message and no committed edition |
+| Committee number columns that overlap but differ, or only one of them | Every related row belongs to the member it names, and author rows to the numbered person |
 | Malformed XLSX | Import fails and leaves no conference data |
 | Related sheets with linked and unlinked rows | Expected assignments, bids, conflicts, reviews, comments, meta-reviews, and topic links are saved with the correct references. Missing references are skipped. Review score values on different scales are preserved. |
-
-## Mock workbook reconciliation
-
-`easychair-gran.xlsx` was imported into disposable PostgreSQL. For each supported sheet, the stored count matched the expected count from the populated source rows and their references.
-
-| Sheet | Populated rows | Stored rows or links | Skipped populated rows |
-| --- | ---: | ---: | ---: |
-| Submissions | 100 | 100 | 0 |
-| Program committee | 78 | 78 | 0 |
-| Authors | 344 | 314 | 30 |
-| Submission assignment | 318 | 229 | 89 |
-| Paper bidding | 932 | 632 | 300 |
-| Conflicts of interests | 156 | 119 | 37 |
-| Reviews | 250 | 178 | 72 |
-| Superseded reviews | 51 | 34 | 17 |
-| Comments | 404 | 314 | 90 |
-| Metareviews | 61 | 45 | 16 |
-| PC topics | 182 | 145 | 37 |
-| Submission topics | 219 | 219 | 0 |
-
-The mock reused 23 committee person numbers for differently named authors, accounting for all 30 unresolved author rows. The related sheets skipped rows with missing paper or person references. Blank workbook padding is excluded from the table. The Authors summary includes 655 blank rows in addition to the populated rows above.
-
-## Anonymized EasyChair export
-
-`conf2_data.xlsx` passed verification on November 27, 2026. The workbook records a July 8, 2026 creation date and identifies Microsoft Excel as the workbook application. The EasyChair release is unrecorded.
-
-| Sheet | Populated rows | Stored rows or links | Skipped populated rows |
-| --- | ---: | ---: | ---: |
-| Submissions | 111 | 111 | 0 |
-| Program committee | 78 | 78 | 0 |
-| Authors | 0 | 0 | 0 |
-| Submission assignment | 314 | 222 | 92 |
-| Paper bidding | 847 | 577 | 270 |
-| Conflicts of interest | 156 | 119 | 37 |
-| Reviews | 250 | 174 | 76 |
-| Superseded reviews | 51 | 33 | 18 |
-| Comments | 404 | 312 | 92 |
-| Metareviews | 61 | 45 | 16 |
-| PC topics | 182 | 140 | 42 |
-| Submission topics | 235 | 235 | 0 |
-
-All 643 skipped rows referenced papers or people absent from the source export. The number of rows with valid source references matched the stored count in every populated supported sheet. The Authors sheet was header-only. Populated author rows are covered by the mock workbook and synthetic fixtures.
 
 ## Limitations
 
 The importer skips optional unrecognized sheets, including workbook form definitions, submission file metadata, and keyphrases. If the submission sheet has another name, rename it to `Submissions` before uploading. Use the preview to select the submission ID and title columns when they differ from the recognized layout. Other fields follow the tables above. ConfQual checks workbook layouts and does not detect EasyChair release versions.
+
+The anonymized EasyChair export had an empty Authors sheet, so author rows are verified with the mock workbook and generated fixtures only. Without author rows, papers have no authors, and reviewers who are also authors cannot be recognised.
+
+Editions imported before `Member #` was matched to the committee's `#` can hold related rows under the wrong person. Uploading the same workbook again returns the earlier report. To correct such an edition, delete it and import the workbook again. Deleting an edition also deletes the work stored with it.

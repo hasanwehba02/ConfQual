@@ -1,5 +1,20 @@
 const nativeFetch = window.fetch.bind(window);
 let clientPromise;
+let supportToken = null;
+
+const supportApiPath = url => url === '/api/analytics' || url.startsWith('/api/analytics/') ||
+    url === '/api/settings' || url.startsWith('/api/settings/');
+
+export function setSupportToken(token) {
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+        throw new Error('Enter a valid support grant token.');
+    }
+    supportToken = token;
+}
+
+export function clearSupportToken() {
+    supportToken = null;
+}
 
 export async function getSupabase() {
     if (!clientPromise) {
@@ -11,7 +26,16 @@ export async function getSupabase() {
                 }
 
                 const config = await response.json();
-                return window.supabase.createClient(config.url, config.publishableKey);
+                // Remove the session left behind by older releases of this app.
+                const storageKey = `sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`;
+                try {
+                    window.localStorage.removeItem(storageKey);
+                } catch {
+                    // The browser may already disallow access to local storage.
+                }
+                return window.supabase.createClient(config.url, config.publishableKey, {
+                    auth: { persistSession: false, detectSessionInUrl: false }
+                });
             });
     }
 
@@ -26,38 +50,29 @@ export async function getSession() {
 }
 
 export async function getWorkspaceAccount(session) {
-    const response = await nativeFetch('/api/auth/me', {
+    const response = await nativeFetch('/api/auth/context', {
         headers: { Authorization: `Bearer ${session.access_token}` }
     });
     const account = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(account.error || 'Unable to verify workspace access');
+    if (account.accessUnavailable) throw new Error('No active conference access. Ask your chair or administrator to set up your access.');
     return account;
 }
 
 export function needsMfa(account) {
-    const verified = account.aal === 'aal2' && account.totpVerified === true;
-    return (account.mfaSetupAuthorized || ['admin', 'chair'].includes(account.role)) && !verified;
+    const verified = account.approvedFactorVerified === true ||
+        (!account.selfServiceActivationPending && !account.trustedSetupApproved &&
+            account.mfaSetupAuthorized && account.aal === 'aal2' && account.totpVerified === true);
+    return (account.mfaSetupAuthorized || account.mfaRequired || ['admin', 'chair'].includes(account.role)) && !verified;
 }
 
-export async function requireSession() {
-    const session = await getSession();
-    if (!session) {
-        window.location.replace('/login.html');
-        return null;
-    }
-    const account = await getWorkspaceAccount(session);
-    if (!account.trustedSetupApproved) {
-        window.location.replace('/mfa.html');
-        return null;
-    }
-    if (needsMfa(account)) {
-        window.location.replace('/mfa.html');
-        return null;
-    }
-    return session;
-}
+// A browser can restore an old document from its back/forward cache with memory intact.
+window.addEventListener('pageshow', event => {
+    if (event.persisted) window.location.reload();
+});
 
 export async function signOut() {
+    clearSupportToken();
     const supabase = await getSupabase();
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
@@ -77,6 +92,10 @@ export function installAuthenticatedFetch() {
         );
         if (session?.access_token) {
             headers.set('Authorization', `Bearer ${session.access_token}`);
+        }
+        const method = (init.method || input.method || 'GET').toUpperCase();
+        if (supportToken && supportApiPath(url) && ['GET', 'HEAD'].includes(method)) {
+            headers.set('x-support-token', supportToken);
         }
 
         const response = await nativeFetch(input, { ...init, headers });

@@ -2,7 +2,7 @@ const client = require("../../config/database");
 const { resolveEditionId, getAnonymizationSettings, maskNames, buildOrderBy, getFilterModes } = require("./helpers");
 
 async function getReviewerQuality(options = {}) {
-    const eid = await resolveEditionId(options.editionId);
+    const eid = await resolveEditionId(options);
     const settings = options.settings || await getAnonymizationSettings(eid);
 
     const values = [eid];
@@ -313,7 +313,7 @@ async function getReviewerDetails(reviewerId, editionId = null) {
         LEFT JOIN evaluator ev ON ev.participant_id = pt.id
         WHERE pt.id = $1 AND ($2::text IS NULL OR pt.edition_id::text = $2)
     `;
-    const reviewerRes = await client.query(query, [reviewerId, editionId || null]);
+    const reviewerRes = await client.query(query, [reviewerId, editionId ?? null]);
     if (reviewerRes.rows.length === 0) return null;
 
     const settings = await getAnonymizationSettings(reviewerRes.rows[0].edition_id);

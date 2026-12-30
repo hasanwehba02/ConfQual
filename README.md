@@ -47,32 +47,64 @@ SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 ```
 
-Create users through Supabase Authentication. Public signup is not exposed by
-ConfQual. Each new user receives a private workspace and becomes its admin.
-Workspace memberships hold `admin`, `chair`, or `viewer` roles.
+Users can create an email/password sign-in identity from ConfQual. Registration
+does not create a workspace or grant a conference role. Access comes from a
+verified conference invitation and its admission rules. Workspace
+administrators are provisioned explicitly with
+`node --env-file=backend/.env backend/scripts/provisionWorkspace.js <auth-user-uuid>`
+from the repository root after the workspace schema is installed, with
+`SUPABASE_SECRET_KEY` set only in that shell. The CLI checks the confirmed Auth identity and
+workspace ownership, then prints a one-hour MFA activation code once for
+handoff through a separate trusted channel. Workspace memberships hold
+`admin`, `chair`, or `viewer` roles. Conference invitation access is separate
+from workspace membership.
 
-Admins, chairs and temporary support users must authenticate with a TOTP
-factor before accessing workspace data. Enable TOTP enrollment and verification
-in the chosen Supabase deployment. Disable public signup at the provider too:
-omitting a signup page does not prevent direct use of its authentication API.
-Every account needs operator-authorized setup and approval before workspace
-access. The backend reads these flags from the current Supabase user record,
-not a potentially stale JWT. The operator-only tool uses Supabase's secret key;
-never add it to Heroku, the browser, or Git. Privileged access requires both
-`aal2`, Supabase's signed `amr` claim for a verified TOTP method, and the
-current session's factor ID matching the exact TOTP factor approved by the
-operator. `DATABASE_URL` must point to the PostgreSQL database for the same
-Supabase project as `SUPABASE_URL`; its base connection role must be able to
-read `auth.sessions` so the backend can verify the active factor. The scoped
-`confqual_app` role does not receive access to Supabase's auth schema.
+ConfQual keeps each browser session in memory. Closing the tab or reloading
+the app requires signing in again.
+
+Invited viewers need no MFA. Chairs, workspace admins, and support operators
+use a short-lived, single-use activation code issued by a live invitation,
+explicit workspace provisioning, or a customer-authorized support grant to
+enroll TOTP without routine operator approval. Support access remains
+time-limited, read-only, and scoped by its grant. Lost-factor recovery stays a
+restricted operator operation with independent identity verification.
+
+Before hosted use, enable the intended email/password signup flow and confirm
+the provider's email confirmation and redirect allowlist in an isolated
+Supabase project. The backend reads current Supabase user metadata and checks
+that the current session used the exact factor pinned in PostgreSQL. The
+operator-only tools use Supabase's secret key; never add it to the browser or
+Git. `DATABASE_URL` must point to the PostgreSQL database for the same Supabase
+project as `SUPABASE_URL`; its base connection role must be able to read
+`auth.sessions` so the backend can verify the active factor. The scoped
+`confqual_app` role does not receive access to Supabase's auth schema or the
+private activation ledger. Provider signup, redirect, session-factor, and
+recovery behavior still require hosted acceptance.
 
 For initial approval, independently verify the person through a previously
 known channel (for example, a phone number confirmed in person). Email access
-alone is not identity verification. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY`
-in your local shell using a secret manager. First authorize setup:
+alone is not identity verification. On macOS, with `SUPABASE_URL` in
+`backend/.env`, start the operator console from the repository root:
 
 ```bash
-node backend/scripts/manageTrustedAuth.js setup <supabase-user-id>
+./operator
+```
+
+The first run prompts for the Supabase secret key and stores it in macOS
+Keychain for that project. Later runs retrieve the saved key and open the
+console in your browser. Run `./operator --reset-key` after replacing the key in
+Supabase. If the browser does not open, use the full loopback link in Terminal.
+
+Select the account and confirm identity to authorize setup. Stay with the user
+as they enroll and verify their authenticator. Refresh the console, select the
+verified authenticator they enrolled, and approve it. Ask the user to sign in
+again. Stop the console with
+Ctrl+C when finished. Treat its launch link as private while it is running.
+
+The Terminal commands remain available if needed. First authorize setup:
+
+```bash
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js setup <supabase-user-id>
 ```
 
 Stay with the identity-verified user through authenticator enrollment and code
@@ -80,17 +112,17 @@ verification. Then list their verified factor IDs and approve the exact factor
 they enrolled:
 
 ```bash
-node backend/scripts/manageTrustedAuth.js factors <supabase-user-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js factors <supabase-user-id>
 
-node backend/scripts/manageTrustedAuth.js approve <supabase-user-id> <verified-totp-factor-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js approve <supabase-user-id> <verified-totp-factor-id>
 ```
 
 If an authenticator is lost, verify the person again through that separate
-channel. This clears access and setup approval and removes any remaining
-factors, including when the lost factor is already absent:
+channel. This clears access and setup approval, cancels unused activation codes, and
+removes any remaining factors, including when the lost factor is already absent:
 
 ```bash
-node backend/scripts/manageTrustedAuth.js recover <supabase-user-id>
+node --env-file=backend/.env backend/scripts/manageTrustedAuth.js recover <supabase-user-id>
 ```
 
 Then repeat `setup`, supervise replacement enrollment, and run `approve` with
@@ -117,13 +149,52 @@ psql "$DATABASE_URL" -f database/migrations/006_submission_custom_fields_up.sql
 psql "$DATABASE_URL" -f database/migrations/007_import_runs_up.sql
 psql "$DATABASE_URL" -f database/migrations/008_chair_action_queue_up.sql
 psql "$DATABASE_URL" -f database/migrations/009_local_sentiment_up.sql
+psql "$DATABASE_URL" -f database/migrations/010_conference_members_up.sql
+psql "$DATABASE_URL" -f database/migrations/011_conference_member_changes_up.sql
+psql "$DATABASE_URL" -f database/migrations/012_conference_invitations_up.sql
+psql "$DATABASE_URL" -f database/migrations/013_conference_drafts_up.sql
+psql "$DATABASE_URL" -f database/migrations/014_draft_track_policies_up.sql
+psql "$DATABASE_URL" -f database/migrations/015_draft_policy_templates_up.sql
+psql "$DATABASE_URL" -f database/migrations/016_native_publications_up.sql
+psql "$DATABASE_URL" -f database/migrations/017_native_author_invitations_up.sql
+psql "$DATABASE_URL" -f database/migrations/018_native_submissions_up.sql
+psql "$DATABASE_URL" -f database/migrations/019_native_chair_access_up.sql
+psql "$DATABASE_URL" -f database/migrations/020_native_import_continuation_up.sql
+psql "$DATABASE_URL" -f database/migrations/021_native_reviewers_up.sql
+psql "$DATABASE_URL" -f database/migrations/022_trusted_activation_proofs_up.sql
+psql "$DATABASE_URL" -f database/migrations/023_invitation_created_at_up.sql
+psql "$DATABASE_URL" -f database/migrations/024_import_conflict_snapshot_up.sql
 ```
 
+To upgrade an existing database, back it up, apply the migrations it is missing
+in order, and only then deploy this version. Sign-in reads tables created by
+migrations 010-022, so deploying first makes every sign-in fail. Accepting
+invitations also needs migration 023, and imports and revoking reviewers need 024. Invitations sent before migration 023 count
+as older than any recorded removal, so a member who was removed and invited again
+before the upgrade needs a new invitation. These migrations have no downgrade scripts. To roll back, redeploy the previous version and leave
+the new tables in place. The previous version requires operator approval for
+everyone, including viewers and people who enrolled with an activation code. It
+does not recognize conference-only access, and it creates an admin workspace for
+anyone who signs in without one. Turn off public signup before rolling back.
+
+The tables added by migrations 010-022 use forced row-level security without
+policies. The base role in `DATABASE_URL` must be able to bypass row-level
+security, as Supabase's `postgres` role can. `confqual_app` cannot read them.
+
+Lead chairs can follow [Removing someone's conference access](docs/REMOVING_CONFERENCE_ACCESS.md).
+
+Removing a workspace admin does not remove a lead-chair role they hold in a
+conference. Delete their `conference_member` rows for that workspace as well,
+and revoke any pending invitations, accepted chair invitations and reviewer
+appointments they hold there, including invitations sent to any other address
+they use. Rows deleted by hand leave no change record, so the app cannot refuse
+those older invitations itself.
+
 The workspace migration preserves existing rows inside a legacy workspace.
-New users receive separate private workspaces; the legacy workspace is never
-assigned automatically. An administrator must explicitly provision membership
-for the intended user after verifying their identity. Run the migration before
-deploying workspace-aware code.
+Ordinary sign-in does not provision new workspaces or memberships. Use
+`node --env-file=backend/.env backend/scripts/provisionWorkspace.js <auth-user-uuid>` only after an
+operator verifies the intended identity. Run the migration before deploying
+workspace-aware code.
 
 The support-access migration adds scoped, temporary support grants and audit
 records. Apply it before using the support API. For an existing database that

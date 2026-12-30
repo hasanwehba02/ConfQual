@@ -34,7 +34,7 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
         discussion: { score: 100, deductions: [] }
     };
 
-    const noRecordedPapers = parseInt(health?.total_papers, 10) === 0;
+    const noRecordedPapers = !parseInt(health?.total_papers, 10);
     if (noRecordedPapers) {
         Object.values(scorecard).forEach((dimension) => {
             dimension.score = null;

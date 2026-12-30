@@ -57,11 +57,22 @@ jobs:
 
     - name: Initialize test database
       run: |
-        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;"
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;"
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/confqual_schema.sql -f ../database/migrations/001_workspaces_up.sql -f ../database/migrations/002_support_access_up.sql -f ../database/migrations/003_preserve_support_audit_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated; GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;"
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/004_revoke_data_api_access_up.sql -f ../database/migrations/005_saved_import_mappings_up.sql -f ../database/migrations/006_submission_custom_fields_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/007_import_runs_up.sql -f ../database/migrations/008_chair_action_queue_up.sql -f ../database/migrations/009_local_sentiment_up.sql -f tests/analytics-fixture.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/010_conference_members_up.sql -f ../database/migrations/011_conference_member_changes_up.sql -f ../database/migrations/012_conference_invitations_up.sql -f ../database/migrations/013_conference_drafts_up.sql -f ../database/migrations/014_draft_track_policies_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/015_draft_policy_templates_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/016_native_publications_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/017_native_author_invitations_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/018_native_submissions_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/019_native_chair_access_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/020_native_import_continuation_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/021_native_reviewers_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/022_trusted_activation_proofs_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/023_invitation_created_at_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/024_import_conflict_snapshot_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF has_table_privilege('anon', 'workspace', 'SELECT') OR has_table_privilege('authenticated', 'workspace', 'SELECT') OR has_function_privilege('anon', 'public.confqual_current_workspace_id()', 'EXECUTE') OR has_function_privilege('authenticated', 'public.confqual_current_workspace_id()', 'EXECUTE') THEN RAISE EXCEPTION 'Supabase Data API roles can access workspace authorization'; END IF; END \$\$;"
       
     - name: Run Tests

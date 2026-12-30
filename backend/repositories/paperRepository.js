@@ -56,4 +56,10 @@ async function getIdMap(editionId) {
     return map;
 }
 
-module.exports = { bulkCreatePapers, getIdMap };
+async function markConflictsIncomplete(paperIds) {
+    if (!paperIds.length) return;
+    await client.query('UPDATE paper SET conflicts_complete = false WHERE id = ANY($1::int[])', [paperIds]);
+}
+
+module.exports = {
+    markConflictsIncomplete, bulkCreatePapers, getIdMap };

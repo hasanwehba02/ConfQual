@@ -1,10 +1,11 @@
+const { getHeaderMap } = require("../../utils/excelHelper");
 const { readWorkbook } = require("../workbookReader");
 const mapAuthor = require("../mappers/authorMapper");
 const researcherRepository = require("../../repositories/researcherRepository");
 const participantRepository = require("../../repositories/participantRepository");
 const paperRepository = require("../../repositories/paperRepository");
 const paperAuthorRepository = require("../../repositories/paperAuthorRepository");
-const { AUTHOR_SHEETS, chosenAuthorIds } = require("../workbookMapping");
+const { AUTHOR_SHEETS, chosenAuthorIds, externalId, personIdentity } = require("../workbookMapping");
 
 async function importAuthors(edition, layout) {
     const workbook = await readWorkbook();
@@ -15,12 +16,7 @@ async function importAuthors(edition, layout) {
     }
     const authorsSheet = workbook.getWorksheet(sheetName);
 
-    const headerMap = {};
-    authorsSheet.getRow(1).eachCell((cell, colNumber) => {
-        if (cell.value) {
-            headerMap[String(cell.value).trim().toLowerCase()] = colNumber;
-        }
-    });
+    const headerMap = getHeaderMap(authorsSheet);
 
     const skipped = {
         blankRow: 0,
@@ -39,24 +35,29 @@ async function importAuthors(edition, layout) {
     const corrCol = optionalHeaders['corresponding?'] || optionalHeaders['corresponding'] || (layout ? null : 8);
 
     const dtos = [];
+    const unmatchedSubmissions = new Set(); // submissions with an author row we cannot attribute
+    let unattributedRow = false; // an author row that could concern any submission
     for (let i = 2; i <= authorsSheet.rowCount; i++) {
         const row = authorsSheet.getRow(i);
         if (!row.hasValues) {
             skipped.blankRow++;
             continue;
         }
+        const mappedIds = layout && chosenAuthorIds(row, layout.preview.mapping.authors);
+        const submissionId = layout ? mappedIds.submissionId : externalId(row.getCell(subCol).value) ?? row.getCell(subCol).value;
         if (layout?.conflictingAuthorRows.has(i)) {
             skipped.conflictingPersonNumber++;
+            unmatchedSubmissions.add(submissionId);
             continue;
         }
-        const mappedIds = layout && chosenAuthorIds(row, layout.preview.mapping.authors);
-        const submissionId = layout ? mappedIds.submissionId : row.getCell(subCol).value;
 
         if (!submissionId) {
             skipped.missingSubmissionId++;
+            unattributedRow = true;
             continue;
         }
 
+        if (!externalId(submissionId)) unattributedRow = true;
         if (submissionId !== previousSubmissionId) {
             authorOrder = 1;
             previousSubmissionId = submissionId;
@@ -66,6 +67,7 @@ async function importAuthors(edition, layout) {
         if (layout) {
             if (!mappedIds.personId) {
                 skipped.missingPersonId++;
+                unmatchedSubmissions.add(submissionId);
                 continue;
             }
             if (!layout.papers.has(submissionId)) {
@@ -102,6 +104,7 @@ async function importAuthors(edition, layout) {
 
     // Bulk find-or-create researchers (2 queries for email rows + 1 per no-email row)
     const researcherItems = uniqueDtos.map(dto => ({
+        externalPersonId: dto.externalPersonId,
         firstName:   dto.firstName,
         lastName:    dto.lastName,
         email:       dto.email,
@@ -109,7 +112,7 @@ async function importAuthors(edition, layout) {
         affiliation: dto.affiliation,
         webPage:     dto.webPage
     }));
-    const researcherMap = await researcherRepository.bulkFindOrCreateResearchers(researcherItems);
+    const researcherMap = await researcherRepository.bulkFindOrCreateResearchers(researcherItems, edition.id);
     // researcherMap: index → researcher
 
     // Bulk find-or-create participants (2 queries)
@@ -136,11 +139,23 @@ async function importAuthors(edition, layout) {
         await participantRepository.bulkCreateAuthorParticipants(participantIds);
     }
 
+    // A person number shared by different people keeps only one of them.
+    const identities = new Map(uniqueDtos.map((dto, i) => [dto.externalPersonId, { ...personIdentity(dto), researcherId: researcherMap.get(i)?.id }]));
+    for (const dto of dtos.filter(row => row.externalPersonId)) {
+        const kept = identities.get(dto.externalPersonId);
+        const { name, last, email } = personIdentity(dto);
+        const samePerson = email && kept.email ? email === kept.email : email === kept.email && name === kept.name && last === kept.last;
+        if (!samePerson || participantByExtId.get(dto.externalPersonId)?.researcher_id !== kept.researcherId) {
+            unmatchedSubmissions.add(dto.externalSubmissionId);
+        }
+    }
+
     // Step 2: Map relations and bulk insert paper_authors
     const relations = [];
     for (const dto of dtos) {
         if (!dto.externalPersonId) {
             skipped.missingPersonId++;
+            unmatchedSubmissions.add(dto.externalSubmissionId);
             continue;
         }
         if (!Object.hasOwn(paperMap, dto.externalSubmissionId)) {
@@ -150,6 +165,7 @@ async function importAuthors(edition, layout) {
         const participantId = participantMap[dto.externalPersonId];
         if (!participantId) {
             skipped.unresolvedParticipant++;
+            unmatchedSubmissions.add(dto.externalSubmissionId);
             continue;
         }
 
@@ -160,6 +176,9 @@ async function importAuthors(edition, layout) {
             corresponding: dto.corresponding
         });
     }
+
+    await paperRepository.markConflictsIncomplete(unattributedRow ? Object.values(paperMap)
+        : [...unmatchedSubmissions].map(number => paperMap[number]).filter(Boolean));
 
     let linksAdded = 0;
     for (let i = 0; i < relations.length; i += chunkSize) {

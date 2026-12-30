@@ -58,16 +58,14 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
                     );
                 }
                 checkpoint();
-                await importProgramCommittee(conference);
+                const context = { members: new Map(), deferSentiment: true };
+                await importProgramCommittee(conference, context);
                 const summary = await importAuthors(conference, layout);
 
                 // Build shared lookup maps ONCE after foundational tables are populated.
                 // All downstream importers receive these maps to avoid redundant SELECT queries.
-                const context = {
-                    paperMap:       await paperRepository.getIdMap(conference.id),
-                    participantMap: await participantRepository.getParticipantIdMap(conference.id),
-                    deferSentiment: true
-                };
+                context.paperMap = await paperRepository.getIdMap(conference.id);
+                context.participantMap = await participantRepository.getParticipantIdMap(conference.id);
 
                 for (const importer of [importAssignments, importBids, importConflicts, importReviews,
                     importComments, importMetaReviews, importTopics]) {

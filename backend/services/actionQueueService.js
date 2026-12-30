@@ -174,13 +174,23 @@ async function listCurrent(editionId) {
 
 async function listAssignees(currentUserId) {
     const { rows } = await db.query(
-        `SELECT user_id, role
-         FROM workspace_member
-         WHERE workspace_id = confqual_current_workspace_id()
-           AND role IN ('admin', 'chair')
-         ORDER BY role, user_id`,
-        []
+        `SELECT user_id, role FROM workspace_member
+         WHERE workspace_id = confqual_current_workspace_id() AND role IN ('admin', 'chair')
+         ORDER BY role, user_id`
     );
+    return formatAssignees(rows, currentUserId);
+}
+
+async function listConferenceAssignees(currentUserId, workspaceId, conferenceId) {
+    const { rows } = await db.query(
+        `SELECT user_id, role FROM conference_member
+         WHERE workspace_id = $1 AND conference_id = $2 AND role IN ('lead_chair', 'chair')
+         ORDER BY role, user_id FOR SHARE`, [workspaceId, conferenceId]
+    );
+    return formatAssignees(rows, currentUserId);
+}
+
+function formatAssignees(rows, currentUserId) {
     return rows.map(row => ({
         userId: row.user_id,
         role: row.role,
@@ -205,7 +215,7 @@ async function assertAssignableMember(client, userId) {
     }
 }
 
-async function transition(id, action, { actorUserId, assigneeUserId } = {}) {
+async function transition(id, action, { actorUserId, assigneeUserId, conferenceAssignees } = {}) {
     const occurrenceId = Number(id);
     if (!Number.isSafeInteger(occurrenceId) || occurrenceId <= 0) {
         throw new ValidationError('A valid action item id is required');
@@ -234,7 +244,13 @@ async function transition(id, action, { actorUserId, assigneeUserId } = {}) {
                 throw new AppError('Reopen this action item before assigning it', 409);
             }
             nextAssignee = assigneeUserId || actorUserId;
-            await assertAssignableMember(client, nextAssignee);
+            if (conferenceAssignees) {
+                if (!conferenceAssignees.some(candidate => candidate.userId === nextAssignee)) {
+                    throw new ValidationError('Assignee must be a chair in this conference');
+                }
+            } else {
+                await assertAssignableMember(client, nextAssignee);
+            }
             nextStatus = 'assigned';
             eventType = 'assigned';
             details = { assigneeUserId: nextAssignee };
@@ -304,6 +320,7 @@ module.exports = {
     getHistory,
     getRuleRevision,
     listAssignees,
+    listConferenceAssignees,
     listCurrent,
     syncCurrentAlerts,
     transition

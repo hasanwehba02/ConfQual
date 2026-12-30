@@ -48,13 +48,13 @@ test('API gates privileged workspaces at AAL1 while leaving enrollment routing a
 
         const admin = await fetch(`${base}/api/analytics/log`, { method: 'POST', headers: { 'x-test-role': 'admin' } });
         assert.equal(admin.status, 403);
-        assert.equal((await admin.json()).code, 'access_pending');
+        assert.equal((await admin.json()).code, 'mfa_required');
 
         const pendingSupport = await fetch(`${base}/api/analytics/log`, {
             headers: { 'x-support-token': 'synthetic-support-token' }
         });
         assert.equal(pendingSupport.status, 403);
-        assert.equal((await pendingSupport.json()).code, 'access_pending');
+        assert.equal((await pendingSupport.json()).code, 'mfa_required');
 
         const approvedAdmin = await fetch(`${base}/api/analytics/log`, { method: 'POST', headers: { 'x-test-role': 'admin', 'x-test-approved': 'true' } });
         assert.equal(approvedAdmin.status, 403);
@@ -74,6 +74,20 @@ test('API gates privileged workspaces at AAL1 while leaving enrollment routing a
         assert.equal(viewer.status, 200);
         const verified = await fetch(`${base}/api/analytics/log`, { method: 'POST', headers: { 'x-test-role': 'admin', 'x-test-aal': 'aal2', 'x-test-approved': 'true' } });
         assert.equal(verified.status, 200);
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+    }
+});
+
+test('sign-in, MFA and import guide pages load from any checkout path', async () => {
+    const server = http.createServer(appModule.createApp());
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+        for (const [page, content] of [['/login.html', /id="login-form"/], ['/mfa.html', /id="mfa-form"/], ['/import-formats', /Submissions/]]) {
+            const response = await fetch(`http://127.0.0.1:${server.address().port}${page}`);
+            assert.equal(response.status, 200, page);
+            assert.match(await response.text(), content);
+        }
     } finally {
         await new Promise(resolve => server.close(resolve));
     }

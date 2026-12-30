@@ -26,7 +26,7 @@ function mapPaper(row, editionId, deletedColIdx = -1, columns) {
         decisionCategory: normalizeDecision(rawDecision),
         notified: notifiedVal === "✔" || notifiedVal === "yes",
         reviewsSent: reviewsSentVal === "✔" || reviewsSentVal === "yes",
-        isDeleted: deleted === 'yes' || deleted === 'true' || deleted === '1'
+        isDeleted: deleted === 'yes' || deleted === 'true' || deleted === '1' || deleted === '✔'
     };
 }
 

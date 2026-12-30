@@ -25,6 +25,7 @@ test('author import reconciles linked, duplicate, and skipped rows', async (t) =
     t.mock.method(participants, 'bulkFindOrCreateParticipants', async (items) => new Map([[items[0].externalPersonId, { id: 20 }]]));
     t.mock.method(participants, 'bulkCreateAuthorParticipants', async () => 1);
     const saveRelations = t.mock.method(paperAuthors, 'bulkCreatePaperAuthors', async () => 1);
+    const incomplete = t.mock.method(papers, 'markConflictsIncomplete', async () => {});
     t.mock.method(console, 'log', () => {});
     const importAuthors = require('../importer/importers/authorImporter');
 
@@ -34,6 +35,7 @@ test('author import reconciles linked, duplicate, and skipped rows', async (t) =
         { paperId: 10, participantId: 20, authorOrder: 1, corresponding: false },
         { paperId: 10, participantId: 20, authorOrder: 4, corresponding: false }
     ]);
+    assert.deepEqual(incomplete.mock.calls[0].arguments[0], [10], 'dropped author rows are recorded');
     assert.deepEqual(summary, {
         rows: 7,
         linksAdded: 1,
