@@ -16,6 +16,8 @@ const { createNativeChairRouter } = require('./nativeChairRoutes');
 const { createNativeReviewerRouter } = require('./nativeReviewerRoutes');
 const { createNativeReviewRouter } = require('./nativeReviewRoutes');
 const { createNativeReviewerPoolRouter } = require('./nativeReviewerPoolRoutes');
+const { createNativeDecisionRouter } = require('./nativeDecisionRoutes');
+const { createNativeDiscussionRouter } = require('./nativeDiscussionRoutes');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 
@@ -319,6 +321,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     router.use(createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
 
     router.get('/drafts/:draftId/tracks/:track/rehearsal', requireCreatorMfa, asyncHandler(async (req, res) => {

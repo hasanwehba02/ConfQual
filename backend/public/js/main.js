@@ -20,6 +20,8 @@ import { wireUploadView } from './uploadView.js';
 import { wireSettingsView } from './settingsView.js';
 import { wireChairPortal } from './chairPortal.js';
 import { wireReviewerPortal } from './reviewerPortal.js';
+import { wireDecisionPortal } from './decisionPortal.js';
+import { wireDiscussionPortal } from './discussionPortal.js';
 import { wireAuthorPortal } from './authorPortal.js';
 import { wireConferenceSetup } from './conferenceSetup.js';
 import { wireMembersView } from './membersView.js';
@@ -175,6 +177,8 @@ function showWorkspace(session, account) {
     wireAuthorPortal();
     wireChairPortal();
     wireReviewerPortal();
+    wireDecisionPortal();
+    wireDiscussionPortal();
     wireSharedConferences();
     if (account.conferenceOnly) {
         wireMembersView({ conferenceOnly: true });

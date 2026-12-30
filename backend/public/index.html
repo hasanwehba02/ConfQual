@@ -846,6 +846,7 @@
         <label>Conference <select id="chair-conference"></select></label>
         <label>Accessible submission <select id="chair-submission"></select></label>
         <div><button id="chair-previous" class="btn btn-sm" type="button">Previous page</button> <button id="chair-next" class="btn btn-sm" type="button">Next page</button></div>
+        <button id="chair-open-decisions" class="btn btn-outline" type="button">Decisions</button>
         <section aria-labelledby="chair-reviewer-management-title">
             <h3 id="chair-reviewer-management-title">Reviewers</h3>
             <p class="text-muted">The lead chair and assisting chairs can revoke reviewers. A chair with a conflict of interest on a track cannot revoke any reviewer on it. Only the lead chair can manage chair invitations.</p>
@@ -885,6 +886,67 @@
             <button id="chair-declare-conflict" type="button" class="btn btn-outline">Declare conflict and close</button>
         </section>
     </dialog>
+    <dialog id="decisions-dialog" aria-labelledby="decisions-title">
+        <h2 id="decisions-title">Decisions</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="decisions-status" role="status"></p>
+        <p class="text-muted">Decisions are yours to make from the reviews. Only eligible chairs see a decision until one of them releases it to the authors.</p>
+        <section aria-labelledby="decisions-papers-title">
+            <h3 id="decisions-papers-title">Papers</h3>
+            <ul id="decisions-papers"></ul>
+            <div><button id="decisions-previous" class="btn btn-sm" type="button">Previous page</button> <button id="decisions-next" class="btn btn-sm" type="button">Next page</button></div>
+            <button id="decisions-preview" class="btn btn-outline" type="button">Preview selected</button>
+        </section>
+        <section id="decisions-preview-section" aria-labelledby="decisions-preview-title" hidden>
+            <h3 id="decisions-preview-title">What the authors will see</h3>
+            <ul id="decisions-preview-list"></ul>
+            <p id="decisions-notification" class="text-muted"></p>
+            <button id="decisions-release" class="btn btn-primary" type="button">Release to authors</button>
+        </section>
+        <ul id="decisions-results" aria-label="Release results"></ul>
+        <section id="decisions-detail" aria-labelledby="decisions-paper-title" hidden>
+            <h3 id="decisions-paper-title"></h3>
+            <h4>Submitted reviews</h4>
+            <ul id="decisions-reviews"></ul>
+            <h4>Decision history</h4>
+            <ul id="decisions-versions"></ul>
+            <h4>Discussion</h4>
+            <p class="text-muted">Eligible chairs and reviewers who submitted their own review can read this. Reviewers see each other only as numbers. Authors never see it.</p>
+            <ul id="decisions-messages"></ul>
+            <form id="decisions-message-form" class="auth-form">
+                <label>Message <textarea name="body" required maxlength="10000"></textarea></label>
+                <button class="btn btn-outline" type="submit">Post message</button>
+            </form>
+            <section id="decisions-meta" aria-labelledby="decisions-meta-title" hidden>
+                <h4 id="decisions-meta-title">Meta-review (chairs only)</h4>
+                <ul id="decisions-meta-reviews"></ul>
+                <form id="decisions-meta-form" class="auth-form">
+                    <label>New version <textarea name="body" required maxlength="10000"></textarea></label>
+                    <button class="btn btn-outline" type="submit">Save meta-review</button>
+                </form>
+            </section>
+            <h4>Record a decision</h4>
+            <form id="decisions-form" class="auth-form">
+                <label>Decision <select name="outcome" required><option value="">Choose</option><option value="accept">Accept</option><option value="reject">Reject</option></select></label>
+                <label>Rationale (chairs only) <textarea name="rationale" required maxlength="10000"></textarea></label>
+                <label>Message to authors (optional) <textarea name="message" maxlength="10000"></textarea></label>
+                <button class="btn btn-primary" type="submit">Record decision</button>
+            </form>
+        </section>
+        <section aria-labelledby="decisions-stages-title">
+            <h3 id="decisions-stages-title">Optional stages</h3>
+            <p class="text-muted">Off until you set dates. An open author response stage shows authors the review comments written for them, without scores. Decisions cannot be released while a stage is open.</p>
+            <ul id="decisions-stages"></ul>
+            <form id="decisions-stage-form" class="auth-form">
+                <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                <label>Stage <select name="stage"><option value="rebuttal">Author response</option><option value="meta_review">Meta-review</option></select></label>
+                <label>Opens <input name="opens" type="datetime-local" required></label>
+                <label>Closes <input name="closes" type="datetime-local" required></label>
+                <button class="btn btn-outline" type="submit">Save dates</button>
+                <button id="decisions-stage-off" class="btn btn-outline" type="button">Turn stage off</button>
+            </form>
+        </section>
+    </dialog>
     <dialog id="reviewer-portal-dialog" aria-labelledby="reviewer-portal-title">
         <h2 id="reviewer-portal-title">My reviews</h2>
         <p id="reviewer-portal-status" role="status" aria-live="polite"></p>
@@ -896,6 +958,7 @@
             <h3 id="reviewer-assignments-title">Assigned papers</h3>
             <ul id="reviewer-assignments"></ul>
         </section>
+        <button id="reviewer-open-discussions" type="button" class="btn btn-outline">Paper discussions</button>
         <section id="reviewer-paper-detail" aria-labelledby="reviewer-paper-title" hidden>
             <h3 id="reviewer-paper-title"></h3>
             <p id="reviewer-paper-abstract"></p>
@@ -923,6 +986,20 @@
         </section>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
     </dialog>
+    <dialog id="discussion-dialog" aria-labelledby="discussion-title">
+        <h2 id="discussion-title">Paper discussions</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="discussion-status" role="status"></p>
+        <label>Paper <select id="discussion-paper"></select></label>
+        <section id="discussion-thread" aria-label="Discussion" hidden>
+            <p class="text-muted">Chairs and reviewers who submitted their own review can read this. You appear to other reviewers only as a number. Do not write your name.</p>
+            <ul id="discussion-messages"></ul>
+            <form id="discussion-form" class="auth-form">
+                <label>Message <textarea name="body" required maxlength="10000"></textarea></label>
+                <button class="btn btn-primary" type="submit">Post message</button>
+            </form>
+        </section>
+    </dialog>
     <dialog id="author-portal-dialog" aria-labelledby="author-portal-title">
         <h2 id="author-portal-title">My submissions</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
@@ -938,6 +1015,20 @@
         <label>Conference and track <select id="author-track"></select></label>
         <p id="author-track-policy"></p>
         <label>Submission <select id="author-submission"></select></label>
+        <section id="author-decision" aria-labelledby="author-decision-title" hidden>
+            <h3 id="author-decision-title">Decision</h3>
+            <div id="author-decision-content"></div>
+        </section>
+        <section id="author-rebuttal" aria-labelledby="author-rebuttal-title" hidden>
+            <h3 id="author-rebuttal-title">Author response</h3>
+            <p id="author-rebuttal-status" role="status"></p>
+            <div id="author-rebuttal-content"></div>
+            <form id="author-rebuttal-form" class="auth-form" hidden>
+                <label>Your response to the reviews <textarea name="body" required maxlength="10000"></textarea></label>
+                <p>Chairs and the reviewers of this paper can read it. Do not identify yourself on a blind track.</p>
+                <button class="btn btn-primary" type="submit">Send response</button>
+            </form>
+        </section>
         <form id="author-submission-form" class="auth-form" hidden>
             <label>Title <input name="title" required maxlength="300"></label>
             <label>Abstract <textarea name="abstract" required maxlength="10000"></textarea></label>

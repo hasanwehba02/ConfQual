@@ -1,3 +1,6 @@
+import { showAuthorDecision } from './decisionPortal.js';
+import { showAuthorRebuttal } from './discussionPortal.js';
+
 const base = '/api/conference-access/native-author';
 
 export function wireAuthorPortal() {
@@ -152,6 +155,8 @@ export function wireAuthorPortal() {
         receipts.replaceChildren();
         submissionSelect.replaceChildren();
         selected = null;
+        await showAuthorDecision(null);
+        await showAuthorRebuttal(null);
         if (!tracks.length) {
             policy.textContent = 'No published tracks are available to this account.';
             return;
@@ -167,7 +172,7 @@ export function wireAuthorPortal() {
         const submissions = await send(path());
         submissionSelect.replaceChildren(new window.Option('New submission', ''),
             ...submissions.map(item => new window.Option(item.title, item.id)));
-        submissionSelect.value = preferred;
+        submissionSelect.value = preferred || submissions[0]?.id || '';
         await showSubmission();
     }
 
@@ -214,6 +219,9 @@ export function wireAuthorPortal() {
         }
         form.hidden = false;
         setBusy(busy);
+        const selectedPath = selected && `${path()}/${selected.id}`;
+        await showAuthorDecision(selectedPath, session.signal);
+        await showAuthorRebuttal(selectedPath, session.signal);
     }
 
     async function run(task) {
