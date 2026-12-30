@@ -286,4 +286,4 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
     return router;
 }
 
-module.exports = { createNativeSubmissionRouter };
+module.exports = { createNativeSubmissionRouter, validPdf };

@@ -1048,6 +1048,113 @@
             <ul id="author-receipts"></ul>
         </section>
     </dialog>
+    <dialog id="program-dialog" aria-labelledby="program-title">
+        <h2 id="program-title">Conference program</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="program-status" role="status"></p>
+        <label>Conference <select id="program-conference"></select></label>
+        <section aria-labelledby="program-published-title">
+            <h3 id="program-published-title">Published program</h3>
+            <div id="program-published"></div>
+            <p id="program-downloads" hidden>
+                <button id="program-csv" class="btn btn-sm" type="button">Download CSV</button>
+                <button id="program-json" class="btn btn-sm" type="button">Download JSON</button>
+            </p>
+        </section>
+        <section id="program-editor" aria-labelledby="program-editor-title" hidden>
+            <h3 id="program-editor-title">Edit program</h3>
+            <p id="program-state"></p>
+            <p id="program-time-zone"></p>
+            <h4>Rooms</h4>
+            <ul id="program-rooms"></ul>
+            <form id="program-room-form" class="auth-form">
+                <label>Room name <input name="name" required maxlength="100"></label>
+                <button type="submit" class="btn btn-outline">Add room</button>
+            </form>
+            <h4>Sessions</h4>
+            <ul id="program-schedule"></ul>
+            <form id="program-session-form" class="auth-form" aria-label="Session">
+                <label>Session title <input name="title" required maxlength="200"></label>
+                <label>Room <select name="roomId" required></select></label>
+                <label>Session chair (optional) <input name="chairName" maxlength="160"></label>
+                <label>Starts <input name="startsAt" type="datetime-local" required></label>
+                <label>Ends <input name="endsAt" type="datetime-local" required></label>
+                <div><button type="submit" class="btn btn-outline">Add session</button> <button type="reset" class="btn" hidden>Cancel editing</button></div>
+            </form>
+            <h4>Accepted papers</h4>
+            <form id="program-slot-form" class="auth-form" aria-label="Scheduled paper">
+                <label>Paper <select name="submissionId" required></select></label>
+                <label>Submitting author’s name <input name="authorName" required maxlength="160"> <span id="program-author-contact" class="text-muted"></span></label>
+                <label>Presenter <select name="presenter" required></select></label>
+                <label>Session <select name="sessionId" required></select></label>
+                <label>Starts <input name="startsAt" type="datetime-local" required></label>
+                <label>Ends <input name="endsAt" type="datetime-local" required></label>
+                <div><button type="submit" class="btn btn-outline">Schedule paper</button> <button type="reset" class="btn" hidden>Cancel editing</button></div>
+            </form>
+            <h4>Publish</h4>
+            <button id="program-preview-btn" class="btn btn-outline" type="button">Preview program</button>
+            <div id="program-preview"></div>
+            <button id="program-publish" class="btn btn-primary" type="button" hidden>Publish this program</button>
+        </section>
+    </dialog>
+    <dialog id="records-dialog" aria-labelledby="records-title">
+        <h2 id="records-title">Archive and export</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="records-status" role="status"></p>
+        <label>Conference <select id="records-conference"></select></label>
+        <section id="records-actions" aria-label="Conference records" hidden>
+            <h3>Archive</h3>
+            <p id="records-state"></p>
+            <p class="text-muted">Archiving makes the conference read-only for everyone. Only the lead chair can archive or reopen it.</p>
+            <button id="records-archive" class="btn btn-outline" type="button"></button>
+            <h3>Export</h3>
+            <p class="text-muted">Downloads the submissions, PDFs, reviews, decisions and program with checksums. It leaves out papers you have a conflict of interest with and withdrawn papers. It contains confidential reviews, so store it safely.</p>
+            <button id="records-export" class="btn btn-outline" type="button">Download export</button>
+        </section>
+    </dialog>
+    <dialog id="operations-dialog" aria-labelledby="operations-title">
+        <h2 id="operations-title">Final papers and registration</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="operations-status" role="status"></p>
+        <label>Conference <select id="operations-conference"></select></label>
+        <h3>My accepted papers</h3>
+        <ul id="operations-papers"></ul>
+        <h3>My registration</h3>
+        <p id="operations-registration"></p>
+        <form id="operations-register-form" class="auth-form" hidden>
+            <label>Your name <input name="name" autocomplete="name" required maxlength="160"></label>
+            <p class="text-muted">Chairs see your name and account email. Other attendees do not. Payment is not handled here.</p>
+            <button type="submit" class="btn btn-outline">Register</button>
+        </form>
+        <section id="operations-chair" aria-labelledby="operations-chair-title" hidden>
+            <h3 id="operations-chair-title">Chair view</h3>
+            <h4>Final papers</h4>
+            <ul id="operations-camera-ready"></ul>
+            <h4>Registration</h4>
+            <form id="operations-settings-form" class="auth-form">
+                <label>Capacity <input name="capacity" type="number" min="1" max="100000" required></label>
+                <label><span><input name="isOpen" type="checkbox" style="width: auto"> Registration is open</span></label>
+                <button type="submit" class="btn btn-outline">Save registration settings</button>
+            </form>
+            <p id="operations-count"></p>
+            <ul id="operations-attendees" aria-label="Registered attendees"></ul>
+        </section>
+    </dialog>
+    <dialog id="suggestions-dialog" aria-labelledby="suggestions-title">
+        <h2 id="suggestions-title">Suggest reviewers</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="suggestions-status" role="status"></p>
+        <p class="text-muted">Suggestions use conflicts of interest and current workload. Expertise and bids are not recorded, so they are not considered. Nothing is assigned until you confirm.</p>
+        <form id="suggestions-form" class="auth-form">
+            <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+            <label>Reviewers per paper <input name="reviewersPerPaper" type="number" min="1" max="100" value="3" required></label>
+            <label>Most papers per reviewer <input name="maxPerReviewer" type="number" min="1" max="100" value="5" required></label>
+            <button type="submit" class="btn btn-outline">Preview suggestions</button>
+        </form>
+        <ul id="suggestions-list" aria-label="Suggested assignments"></ul>
+        <ul id="suggestions-unmet" aria-label="Papers that still need reviewers"></ul>
+        <button id="suggestions-apply" class="btn btn-primary" type="button" hidden>Assign the ticked reviewers</button>
+    </dialog>
     <dialog id="conference-setup-dialog" aria-labelledby="conference-setup-title">
         <h2 id="conference-setup-title">Conference setup</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>

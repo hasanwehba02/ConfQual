@@ -23,6 +23,9 @@ import { wireReviewerPortal } from './reviewerPortal.js';
 import { wireDecisionPortal } from './decisionPortal.js';
 import { wireDiscussionPortal } from './discussionPortal.js';
 import { wireAuthorPortal } from './authorPortal.js';
+import { wireProgramView } from './programView.js';
+import { wireRecordsView } from './recordsView.js';
+import { wireOperationsView, wireSuggestionsView } from './operationsView.js';
 import { wireConferenceSetup } from './conferenceSetup.js';
 import { wireMembersView } from './membersView.js';
 import { wireSharedConferences } from './sharedConferences.js';
@@ -179,6 +182,10 @@ function showWorkspace(session, account) {
     wireReviewerPortal();
     wireDecisionPortal();
     wireDiscussionPortal();
+    wireProgramView();
+    wireRecordsView();
+    wireOperationsView();
+    wireSuggestionsView();
     wireSharedConferences();
     if (account.conferenceOnly) {
         wireMembersView({ conferenceOnly: true });

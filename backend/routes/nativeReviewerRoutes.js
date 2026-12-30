@@ -63,12 +63,13 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
         .get(...protectedRoute, asyncHandler(async (req, res) => {
             const rows = await withNativeChair(req, async (client, draftId) => {
                 await client.query(`UPDATE native_reviewer_invitation SET status = 'expired', resolved_at = clock_timestamp()
-                    WHERE draft_id = $1 AND status = 'pending' AND expires_at <= clock_timestamp()`, [draftId]);
+                    WHERE draft_id = $1 AND status = 'pending' AND expires_at <= clock_timestamp() AND NOT EXISTS (
+                        SELECT 1 FROM native_conference_archive x WHERE x.draft_id = $1 AND x.reopened_at IS NULL)`, [draftId]);
                 const { rows: invitations } = await client.query(`SELECT i.id, i.track, i.email, i.status,
                         i.expires_at, i.accepted_by, a.id AS appointment_id
                     FROM native_reviewer_invitation i
                     LEFT JOIN native_reviewer_appointment a ON a.invitation_id = i.id AND a.revoked_at IS NULL
-                    WHERE i.draft_id = $1 AND i.status IN ('pending', 'accepted')
+                    WHERE i.draft_id = $1 AND (i.status = 'accepted' OR (i.status = 'pending' AND i.expires_at > clock_timestamp()))
                     ORDER BY i.track, i.email`, [draftId]);
                 const blocks = await revocationBlocks(client, draftId, req);
                 return invitations.map(row => ({ ...row,

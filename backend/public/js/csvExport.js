@@ -6,6 +6,8 @@ function csvCell(value) {
     return '"' + text.replace(/"/g, '""') + '"';
 }
 
+window.csvCell = csvCell;
+
 window.exportTableToCSV = function(tbodyId, filename) {
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
