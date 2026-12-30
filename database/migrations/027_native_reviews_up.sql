@@ -82,15 +82,17 @@ CREATE UNIQUE INDEX uq_native_possible_conflict_open
     ON public.native_possible_conflict (submission_id, reviewer_id) WHERE resolution IS NULL;
 
 -- Latest submitted revision of each review. Later phases read reviews through this view.
+-- LATERAL, not DISTINCT ON: it lets a lookup by assignment or paper use the indexes instead of
+-- sorting every review first.
 CREATE VIEW public.native_submitted_review WITH (security_invoker = true) AS
-SELECT DISTINCT ON (v.id) v.id AS review_id, a.id AS assignment_id, a.submission_id, a.draft_id, a.track,
+SELECT v.id AS review_id, a.id AS assignment_id, a.submission_id, a.draft_id, a.track,
     p.reviewer_id, a.revoked_at AS assignment_revoked_at, r.version, r.form_version, r.submission_version,
     r.recommendation, r.confidence, r.comments_to_authors, r.comments_to_chairs, r.submitted_at
 FROM public.native_review v
 JOIN public.native_review_assignment a ON a.id = v.assignment_id
 JOIN public.native_reviewer_appointment p ON p.id = a.appointment_id
-JOIN public.native_review_revision r ON r.review_id = v.id
-ORDER BY v.id, r.version DESC;
+JOIN LATERAL (SELECT * FROM public.native_review_revision WHERE review_id = v.id
+    ORDER BY version DESC LIMIT 1) r ON true;
 
 DO $$
 DECLARE table_name TEXT;

@@ -15,7 +15,7 @@ const people = ['Ada', 'Bert', 'Lina', 'Noor'];
 const personNumbers = [2, 3, 1, 40];
 const memberSheets = ['assignment', 'bid', 'conflict', 'review', 'superseded', 'comment', 'meta_review', 'topic'];
 
-function committeeWorkbook({ committeeHeader = ['#', 'Person #'], numbers = i => [i + 1, personNumbers[i]], conflictSheet = 'Conflicts of interest', memberHeader = 'Member #', deleted } = {}) {
+function committeeWorkbook({ committeeHeader = ['#', 'Person #'], numbers = i => [i + 1, personNumbers[i]], conflictSheet = 'Conflicts of interest', memberHeader = 'Member #', deleted, renamed } = {}) {
     const workbook = new ExcelJS.Workbook();
     const add = (name, rows) => workbook.addWorksheet(name).addRows(rows);
     add('Program committee', [
@@ -42,6 +42,7 @@ function committeeWorkbook({ committeeHeader = ['#', 'Person #'], numbers = i =>
         'Reviewer first name', 'Reviewer last name', 'Reviewer email', 'Reviewer Person #', 'Date', 'Time', 'Attachment?'];
     const reviews = version => pairs.map(([member, paper], i) => [paper, paper, member, `${people[i]} Member`, 1, version, 'Synthetic text', 'Overall: 1', 1]);
     const current = reviews(2);
+    if (renamed) current[2][3] = renamed;
     current[0].splice(9, 4, 'Sam', 'Helper', 'sam@example.test', 60); // a subreviewer wrote it
     current[1].splice(9, 4, 'Bert', 'Member', 'bert@example.test', 3); // the member's own person number
     add('Reviews', [reviewHeader, ...current]);
@@ -88,8 +89,7 @@ test('committee sheets attach each row to the member it names', {
         await db.query('INSERT INTO workspace (id, name) VALUES ($1, $2)', [id, 'Synthetic member number test']);
         try {
             await db.withWorkspace(id, async () => {
-                await runImporter(file, { name: 'Member numbers', year: 2026 });
-                await check();
+                await check(await runImporter(file, { name: 'Member numbers', year: 2026 }));
             });
             await checkOutside(id);
         } finally {
@@ -149,6 +149,11 @@ test('committee sheets attach each row to the member it names', {
         assert.deepEqual(rows.filter(row => row.kind === 'review').map(row => `${row.key} ${row.who}`).sort(), people.map((who, i) => `${i + 1} ${who}`));
     }));
     await t.test('a committee with only "Person #" imports', imported({ committeeHeader: ['Person #'], numbers: i => [personNumbers[i]], memberHeader: 'Person #' }, everyRowBelongsToItsMember));
+    await t.test('a member name that contradicts the number is reported', imported({ renamed: 'Someone Else' }, async result => {
+        await everyRowBelongsToItsMember();
+        assert.equal(result.reconciliation.sheets.reviews.nameMismatches, 1);
+        assert.equal(result.reconciliation.sheets.comments.nameMismatches, undefined);
+    }));
     const importPeople = async (committee, authors, check) => {
         const id = randomUUID();
         const file = join(directory, `${id}.xlsx`);

@@ -3,6 +3,7 @@ const { getConferenceHealth } = require("./healthService");
 const { getPaperDebates } = require("./paperService");
 const { enrichReviewerBias, getReviewerQuality } = require("./reviewerService");
 const { getExpertiseMismatches } = require("./expertiseService");
+const { getConfig } = require("../../repositories/configurationRepository");
 
 async function getQualityScorecard(health, prefetched = null, conferenceId = null) {
     let cid = conferenceId;
@@ -16,12 +17,16 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
         cid = health.conferenceId || cid;
     }
 
-    const papers = prefetched?.papers || await getPaperDebates({ conferenceId: cid });
-    const reviewers = prefetched?.reviewers || await getReviewerQuality({ conferenceId: cid });
-    const mismatches = prefetched?.mismatches || await getExpertiseMismatches(cid);
-    const coiViolations = prefetched?.coiViolations || await analyticsRepository.getCOIViolations(cid);
-    const missingMetareviews = prefetched?.missingMetareviews || await analyticsRepository.getMissingMetareviews(cid);
-    const coveragePapers = prefetched?.coveragePapers || await analyticsRepository.getPaperCoverageStats(cid);
+    const [papers, reviewers, mismatches, coiViolations, missingMetareviews, coveragePapers, missingAuthors, configuration] = await Promise.all([
+        prefetched?.papers || getPaperDebates({ conferenceId: cid }),
+        prefetched?.reviewers || getReviewerQuality({ conferenceId: cid }),
+        prefetched?.mismatches || getExpertiseMismatches(cid),
+        prefetched?.coiViolations || analyticsRepository.getCOIViolations(cid),
+        prefetched?.missingMetareviews || analyticsRepository.getMissingMetareviews(cid),
+        prefetched?.coveragePapers || analyticsRepository.getPaperCoverageStats(cid),
+        prefetched?.missingAuthors || analyticsRepository.getMissingAuthors(cid),
+        prefetched?.configuration || getConfig(cid)
+    ]);
 
     const totalReviewers = parseInt(health?.total_reviewers) || 1;
     const totalAssignments = parseInt(health?.total_assignments) || 1;
@@ -43,15 +48,17 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
         return scorecard;
     }
 
-    // Coverage: Percentage of valid papers with < 3 reviews (use all papers, not just debates >=2 reviews)
+    const expectedReviews = parseInt(configuration?.nb_reviewers) || 3;
+
+    // Coverage: Percentage of valid papers with fewer reviews than the edition expects (use all papers, not just debates >=2 reviews)
     const validPapers = coveragePapers.filter(p => p.decision_category !== 'desk_reject');
     const totalValidPapers = validPapers.length > 0 ? validPapers.length : 1;
-    const missingReviews = validPapers.filter(p => parseInt(p.total_reviews) < 3);
+    const missingReviews = validPapers.filter(p => parseInt(p.total_reviews) < expectedReviews);
     if (missingReviews.length > 0) {
         const deduction = Math.round((missingReviews.length / totalValidPapers) * 100);
         scorecard.coverage.score -= deduction;
         scorecard.coverage.deductions.push({
-            text: `-${deduction}%: ${missingReviews.length} out of ${totalValidPapers} valid papers have fewer than 3 reviews.`,
+            text: `-${deduction}%: ${missingReviews.length} out of ${totalValidPapers} valid papers have fewer than ${expectedReviews} review${expectedReviews === 1 ? '' : 's'}.`,
             affectedIds: missingReviews.map(p => p.external_submission_id),
             target: 'tab-papers',
             filterKey: 'paper',
@@ -66,11 +73,20 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
         coiPenalty = Math.min(coiPenalty, 100);
         integrityDeduction += coiPenalty;
         scorecard.integrity.deductions.push({
-            text: `-${coiPenalty}%: ${coiViolations.length} Conflict of Interest assignments detected (weighted 3x penalty).`,
+            text: `-${coiPenalty}%: ${coiViolations.length} assignments or reviews despite a Conflict of Interest detected (weighted 3x penalty).`,
             affectedIds: [...new Set(coiViolations.map(c => c.external_submission_id))],
             target: 'tab-papers',
             filterKey: 'paper',
             customTitle: 'COI Violations'
+        });
+    }
+    if (missingAuthors.papers > 0) {
+        scorecard.integrity.deductions.push({
+            text: `Not included in this score: ${missingAuthors.message}`,
+            affectedIds: missingAuthors.paperIds,
+            target: 'tab-papers',
+            filterKey: 'paper',
+            customTitle: 'Papers Without Authors'
         });
     }
     if (mismatches.totalMismatches > 0) {
@@ -156,17 +172,11 @@ async function getQualityScorecard(health, prefetched = null, conferenceId = nul
 async function getSystemAnalytics(prefetched = null, conferenceId = null) {
     const cid = conferenceId;
     const health = prefetched?.health || await getConferenceHealth(cid);
-    
-    // Pass prefetched data into the scorecard generator
-    const scorecard = await getQualityScorecard(health, prefetched, cid);
-    
-    // Top Reviewers
-    const topReviewers = prefetched?.topReviewers || await analyticsRepository.getTopReviewers(cid);
-    
-    // System Distributions
-    const distributions = prefetched?.distributions || await analyticsRepository.getSystemDistributions(cid);
-    
-    const [topPapers, sessionClusters, mismatches, debates, reviewers, coiViolations] = await Promise.all([
+
+    const [scorecard, topReviewers, distributions, topPapers, sessionClusters, mismatches, debates, reviewers, coiViolations] = await Promise.all([
+        getQualityScorecard(health, prefetched, cid),
+        prefetched?.topReviewers || analyticsRepository.getTopReviewers(cid),
+        prefetched?.distributions || analyticsRepository.getSystemDistributions(cid),
         prefetched?.topPapers ? Promise.resolve(prefetched.topPapers) : analyticsRepository.getTopPapers(cid),
         prefetched?.sessionClusters ? Promise.resolve(prefetched.sessionClusters) : analyticsRepository.getSessionClusters(cid),
         prefetched?.mismatches ? Promise.resolve(prefetched.mismatches) : getExpertiseMismatches(cid),

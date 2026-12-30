@@ -6,6 +6,15 @@ let scoreChartInstance = null;
 let comparisonAcceptanceChart = null;
 let comparisonScoreChart = null;
 
+// A chart is only a picture to a screen reader, and its values otherwise need a mouse. The tooltip shows this text on focus.
+function describe(chart) {
+    const { canvas, data: { labels, datasets: [{ data }] } } = chart;
+    const title = canvas.closest('.chart-card').querySelector('.chart-title').textContent;
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'img');
+    canvas.ariaLabel = `${title}. ${labels.map((label, index) => `${label}: ${data[index] ?? 'not recorded'}`).join('. ') || 'No data'}.`;
+}
+
 export function renderAnalyticsCharts(analytics) {
     if (reviewerChartInstance) reviewerChartInstance.destroy();
     if (debatesChartInstance) debatesChartInstance.destroy();
@@ -15,9 +24,10 @@ export function renderAnalyticsCharts(analytics) {
     // Monochromatic Chart configurations (Tufte-inspired)
     Chart.defaults.font.family = "'Roboto Mono', monospace";
     Chart.defaults.color = '#000000';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) Chart.defaults.animation = false;
 
     const ctxPie = document.getElementById('reviewerChart').getContext('2d');
-    const mainReviewers = parseInt(analytics.health.total_reviewers) - parseInt(analytics.health.total_sub_reviewers);
+    const mainReviewers = parseInt(analytics.health.total_reviewers);
 
     reviewerChartInstance = new Chart(ctxPie, {
         type: 'doughnut',
@@ -42,6 +52,7 @@ export function renderAnalyticsCharts(analytics) {
             elements: { arc: { roundedCornersFor: 0 } }
         }
     });
+    describe(reviewerChartInstance);
 
     if (debatesChartInstance) debatesChartInstance.destroy();
     const ctxBar = document.getElementById('debatesChart').getContext('2d');
@@ -78,6 +89,7 @@ export function renderAnalyticsCharts(analytics) {
             }
         }
     });
+    describe(debatesChartInstance);
 
     const ctxDecision = document.getElementById('decisionChart');
     if (ctxDecision) {
@@ -116,6 +128,7 @@ export function renderAnalyticsCharts(analytics) {
                 cutout: '50%'
             }
         });
+        describe(decisionChartInstance);
     }
 
     const ctxScore = document.getElementById('scoreChart');
@@ -157,6 +170,7 @@ export function renderAnalyticsCharts(analytics) {
                 }
             }
         });
+        describe(scoreChartInstance);
     }
 }
 
@@ -179,6 +193,7 @@ export function renderComparisonCharts(data) {
             },
             options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } }
         });
+        describe(comparisonAcceptanceChart);
     }
     const scoreCtx = document.getElementById('comparisonScoreChart');
     if (scoreCtx) {
@@ -190,5 +205,6 @@ export function renderComparisonCharts(data) {
             },
             options: { responsive: true, plugins: { legend: { display: false } } }
         });
+        describe(comparisonScoreChart);
     }
 }

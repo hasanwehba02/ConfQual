@@ -2,6 +2,8 @@ import { fetchComparison } from './api.js';
 import { escapeHtml } from './utils.js';
 import { renderComparisonCharts } from './charts.js';
 
+const label = conference => [conference.short_name || conference.name, conference.year].filter(Boolean).join(' ');
+
 export async function loadComparisonTab() {
     const tbody = document.getElementById('comparison-table-body');
     if (!tbody) return;
@@ -30,8 +32,8 @@ export async function loadComparisonTab() {
                     <td>${c.avg_word_count != null ? Math.round(c.avg_word_count) : '-'}</td>
                     <td>${uploadedAt}</td>
                     <td>
-                        <button class="btn btn-outline btn-sm" style="font-size:0.7rem;padding:2px 8px;" data-action="view" data-index="${index}">View</button>
-                        <button class="btn btn-outline btn-sm" style="font-size:0.7rem;padding:2px 8px;color:var(--text-muted);" data-action="edit" data-index="${index}">Edit</button>
+                        <button class="btn btn-outline btn-sm" style="font-size:0.7rem;padding:2px 8px;min-height:24px;" aria-label="View ${escapeHtml(label(c))}" data-action="view" data-index="${index}">View</button>
+                        <button class="btn btn-outline btn-sm" style="font-size:0.7rem;padding:2px 8px;min-height:24px;color:var(--text-muted);" aria-label="Edit ${escapeHtml(label(c))}" data-action="edit" data-index="${index}">Edit</button>
                     </td>
                 </tr>
             `;
@@ -51,7 +53,7 @@ export async function loadComparisonTab() {
         // Render comparison charts
         renderComparisonCharts(data);
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="11" class="text-danger" style="text-align:center;padding:2rem">Failed to load comparison data.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" class="text-danger" style="text-align:center;padding:2rem"><span role="alert">Failed to load comparison data.</span></td></tr>`;
         console.error(e);
     }
 };

@@ -67,8 +67,11 @@ pool.on('error', () => {
     console.error('Unexpected error on idle PostgreSQL client');
 });
 
-pool.on('connect', () => {
+pool.on('connect', client => {
     console.log("Connected to PostgreSQL (Pool)");
+    // The pool listens only to idle clients. Without this, losing a connection that a
+    // transaction holds ends the whole process. The transaction itself still fails.
+    client.on('error', () => console.error('Lost a PostgreSQL connection'));
 });
 
 // Proxy the pool so we can intercept `.query` calls and route them to the active transaction client if it exists.

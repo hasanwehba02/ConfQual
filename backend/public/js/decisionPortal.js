@@ -2,7 +2,7 @@ import { el, prose, button, request, renderThread } from './decisionDom.js';
 
 const outcomes = { accept: 'Accepted', reject: 'Rejected' };
 const trackNames = { research: 'Research Papers', demos: 'Invited Demos' };
-const stageNames = { rebuttal: 'Author response', meta_review: 'Meta-review' };
+const stageNames = { rebuttal: 'Author response', meta_review: 'Meta-review', discussion: 'Discussion' };
 const statusText = {
     ready: 'Ready to release',
     released: 'Released to the authors',
@@ -100,7 +100,7 @@ export function wireDecisionPortal() {
     }
 
     function describe(row) {
-        if (row.own_review_pending) return 'submit your own review first';
+        if (row.own_review_pending) return 'you review this paper, so its reviews, scores, discussion and decision stay hidden from you until you submit your own review';
         const parts = [`${row.reviews} submitted review${row.reviews === 1 ? '' : 's'}`];
         if (!row.version) parts.push('no decision');
         else parts.push(`${outcomes[row.outcome]}, version ${row.version}`,
@@ -187,7 +187,7 @@ export function wireDecisionPortal() {
         stageList.replaceChildren(...stageRows.map(row => el('li', `${trackNames[row.track]} · ${stageNames[row.stage]} · ${
             row.opens_at ? `${new Date(row.opens_at).toLocaleString()} to ${new Date(row.closes_at).toLocaleString()}` : 'Off'
         } · set ${new Date(row.set_at).toLocaleString()}${row.current ? row.open ? ' · open now' : '' : ' · replaced'}`)));
-        if (!stageRows.length) stageList.textContent = 'Both stages are off on every track.';
+        if (!stageRows.length) stageList.textContent = 'Every stage is off on every track.';
     }
 
     function setStage(dates) {

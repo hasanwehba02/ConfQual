@@ -5,7 +5,10 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleReviewerInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { uuid, conflictSql, confirmedConflictSql, withNativeChair } = require('../services/nativeAccess');
+const {
+    uuid, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
+    withNativeChair, requireAssignable
+} = require('../services/nativeAccess');
 const { reviewProgress, reviewProgressJoin, canTakeMore } = require('../services/nativeReview');
 const { couldReadReviewsSql } = require('../services/nativeDecisions');
 
@@ -28,7 +31,7 @@ const assignedPapers = `FROM native_review_assignment a
     JOIN draft_track_policy t ON (t.draft_id, t.track, t.version) = (s.draft_id, s.track, s.policy_version)
     ${reviewProgressJoin}
     WHERE a.draft_id = $1 AND a.revoked_at IS NULL AND p.reviewer_id = $2 AND p.revoked_at IS NULL
-        AND r.status = 'submitted' AND NOT ${conflictSql('s')} AND NOT ${conflictSql('s', '$2', 'i.email')}`;
+        AND r.status = 'submitted' AND NOT ${conflictSql('s')} AND NOT ${personalConflictSql('s', '$2', 'i.email')}`;
 
 function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
     const router = express.Router();
@@ -56,15 +59,42 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
     async function revocationBlocks(client, draftId, req) {
         const { rows } = await client.query(`SELECT s.track, bool_or(x.own) AS own
             FROM native_submission s
-            LEFT JOIN native_import_continuation ic ON ic.submission_id = s.id AND ic.status IN ('claimed', 'linked')
-            LEFT JOIN LATERAL (SELECT import_conflict_keys(ic.id) AS live) imported ON ic.id IS NOT NULL
-            CROSS JOIN LATERAL (SELECT ${confirmedConflictSql('s')} AS own,
-                -- A kept or operator-corrected record settles who was unidentified.
-                ic.id IS NOT NULL AND COALESCE(array_to_string(COALESCE(ic.source_conflicts, imported.live), ' ')
-                    LIKE '%unknown:%', true) AS unidentified) x
+            CROSS JOIN LATERAL (SELECT ${confirmedConflictSql('s')} AS own, ${unidentifiedConflictSql('s')} AS unidentified) x
             WHERE s.draft_id = $1 AND (x.own OR x.unidentified)
             GROUP BY s.track`, [draftId, req.user.sub, req.verifiedEmail]);
         return new Map(rows.map(row => [row.track, row.own ? revocationDenied : revocationUnidentified]));
+    }
+
+    async function invite(client, draftId, req, body) {
+        const track = body?.track;
+        const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+        if (!Object.hasOwn(trackTemplates, track) || email.length > 254 || !emailPattern.test(email) || email === req.verifiedEmail) {
+            throw new ValidationError('Enter a valid track and reviewer email.');
+        }
+        await client.query(`UPDATE native_reviewer_invitation SET status = 'expired', resolved_at = clock_timestamp()
+            WHERE draft_id = $1 AND track = $2 AND email = $3 AND status = 'pending' AND expires_at <= clock_timestamp()`,
+        [draftId, track, email]);
+        const { rows: [created] } = await client.query(`INSERT INTO native_reviewer_invitation
+            (draft_id, track, email, invited_by, expires_at)
+            VALUES ($1, $2, $3, $4, clock_timestamp() + INTERVAL '7 days')
+            ON CONFLICT DO NOTHING RETURNING id, track, email, status, expires_at`, [draftId, track, email, req.user.sub]);
+        if (!created) throw new AppError('This reviewer already has an active invitation or appointment.', 409);
+        const activationProof = await activationProofService.issue({
+            scopeKind: 'native_reviewer_invitation',
+            scopeId: created.id,
+            email,
+            issuerUserId: req.user.sub,
+            expiresAt: new Date(Date.now() + 60 * 60 * 1000)
+        }, client);
+        return { ...created, activationProof };
+    }
+
+    async function revokePending(client, draftId, invitationId) {
+        const { rows: [invitation] } = await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()
+            WHERE id = $1 AND draft_id = $2 AND status = 'pending' RETURNING track, email`, [invitationId, draftId]);
+        if (!invitation) throw new NotFoundError('Invitation not found');
+        await activationProofService.revokeScope({ scopeKind: 'native_reviewer_invitation', scopeId: invitationId }, client);
+        return invitation;
     }
 
     router.route('/drafts/:draftId/reviewer-invitations')
@@ -86,42 +116,22 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
             res.json(rows);
         }))
         .post(...protectedRoute, asyncHandler(async (req, res) => {
-            const track = req.body?.track;
-            const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-            if (!Object.hasOwn(trackTemplates, track) || email.length > 254 || !emailPattern.test(email) || email === req.verifiedEmail) {
-                throw new ValidationError('Enter a valid track and reviewer email.');
-            }
-            const invitation = await withNativeChair(req, async (client, draftId) => {
-                await client.query(`UPDATE native_reviewer_invitation SET status = 'expired', resolved_at = clock_timestamp()
-                    WHERE draft_id = $1 AND track = $2 AND email = $3 AND status = 'pending' AND expires_at <= clock_timestamp()`,
-                [draftId, track, email]);
-                const { rows: [created] } = await client.query(`INSERT INTO native_reviewer_invitation
-                    (draft_id, track, email, invited_by, expires_at)
-                    VALUES ($1, $2, $3, $4, clock_timestamp() + INTERVAL '7 days')
-                    ON CONFLICT DO NOTHING RETURNING id, track, email, status, expires_at`, [draftId, track, email, req.user.sub]);
-                if (!created) throw new AppError('This reviewer already has an active invitation or appointment.', 409);
-                const activationProof = await activationProofService.issue({
-                    scopeKind: 'native_reviewer_invitation',
-                    scopeId: created.id,
-                    email,
-                    issuerUserId: req.user.sub,
-                    expiresAt: new Date(Date.now() + 60 * 60 * 1000)
-                }, client);
-                return { ...created, activationProof };
-            });
+            const invitation = await withNativeChair(req, (client, draftId) => invite(client, draftId, req, req.body));
             res.set('Cache-Control', 'no-store').status(201).json(invitation);
         }));
+
+    // A new invitation, so the old link and code stop working and the seven days start again.
+    router.post('/drafts/:draftId/reviewer-invitations/:invitationId/resend', ...protectedRoute, asyncHandler(async (req, res) => {
+        if (!uuid.test(req.params.invitationId)) throw new NotFoundError('Invitation not found');
+        const invitation = await withNativeChair(req, async (client, draftId) =>
+            invite(client, draftId, req, await revokePending(client, draftId, req.params.invitationId)));
+        res.set('Cache-Control', 'no-store').status(201).json(invitation);
+    }));
 
     router.delete('/drafts/:draftId/reviewer-invitations/:invitationId', ...protectedRoute, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.invitationId)) throw new NotFoundError('Invitation not found');
         await withNativeChair(req, async (client, draftId) => {
-            const { rowCount } = await client.query(`UPDATE native_reviewer_invitation SET status = 'revoked', resolved_at = clock_timestamp()
-                WHERE id = $1 AND draft_id = $2 AND status = 'pending'`, [req.params.invitationId, draftId]);
-            if (!rowCount) throw new NotFoundError('Invitation not found');
-            await activationProofService.revokeScope({
-                scopeKind: 'native_reviewer_invitation',
-                scopeId: req.params.invitationId
-            }, client);
+            await revokePending(client, draftId, req.params.invitationId);
         });
         res.status(204).end();
     }));
@@ -201,6 +211,20 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
         res.status(204).end();
     }));
 
+    // Tells chairs that papers are closed or on hold without saying which, or whose conflict it is.
+    // Held papers a chair has a conflict with are not counted: closed ones may be anyone's.
+    router.get('/native-chair/:draftId/import-notices', ...protectedRoute, asyncHandler(async (req, res) => {
+        const notices = await withNativeChair(req, async (client, draftId) => (await client.query(`SELECT s.track,
+                count(*) FILTER (WHERE x.blocked)::int AS blocked, count(*) FILTER (WHERE NOT x.blocked)::int AS on_hold,
+                count(*) FILTER (WHERE x.blocked AND ${importWithoutAuthorsSql('s')})::int AS without_authors
+            FROM native_submission s CROSS JOIN LATERAL (SELECT ${importBlockSql('s')} AS blocked) x
+            WHERE s.draft_id = $1 AND (SELECT status FROM native_submission_revision WHERE submission_id = s.id
+                ORDER BY version DESC LIMIT 1) = 'submitted'
+                AND (x.blocked OR (${importPendingSql('s')} AND NOT ${personalConflictSql('s')}))
+            GROUP BY s.track ORDER BY s.track`, [draftId, req.user.sub, req.verifiedEmail])).rows);
+        res.json(notices.map(({ without_authors: count, ...row }) => count ? { ...row, without_authors: count } : row));
+    }));
+
     router.route('/native-chair/:draftId/reviewers/:track/assignments')
         .get(...protectedRoute, asyncHandler(async (req, res) => {
             if (!Object.hasOwn(trackTemplates, req.params.track)) throw new NotFoundError(unavailable);
@@ -230,6 +254,7 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
                 throw new ValidationError('Provide a track, submission, and reviewer appointment.');
             }
             const assignment = await withNativeChair(req, async (client, draftId) => {
+                await requireAssignable(client, req, [req.body.submissionId]);
                 const { rows: [submission] } = await client.query(`SELECT s.id, s.author_id, r.author_email, r.coauthors, r.status,
                     ${conflictSql('s', '$4', '$5')} AS chair_conflicted
                     FROM native_submission s JOIN LATERAL (SELECT author_email, coauthors, status FROM native_submission_revision
@@ -264,7 +289,7 @@ function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
                 [draftId, req.params.track, submission.id, appointment.id, req.user.sub]);
                 if (!created) throw new AppError('Reviewer is already assigned to this submission.', 409);
                 return created;
-            });
+            }, { assigning: true });
             res.status(201).json(assignment);
         }));
 

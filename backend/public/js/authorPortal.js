@@ -1,3 +1,4 @@
+import { markInvalid } from './a11y.js';
 import { showAuthorDecision } from './decisionPortal.js';
 import { showAuthorRebuttal } from './discussionPortal.js';
 
@@ -67,6 +68,7 @@ export function wireAuthorPortal() {
                 button.type = 'button';
                 button.className = 'btn btn-sm';
                 button.textContent = 'Accept invitation';
+                button.ariaLabel = `Accept invitation to ${invitation.name} (${invitation.year})`;
                 button.dataset.discards = '';
                 button.addEventListener('click', () => void run(async () => {
                     button.disabled = true;
@@ -93,6 +95,7 @@ export function wireAuthorPortal() {
             button.type = 'button';
             button.className = 'btn btn-sm';
             button.textContent = 'Accept coauthor invitation';
+            button.ariaLabel = `Accept coauthor invitation to ${claim.name} (${claim.year}), ${trackName(claim.track)}`;
             button.dataset.discards = '';
             button.addEventListener('click', () => void run(async () => {
                 button.disabled = true;
@@ -118,12 +121,13 @@ export function wireAuthorPortal() {
                 const available = await send(`/${nomination.draftId}/tracks/${nomination.track}/submissions`);
                 const eligible = available.filter(item => item.access === 'owner' && item.status === 'submitted');
                 const select = document.createElement('select');
-                select.setAttribute('aria-label', 'Your submission to link');
+                select.setAttribute('aria-label', `Your submission to link to ${nomination.title}`);
                 select.replaceChildren(...eligible.map(item => new window.Option(item.title, item.id)));
                 const claim = document.createElement('button');
                 claim.type = 'button';
                 claim.className = 'btn btn-sm';
                 claim.textContent = 'Claim imported submission';
+                claim.ariaLabel = `Claim imported submission ${nomination.title}`;
                 claim.disabled = !eligible.length;
                 if (!eligible.length) row.append('Create a complete submission in this track, then reopen My submissions to claim it.');
                 else {
@@ -202,6 +206,7 @@ export function wireAuthorPortal() {
                     download.type = 'button';
                     download.className = 'btn btn-sm';
                     download.textContent = 'Download PDF';
+                    download.ariaLabel = `Download PDF of version ${revision.version}`;
                     download.addEventListener('click', async () => {
                         try {
                             const response = await fetch(base + `${path()}/${selected.id}/revisions/${revision.version}/file`, { signal: session.signal });
@@ -269,7 +274,10 @@ export function wireAuthorPortal() {
         void run(async () => {
             const coauthors = form.elements.coauthors.value.split('\n').filter(line => line.trim()).map(line => {
                 const separator = line.lastIndexOf(',');
-                if (separator < 1) throw new Error('Enter each coauthor as name, email.');
+                if (separator < 1) {
+                    markInvalid(form.elements.coauthors, status);
+                    throw new Error('Enter each coauthor as name, email.');
+                }
                 return { name: line.slice(0, separator).trim(), email: line.slice(separator + 1).trim() };
             });
             const submission = {

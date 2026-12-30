@@ -137,6 +137,7 @@ form.addEventListener('submit', async (event) => {
     const code = form.elements.code.value.trim();
     if (!/^[0-9]{6}$/.test(code)) {
         message.textContent = 'Enter the six-digit code.';
+        form.elements.code.focus();
         return;
     }
     const submit = form.querySelector('button[type="submit"]');

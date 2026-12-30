@@ -46,7 +46,7 @@ operator check.
 | Gap | Effect | What to do now |
 |---|---|---|
 | No single removal action or combined view of a person's roles | A role is easy to miss | Follow every step above |
-| A chair with a conflict on any paper in a track cannot revoke any reviewer on that track | This includes the lead chair. It keeps reviewer assignments private. If the lead is the only chair, nobody can revoke those reviewers | Ask a chair without a conflict on the track. If there is none, the lead can appoint one under **Conference setup** |
+| A chair with a conflict on any paper in a track, including an imported conflict on a nominated paper, cannot revoke any reviewer on that track | This includes the lead chair. It keeps reviewer assignments private. If the lead is the only chair, nobody can revoke those reviewers | Ask a chair without a conflict on the track. If there is none, the lead can appoint one under **Conference setup** |
 | Revoking an author leaves their papers in place | They and their coauthors can still open them | No removal in the app; ask your operator |
 | Coauthor access cannot be removed by a chair | The coauthor keeps read access | The paper's owner can remove them while editing is open |
 | Research Papers is open to any verified account | They can still submit as an ordinary author | Cannot be blocked for one account |
@@ -60,18 +60,66 @@ Conflicts from an imported paper still count after the import is deleted.
 ### "An imported conflict of interest does not say who it belongs to"
 
 An author or conflict in an imported paper could not be matched to a person, so
-the app cannot tell whether it concerns a chair. Nobody can revoke reviewers on
-that track until your operator corrects the record. Give them the original
-workbook. Importing it again does not correct people already imported.
+the app cannot tell whether it concerns someone who handles the paper. Until your
+operator corrects the record:
 
-For the operator: corrections are stored with the linked paper, so the same steps
-work whether or not the import still exists. List what is unresolved:
+- No chair or reviewer can open or change that paper, and no reviewer can be
+  assigned to it. Other papers stay available. **Chair submissions** shows how many
+  papers are closed, but not which ones.
+- Nobody can revoke reviewers on that track, or end an assignment on that paper.
+  Only the correction lifts this. Another chair cannot help.
+- The author keeps the paper, its reviews and any decision already released. A
+  decision that was recorded but not released waits. A chair cannot release an
+  update either.
+- In the program editor the paper is shown only as “A paper on hold”, and its entry
+  cannot be changed. It stays in the published program if it is already there.
+  Otherwise it is left out until the record is corrected.
+- An imported paper in this state cannot be nominated, and setup only counts it.
+
+Give your operator the original workbook. Importing it again does not correct
+people already imported.
+
+The same papers close again for everyone if the import is deleted after the link.
+Restoring a paper marked as deleted reopens it. There is no correction for a paper
+whose import was removed completely, except to restore a backup.
+
+For the operator: **if the paper is not nominated yet**, correct the import itself.
 
 ```sql
-SELECT id, title, edition_id, paper_id, keys FROM (
-  SELECT *, COALESCE(source_conflicts, import_conflict_keys(id)) AS keys
-  FROM native_import_continuation WHERE status IN ('claimed', 'linked')
-) linked WHERE keys IS NULL OR array_to_string(keys, ' ') LIKE '%unknown:%';
+-- What is missing: people without an email, and papers with rows that matched nobody
+SELECT p.id AS paper_id, p.conflicts_complete, person.id AS participant_id, r.id AS researcher_id, r.first_name, r.last_name
+FROM paper p LEFT JOIN (
+  SELECT workspace_id, paper_id, participant_id FROM paper_author_new
+  UNION SELECT workspace_id, paper_id, participant_id FROM conflict
+  UNION SELECT a.workspace_id, a.paper_id, pc.evaluator_participant_id FROM paper_author_new a
+    JOIN person_conflict pc ON pc.workspace_id = a.workspace_id AND pc.author_participant_id = a.participant_id
+) named ON named.workspace_id = p.workspace_id AND named.paper_id = p.id
+LEFT JOIN participant person ON person.id = named.participant_id
+LEFT JOIN researcher r ON r.id = person.researcher_id
+WHERE p.edition_id = <edition id>
+  AND (p.conflicts_complete IS NOT TRUE OR COALESCE(lower(trim(r.email)), '') IN ('', 'hidden'));
+
+-- One person whose email you know
+UPDATE researcher SET email = '<email>' WHERE id = <researcher id>;
+
+-- Once every author and conflict in the workbook is present for the paper
+UPDATE paper SET conflicts_complete = true WHERE id = <paper id>;
+```
+
+**If it is nominated, claimed or linked**, correct the record kept with it. This
+works whether or not the import still exists, and a later nomination of the same
+paper uses it too. List what is unresolved:
+
+```sql
+SELECT id, title, status, edition_id, paper_id, keys FROM (
+  SELECT c.*, COALESCE(source_conflicts, (
+      SELECT k.source_conflicts FROM native_import_continuation k
+      WHERE k.workspace_id = c.workspace_id AND k.paper_id = c.paper_id
+        AND array_to_string(k.source_conflicts, ' ') NOT LIKE '%unknown:%' LIMIT 1
+    ), import_conflict_keys(id)) AS keys
+  FROM native_import_continuation c
+  WHERE status IN ('claimed', 'linked') OR (status = 'nominated' AND expires_at > now())
+) open WHERE keys IS NULL OR array_to_string(keys, ' ') LIKE '%unknown:%';
 ```
 
 | Entry | Meaning | Correction |
@@ -80,7 +128,9 @@ SELECT id, title, edition_id, paper_id, keys FROM (
 | `unknown:rows` | The import could not match some rows, or predates this check | Compare the paper's authors and conflicts with the workbook, add a key for each missing person, then remove the entry |
 | NULL | Nothing was kept | Start with `SET source_conflicts = ARRAY['unknown:rows']`, then correct that entry as above |
 
-The block lifts as soon as no `unknown` entry is left, so run these in order:
+The block lifts as soon as no `unknown` entry is left. The people you named stay
+excluded and everyone else gets access back, so run these in order. An archived
+conference accepts only the first correction of a record: reopen it if you need more.
 
 ```sql
 -- Add a person

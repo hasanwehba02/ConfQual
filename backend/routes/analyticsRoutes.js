@@ -52,7 +52,8 @@ router.get("/action-queue-assignees", requireRole('admin', 'chair'), analyticsCo
 router.get("/action-queue/:id/history", requireRole('admin', 'chair'), analyticsController.getActionQueueHistory);
 router.patch("/action-queue/:id", requireRole('admin', 'chair'), analyticsController.updateActionQueueItem);
 
-router.get("/notes", analyticsController.listNotes);
+// Private notes of the chairs. Viewers and support operators do not get them, here or in reports.
+router.get("/notes", requireRole('admin', 'chair'), analyticsController.listNotes);
 router.post("/notes", requireRole('admin', 'chair'), analyticsController.createNote);
 router.put("/notes/:id", requireRole('admin', 'chair'), analyticsController.updateNote);
 router.delete("/notes/conference/:id", requireRole('admin', 'chair'), analyticsController.deleteNotesByConference);

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import suggestions from '../services/reviewerSuggestions.js';
 import verifier from '../scripts/verifyNativeExport.js';
 import { pdf, skip, startConference } from './nativeOperationsFixture.mjs';
@@ -17,6 +19,33 @@ test('suggestions respect conflicts and limits and explain what is missing', () 
     const short = suggestAssignments({ papers: [paper('p1')], reviewers: [reviewer('r1'), reviewer('r3', 2)], conflicts: new Set(['p1:r1']), perPaper: 2, maxLoad: 2 });
     assert.deepEqual(short.suggestions, []);
     assert.deepEqual(short.unmet[0], { submission_id: 'p1', title: 'p1', missing: 2, reason: 'Reviewers on this track: 2. With a conflict: 1. Already assigned: 0. At the limit: 1.' });
+
+    // Sorting must not search all reviewers again for every comparison: with 2,000 papers that froze the server for seconds.
+    let searches = 0;
+    const many = Array.from({ length: 200 }, (_, n) => ({ id: `p${n * 7 % 200}`, title: '', get assigned() { searches += 1; return []; } }));
+    suggestAssignments({ papers: many, reviewers: [reviewer('r1')], conflicts: new Set(), perPaper: 1, maxLoad: 100 });
+    assert.ok(searches < 1000, `${searches} searches for 200 papers`);
+});
+
+test('the suggestion preview shows the bid and the expertise next to the workload', async () => {
+    const elements = {};
+    const element = () => ({ dataset: {}, children: [], on: {}, elements: { track: { value: 'research' }, maxPerReviewer: { value: '2' }, reviewersPerPaper: { value: '1' } },
+        append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; }, addEventListener(type, handler) { this.on[type] = handler; } });
+    const text = node => typeof node === 'string' ? node : node.children.map(text).join('');
+    const row = { submission_id: 's', appointment_id: 'a', title: 'Paper', email: 'r@example.test', reason: 'Has 0 of at most 2 papers before this one.' };
+    let done;
+    const context = {
+        document: { getElementById: id => elements[id] ??= element(), createElement: element }, window: {},
+        createPortalDialog: () => ({ openFrom() {}, run: work => { done = work(); }, send: async () => ({ unmet: [], on_hold: 0,
+            suggestions: [{ ...row, bid: 'avoid', expertise: 'Graph <b>queries</b>' }, { ...row, bid: null, expertise: '' }] }) })
+    };
+    const source = fs.readFileSync(new URL('../public/js/operationsView.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replaceAll('export function ', 'function ');
+    vm.runInNewContext(`${source}\nwireSuggestionsView();`, context);
+    elements['suggestions-form'].on.submit({ preventDefault() {} });
+    await done;
+    const [informed, unknown] = elements['suggestions-list'].children.map(text);
+    assert.match(informed, /Has 0 of at most 2 papers before this one\. Bid: would rather not\. Expertise: Graph <b>queries<\/b>$/);
+    assert.match(unknown, /Bid: none\. Expertise: not given$/);
 });
 
 test('camera-ready files, registration and assignment suggestions', { skip }, async t => {
@@ -100,6 +129,11 @@ test('camera-ready files, registration and assignment suggestions', { skip }, as
         const preview = (await ask()).body;
         assert.deepEqual(preview.suggestions.map(row => [row.title, row.email]), [['Undecided', 'reviewer@example.test']]);
         assert.equal(await count(), 0, 'a preview assigns nothing');
+        assert.deepEqual([preview.suggestions[0].expertise, preview.suggestions[0].bid], ['', null]);
+        await db.query("UPDATE native_reviewer_appointment SET expertise = 'Graph queries' WHERE id = $1", [c.appointment]);
+        await db.query("INSERT INTO native_review_bid (appointment_id, submission_id, bid) VALUES ($1, $2, 'avoid'), ($1, $3, 'want')", [c.appointment, undecided, accepted]);
+        const informed = (await ask()).body.suggestions;
+        assert.deepEqual(informed.map(row => [row.title, row.expertise, row.bid]), [['Undecided', 'Graph queries', 'avoid']], 'the bid on this paper, not on another');
 
         const conflicted = await c.addPaper('Reviewer paper', { coauthors: [{ name: 'Rae', email: 'reviewer@example.test' }] });
         const again = (await ask()).body;

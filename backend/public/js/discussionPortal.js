@@ -1,4 +1,4 @@
-import { el, prose, request, renderThread } from './decisionDom.js';
+import { el, prose, request, renderPeerReviews, renderThread } from './decisionDom.js';
 
 export function wireDiscussionPortal() {
     const dialog = document.getElementById('discussion-dialog');
@@ -6,6 +6,7 @@ export function wireDiscussionPortal() {
     const paper = document.getElementById('discussion-paper');
     const thread = document.getElementById('discussion-thread');
     const messages = document.getElementById('discussion-messages');
+    const reviews = document.getElementById('discussion-reviews');
     const form = document.getElementById('discussion-form');
     let session;
     let requestId;
@@ -28,10 +29,13 @@ export function wireDiscussionPortal() {
         const { draft_id: draftId, submission_id: submissionId } = rows[Number(paper.value)];
         if (!body) thread.hidden = true;
         const discussion = await request(`/native-reviewers/${encodeURIComponent(draftId)}/assignments/${encodeURIComponent(submissionId)}/discussion`, signal, body);
+        renderPeerReviews(reviews, discussion.reviews);
         renderThread(messages, discussion);
+        form.hidden = !discussion.open;
         form.reset();
         requestId = window.crypto.randomUUID();
         thread.hidden = false;
+        return discussion.open ? '' : 'This discussion is closed. You can still read it.';
     }
 
     document.getElementById('reviewer-open-discussions').addEventListener('click', () => {
@@ -41,8 +45,8 @@ export function wireDiscussionPortal() {
         void run(async signal => {
             rows = await request('/native-reviewers/discussions', signal);
             paper.replaceChildren(...rows.map((row, index) => new window.Option(`${row.title} · ${row.name} (${row.year})`, String(index))));
-            if (!rows.length) return 'No discussions are open to you. Submit your review of a paper to join its discussion.';
-            await show(signal);
+            if (!rows.length) return 'No discussions are open to you. You can join the discussion of a paper once you have submitted your review and the chairs have opened the discussion of its track.';
+            return show(signal);
         });
     });
     dialog.addEventListener('close', () => session?.abort());

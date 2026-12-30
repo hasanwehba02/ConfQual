@@ -85,6 +85,7 @@ export function wireConferenceSetup() {
                 const timeZone = form.elements.timeZone;
                 const feedback = form.querySelector('[data-track-status]');
                 const rehearse = form.querySelector('[data-track-rehearse]');
+                const save = form.querySelector('button:not([type="button"])');
                 const rehearsalResult = form.querySelector('[data-track-rehearsal]');
                 function showPolicy() {
                     rehearsalResult.replaceChildren();
@@ -104,8 +105,9 @@ export function wireConferenceSetup() {
                 showPolicy();
                 if (publication) {
                     timeZone.readOnly = true;
-                    form.querySelector('button[type="submit"], button:not([type])').textContent = 'Extend deadline';
+                    save.textContent = 'Extend deadline';
                 }
+                for (const button of [save, rehearse]) button.ariaLabel = `${button.textContent}: ${track.name}`;
                 form.addEventListener('submit', async event => {
                     event.preventDefault();
                     if (publication) {
@@ -282,9 +284,9 @@ export function wireConferenceSetup() {
                 tracks.append(actions, validationStatus);
             }
             const readiness = document.createElement('section');
-            readiness.innerHTML = '<h3>Imported submission readiness</h3><label>Imported edition <select></select></label><p role="status"></p><ul></ul>';
+            readiness.innerHTML = '<h3>Imported submission readiness</h3><label>Imported edition <select></select></label><p role="status"></p><p class="import-preview-warning" role="status"></p><ul></ul>';
             const edition = readiness.querySelector('select');
-            const readinessStatus = readiness.querySelector('p');
+            const [readinessStatus, readinessWarning] = readiness.querySelectorAll('p');
             const paperList = readiness.querySelector('ul');
             const readinessPath = `/drafts/${draftId}/import-readiness`;
             const continuation = document.createElement('section');
@@ -328,12 +330,13 @@ export function wireConferenceSetup() {
                 continuationList.replaceChildren();
                 for (const item of rows) {
                     const row = document.createElement('li');
-                    row.textContent = `${item.title || 'Imported paper ' + item.paperId} · ${item.track === 'research' ? 'Research Papers' : 'Invited Demos'} · ${item.status}${item.nativeStatus === 'withdrawn' ? ' · withdrawn by the author' : ''} `;
-                    if (item.status === 'claimed') {
+                    row.textContent = `${item.title || 'Imported paper ' + item.paperId} · ${item.track === 'research' ? 'Research Papers' : 'Invited Demos'} · ${item.status}${item.nativeStatus === 'withdrawn' ? ' · withdrawn by the author' : ''}${item.unidentifiedConflict && ['nominated', 'claimed', 'linked'].includes(item.status) ? ' · An imported conflict of interest does not say who it belongs to, or the import has no author list for this paper. Ask your operator to correct the record. Until then, no chair or reviewer can open the paper' : ''} `;
+                    if (item.status === 'claimed' && !item.unidentifiedConflict) {
                         const confirm = document.createElement('button');
                         confirm.type = 'button';
                         confirm.className = 'btn btn-sm';
                         confirm.textContent = 'Confirm link';
+                        confirm.ariaLabel = `Confirm link for ${item.title || 'imported paper ' + item.paperId}`;
                         confirm.addEventListener('click', async () => {
                             confirm.disabled = true;
                             try {
@@ -347,11 +350,12 @@ export function wireConferenceSetup() {
                         });
                         row.append(confirm);
                     }
-                    if (item.status === 'nominated' || item.status === 'claimed') {
+                    if (item.status === 'nominated' || (item.status === 'claimed' && !item.unidentifiedConflict)) {
                         const revoke = document.createElement('button');
                         revoke.type = 'button';
                         revoke.className = 'btn btn-sm';
                         revoke.textContent = 'Revoke nomination';
+                        revoke.ariaLabel = `Revoke nomination of ${item.title || 'imported paper ' + item.paperId}`;
                         revoke.addEventListener('click', async () => {
                             revoke.disabled = true;
                             try {
@@ -388,6 +392,7 @@ export function wireConferenceSetup() {
             });
             async function loadReadiness() {
                 papers = [];
+                readinessWarning.textContent = '';
                 showPapers();
                 if (!edition.value) return;
                 edition.disabled = true;
@@ -399,6 +404,8 @@ export function wireConferenceSetup() {
                     readinessStatus.textContent = result.truncated
                         ? 'Showing the first 100 visible imported submissions.'
                         : `${result.papers.length} visible imported submissions. No account access is granted by this preview.`;
+                    if (result.withheld) readinessStatus.textContent += ` ${result.withheld} more cannot be shown or nominated yet, because an imported conflict of interest does not say who it belongs to${result.authorWarning ? ', or the import has no author list for them' : ''}. Ask your operator to correct the record.`;
+                    if (result.authorWarning) readinessWarning.textContent = `Warning: ${result.authorWarning}`;
                 } catch (error) {
                     if (!signal.aborted) readinessStatus.textContent = error.message;
                 } finally {

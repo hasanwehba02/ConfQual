@@ -5,6 +5,7 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { uuid, conflictSql, withNativeChair } = require('../services/nativeAccess');
 const { eligibleSql, memberSql, conferenceSql } = require('../services/nativeProgram');
+const { ownReviewPendingSql } = require('../services/nativeDecisions');
 const { validPdf } = require('./nativeSubmissionRoutes');
 
 const upload = multer({
@@ -16,6 +17,8 @@ const paperSql = `SELECT s.id AS submission_id, s.track, r.title, ${eligibleSql(
             WHERE f.submission_id = s.id ORDER BY f.version DESC) AS versions
     FROM native_submission s JOIN LATERAL (SELECT title FROM native_submission_revision WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
     WHERE s.draft_id = $1`;
+// A released acceptance is a decision, so a chair who still has to review the paper does not see it.
+const chairSql = `${eligibleSql('s.id')} AND NOT ${conflictSql('s')} AND NOT ${ownReviewPendingSql}`;
 const ownSql = `(s.author_id = $2 OR EXISTS (SELECT 1 FROM native_submission_coauthor c WHERE c.submission_id = s.id AND c.account_id = $2))`;
 
 // Camera-ready files (P6-03) and attendee registration (P6-04).
@@ -80,13 +83,13 @@ function createNativeOperationsRouter({ verifiedEmail, requireCreatorMfa }) {
 
     router.get('/native-chair/:draftId/camera-ready', ...chairRoute, asyncHandler(async (req, res) => {
         res.json(await withNativeChair(req, async (client, draftId) => {
-            const { rows } = await client.query(`${paperSql} AND ${eligibleSql('s.id')} AND NOT ${conflictSql('s')} ORDER BY r.title, s.id`,
+            const { rows } = await client.query(`${paperSql} AND ${chairSql} ORDER BY r.title, s.id`,
                 [draftId, req.user.sub, req.verifiedEmail]);
             return rows.map(({ can_upload: _own, ...row }) => row);
         }));
     }));
     router.get('/native-chair/:draftId/camera-ready/:submissionId/:version', ...chairRoute, asyncHandler((req, res) =>
-        withNativeChair(req, (client, draftId) => sendFile(client, res, req, `${eligibleSql('s.id')} AND NOT ${conflictSql('s')}`,
+        withNativeChair(req, (client, draftId) => sendFile(client, res, req, chairSql,
             [draftId, req.user.sub, req.verifiedEmail]))));
 
     // Locking the setting makes the count and the new registration one step, so the last place goes once.

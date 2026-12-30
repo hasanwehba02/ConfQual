@@ -46,13 +46,13 @@ function createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }) {
     }));
 
     // Papers this reviewer may bid on: titles and abstracts only, never a paper they conflict with.
+    // conflictSql covers the invited address too: a foreign key ties the appointment to an invitation this account accepted.
     const biddable = `FROM native_reviewer_appointment p
-        JOIN native_reviewer_invitation i ON i.id = p.invitation_id
         JOIN native_review_bidding o ON (o.draft_id, o.track) = (p.draft_id, p.track)
         JOIN native_submission s ON (s.draft_id, s.track) = (p.draft_id, p.track)
         JOIN LATERAL (SELECT title, abstract, status FROM native_submission_revision
             WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
-        WHERE p.id = $1 AND r.status = 'submitted' AND NOT ${conflictSql('s')} AND NOT ${conflictSql('s', '$2', 'i.email')}`;
+        WHERE p.id = $1 AND r.status = 'submitted' AND NOT ${conflictSql('s')}`;
 
     router.get('/native-reviewers/:draftId/bids/:track', ...protectedRoute, asyncHandler(async (req, res) => {
         res.json(await withAppointment(req, async (client, id) => (await client.query(`SELECT s.id AS submission_id, r.title, r.abstract,

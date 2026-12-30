@@ -23,7 +23,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 async function openReview() {
     const elements = new Map();
     const timers = new Map();
-    const server = { draft: null, draft_version: 0, history: [], offline: false, loseNextSubmit: false };
+    const server = { draft: null, draft_version: 0, history: [], offline: false, limited: false, loseNextSubmit: false };
     const reply = (data, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(data) });
     const fetch = async (url, { method = 'GET', body } = {}) => {
         const sent = body && JSON.parse(body);
@@ -31,8 +31,9 @@ async function openReview() {
         if (url.endsWith('/assignments')) return reply([{ submission_id: 'p', title: 'Paper' }]);
         if (!url.endsWith('/review')) return reply({ title: 'Paper', abstract: 'Text', version: 1 });
         if (server.offline) throw new TypeError('Failed to fetch');
+        if (server.limited) return { ok: false, status: 429, json: async () => { throw new SyntaxError('Not JSON'); } };
         if (method === 'GET') return reply({ form, submission_version: 1, deadline: null, open: true, draft: server.draft,
-            draft_version: server.draft_version, draft_saved_at: '2028-01-01T00:00:00.000Z', history: server.history });
+            draft_version: server.draft_version, draft_saved_at: '2028-01-01T00:00:00.000Z', history: server.history, awaiting_discussion: server.locked });
         const repeat = server.history.find(row => row.requestId === sent.requestId);
         if (method === 'POST' && repeat) return reply(repeat);
         if (sent.draftVersion !== server.draft_version) return reply({ error: 'Changed elsewhere.' }, 409);
@@ -80,6 +81,17 @@ test('typing autosaves with an explicit status, and a failed save keeps the text
     assert.equal(page.window.guard, null);
 });
 
+test('a save refused by the request limit is tried again without more typing', async () => {
+    const page = await openReview();
+    page.type('Kept through the limit');
+    page.server.limited = true;
+    await page.autosave();
+    assert.match(page.text('status'), /^Not saved: .*still here/);
+    page.server.limited = false;
+    await page.autosave();
+    assert.equal(page.server.draft.comments_to_authors, 'Kept through the limit');
+});
+
 test('a draft changed in another window is shown, never overwritten without a choice', async () => {
     const page = await openReview();
     const other = { recommendation: 1, comments_to_authors: 'Other window' };
@@ -116,6 +128,18 @@ test('submitting again after a lost response does not create a second version', 
     page.type('Revised');
     await page.submit();
     assert.deepEqual(page.server.history.map(row => row.version), [2, 1]);
+});
+
+test('a submitted review says why it cannot change before the discussion opens', async () => {
+    const page = await openReview();
+    page.server.locked = true;
+    page.type('Final');
+    await page.submit();
+    assert.equal(page.get('reviewer-review-submit').disabled, true);
+    assert.match(page.text('deadline'), /only while the discussion of its track is open/);
+    page.type('Kept as a draft');
+    await page.autosave();
+    assert.equal(page.server.draft.comments_to_authors, 'Kept as a draft');
 });
 
 test('closing saves first and asks before losing unsaved text', async () => {

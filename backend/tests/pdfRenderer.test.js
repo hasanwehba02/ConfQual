@@ -5,8 +5,10 @@ const os = require('os');
 const path = require('path');
 const { getLaunchOptions, isBrowserConnected } = require('../utils/pdfRenderer');
 
-test('uses Puppeteer defaults outside Heroku', () => {
-    assert.deepEqual(getLaunchOptions({ PATH: process.env.PATH }), { headless: 'new' });
+const offline = '--host-resolver-rules=MAP * ~NOTFOUND';
+
+test('keeps the sandbox and gives the browser no name resolution outside Heroku', () => {
+    assert.deepEqual(getLaunchOptions({ PATH: process.env.PATH }), { headless: 'new', args: [offline] });
 });
 
 test('uses Chrome from PATH without a sandbox on Heroku', () => {
@@ -18,7 +20,7 @@ test('uses Chrome from PATH without a sandbox on Heroku', () => {
         assert.deepEqual(getLaunchOptions({ DYNO: 'web.1', PATH: directory }), {
             headless: 'new',
             executablePath,
-            args: ['--no-sandbox']
+            args: [offline, '--no-sandbox']
         });
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });

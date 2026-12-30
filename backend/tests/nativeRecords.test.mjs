@@ -56,7 +56,7 @@ test('archive, reopen and export', { skip }, async t => {
         assert.deepEqual(problems, []);
         assert.equal(manifest.exported_by, c.actors.lead);
         assert.equal(manifest.omissions.submissions, 2, 'the conflicted and the withdrawn paper');
-        assert.ok(manifest.omissions.tables_not_exported.includes('native_review'));
+        for (const table of ['native_review', 'native_chair_address']) assert.ok(manifest.omissions.tables_not_exported.includes(table), table);
         assert.deepEqual(manifest.files.map(file => file.submission_id).sort(), [open, undecided, demo].sort());
         const text = tar.toString('latin1');
         assert.match(text, /Open review/);

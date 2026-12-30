@@ -54,6 +54,19 @@ test('scorecard does not present an empty edition as a perfect result', async ()
     }
 });
 
+test('coverage uses the reviewers per paper from the edition configuration', async () => {
+    const coverage = async nb_reviewers => (await scorecardService.getQualityScorecard(
+        { total_papers: '4', total_reviewers: '2', total_assignments: '4', total_reviews: '6' },
+        { papers: [], reviewers: [], mismatches: { totalMismatches: 0, details: [] }, coiViolations: [], missingMetareviews: [],
+            missingAuthors: { papers: 0 }, configuration: { nb_reviewers },
+            coveragePapers: [0, 1, 2, 3].map(total => ({ external_submission_id: total, total_reviews: total })) }
+    )).coverage;
+    assert.equal((await coverage()).score, 25, 'three without a setting');
+    const two = await coverage('2');
+    assert.equal(two.score, 50);
+    assert.match(two.deductions[0].text, /fewer than 2 reviews/);
+});
+
 test('analytics UI documents raw score scope, normalization sample limits, and comparison limits', async () => {
     const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
     assert.match(html, /Missing reviews are not treated as zero/);

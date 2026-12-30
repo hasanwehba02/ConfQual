@@ -1,5 +1,6 @@
 import { state } from './state.js';
 import { getSelectedFilters } from './filterMenu.js';
+import { showDashboardError } from './a11y.js';
 
 function filterParams() {
     const modes = getSelectedFilters('reviewer-filter');
@@ -16,10 +17,13 @@ window.fetchReviewers = async function() {
     const cidParam = state.activeConferenceId ? `&conferenceId=${state.activeConferenceId}` : '';
     try {
         const res = await fetch(`/api/analytics/reviewers?sortBy=${sortBy}&sortOrder=${sortOrder}${filterParams()}&limit=2000${cidParam}`);
+        if (!res.ok) throw new Error('Reviewers request failed');
         const data = await res.json();
         const reviewers = data.items || data;
         window.renderReviewersTable(reviewers);
+        showDashboardError();
     } catch (e) {
+        showDashboardError('The reviewers could not be loaded. Try again.');
         console.error(e);
     }
 };

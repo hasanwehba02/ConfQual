@@ -62,7 +62,11 @@ test('authorization holds when roles, conflicts and stages combine', { skip }, a
         await db.query("UPDATE native_submission_revision SET author_email = 'assistant-submitted@example.test' WHERE submission_id = $1", [own]);
         const joined = await paper();
         await db.query("INSERT INTO native_submission_coauthor (submission_id, email, account_id) VALUES ($1, 'assistant-coauthor@example.test', $2)", [joined, actors.assistant]);
-        for (const address of ['author', 'submitted', 'coauthor']) {
+        await db.query('INSERT INTO native_registration_setting (draft_id, capacity, is_open, updated_by) VALUES ($1, 9, true, $2)', [draft, actors.lead]);
+        const registered = { headers: { 'x-email': 'assistant-registered@example.test' } };
+        assert.equal((await call('assistant', `/native-registration/${draft}`, { name: 'Synthetic' }, registered)).status, 201);
+        assert.equal((await call('assistant', `/native-registration/${draft}`, undefined, { method: 'DELETE', ...registered })).status, 204);
+        for (const address of ['author', 'submitted', 'coauthor', 'registered']) {
             const id = await paper({ coauthors: [{ name: 'Listed', email: `assistant-${address}@example.test` }] });
             assert.equal(await sees(id), 404, address);
             await remove(id);
@@ -184,6 +188,8 @@ test('authorization holds when roles, conflicts and stages combine', { skip }, a
         await assign(other, 'reviewer1');
         const discuss = (actor, body) => call(actor, actor === 'lead' ? `${chairUrl}/decisions/${id}/discussion`
             : `/native-reviewers/${draft}/assignments/${id}/discussion`, { requestId: randomUUID(), body });
+        await db.query(`INSERT INTO native_stage_window (draft_id, track, stage, version, opens_at, closes_at, set_by)
+            VALUES ($1, 'research', 'discussion', 1, now() - INTERVAL '1 hour', now() + INTERVAL '1 hour', $2)`, [draft, f.actors.lead]);
         assert.equal((await discuss('lead', 'CHAIR-MESSAGE')).status, 200);
         assert.equal((await discuss('reviewer1', 'REVIEWER-MESSAGE')).status, 200);
         assert.equal((await decide(id)).status, 201);
@@ -213,8 +219,11 @@ test('authorization holds when roles, conflicts and stages combine', { skip }, a
         const reviewerRoutes = [`/native-reviewers/${draft}/assignments`, `/native-reviewers/${draft}/assignments/${id}`,
             `/native-reviewers/${draft}/assignments/${id}/review`, `/native-reviewers/${draft}/assignments/${id}/discussion`,
             `/native-reviewers/${draft}/bids/research`, '/native-reviewers/discussions', '/native-reviewers/invitations', '/native-program', '/native-operations'];
+        // The open discussion shows the other reviews, without names and comments to chairs. No other route does.
         assert.deepEqual(holds(await read('reviewer1', reviewerRoutes), ['author@example.test', 'HIDDEN-COAUTHOR', 'reviewer2@', 'lead@', 'COMMENT-reviewer2',
-            '"outcome":"', 'SECRET-RATIONALE', actors.author, actors.reviewer2, actors.lead]), []);
+            '"outcome":"', 'SECRET-RATIONALE', actors.author, actors.reviewer2, actors.lead]),
+        [`/native-reviewers/${draft}/assignments/${id}/discussion: COMMENT-reviewer2`]);
+        assert.doesNotMatch((await call('reviewer1', `/native-reviewers/${draft}/assignments/${id}/discussion`)).text, /SECRET/);
         assert.deepEqual((await read('reviewer1', chairRoutes)).filter(([url, status]) => url.startsWith(chairUrl) && status !== 404), []);
 
         const authorPaper = `/native-author/${draft}/tracks/research/submissions/${id}`;

@@ -9,6 +9,8 @@ const statusNames = {
     declined: 'Declined', withdrawn: 'Withdrawn', expired: 'Expired', ended: 'Ended with the assignment'
 };
 const isOpen = row => ['proposed', 'pending', 'accepted'].includes(row.status);
+// The same button repeats in every row, so its spoken name says which row.
+const rowButton = (label, about, onClick) => Object.assign(actionButton(label, onClick), { ariaLabel: `${label}: ${about}` });
 const contributionOf = row => row.contribution
     ? [el('p', `Contribution by ${row.email}, submitted ${when(row.contributed_at)}, for paper version ${row.contribution_paper_version}`), prose(row.contribution)]
     : [];
@@ -56,9 +58,9 @@ function wireReviewerSide() {
             const item = el('li');
             const until = row.status === 'pending' ? ` until ${when(row.expires_at)}` : row.status === 'accepted' ? `, access until ${when(row.expires_at)}` : '';
             item.append(el('p', `${row.email} · ${statusNames[row.status]}${until}`), ...contributionOf(row));
-            if (row.contribution) item.append(actionButton('Copy into my draft', () => copy(row.contribution)));
+            if (row.contribution) item.append(rowButton('Copy into my draft', `contribution by ${row.email}`, () => copy(row.contribution)));
             if (isOpen(row)) {
-                item.append(actionButton('Withdraw', () => {
+                item.append(rowButton('Withdraw', `request for ${row.email}`, () => {
                     if (!window.confirm(`Withdraw this request? ${row.email} loses access to the paper at once. A submitted contribution is kept.`)) return;
                     void act(() => send(target, `/${encodeURIComponent(row.id)}`, 'DELETE'), 'Withdrawn.');
                 }));
@@ -125,12 +127,13 @@ function wireChairSide() {
             if (row.own_review_pending) item.append(el('p', 'Submit your own review of this paper to read contributions to it.'));
             if (!isOpen(row)) return item;
             const url = `${path}/delegations/${encodeURIComponent(row.id)}`;
+            const about = `${row.email} for ${row.title}`;
             if (row.ineligible) {
                 item.append(el('p', row.status === 'proposed'
                     ? 'Cannot be approved: this person has a conflict with the paper or another role on it.'
                     : 'Has no access now: this person has a conflict with the paper or another role on it.'));
             } else if (row.status === 'proposed' && !row.mine) {
-                item.append(actionButton('Approve', () => void run(async () => {
+                item.append(rowButton('Approve', about, () => void run(async () => {
                     const { activationProof } = await send(`${url}/approve`, 'POST');
                     await load();
                     status.textContent = `Approved. ConfQual does not send an email. Tell ${row.email} to sign in and open My reviews, then Help with a review. Share this one-time activation code with them through a separate trusted channel: ${activationProof.proof}. It expires ${when(activationProof.expiresAt)}.`;
@@ -139,7 +142,7 @@ function wireChairSide() {
                 item.append(el('p', 'Another chair must decide on your own request.'));
             }
             const proposed = row.status === 'proposed';
-            item.append(actionButton(proposed ? 'Refuse' : 'Withdraw', () => {
+            item.append(rowButton(proposed ? 'Refuse' : 'Withdraw', about, () => {
                 if (!window.confirm(proposed ? 'Refuse this request?' : `Withdraw? ${row.email} loses access to the paper at once.`)) return;
                 void run(async () => {
                     await send(url, 'DELETE');
@@ -219,6 +222,7 @@ function wireSubreviewerSide() {
             const item = el('li');
             const path = `/native-subreviewers/delegations/${encodeURIComponent(row.id)}`;
             const pending = row.status === 'pending';
+            const about = `${row.name} (${row.year}), ${trackNames[row.track] ?? ''}, until ${when(row.expires_at)}`;
             item.append(el('p', `${row.name} (${row.year}) · ${trackNames[row.track] ?? ''} · ${pending ? 'Invitation, answer by' : 'Accepted, access until'} ${when(row.expires_at)}`));
             const leave = () => void run(async () => {
                 await send(`${path}/decline`, 'POST');
@@ -231,16 +235,16 @@ function wireSubreviewerSide() {
                 status.textContent = pending ? 'Invitation declined.' : 'You no longer have access to the paper.';
             });
             if (pending) {
-                item.append(actionButton('Accept', () => void run(async () => {
+                item.append(rowButton('Accept', about, () => void run(async () => {
                     await send(`${path}/accept`, 'POST');
                     await load();
                     status.textContent = 'Invitation accepted. You can open the paper.';
-                })), actionButton('Decline', leave));
+                })), rowButton('Decline', about, leave));
                 return item;
             }
-            const show = actionButton('Open paper', () => void run(() => open(path)));
+            const show = rowButton('Open paper', about, () => void run(() => open(path)));
             show.dataset.discards = 'subreview-form';
-            item.append(show, actionButton('Stop helping', () => {
+            item.append(show, rowButton('Stop helping', about, () => {
                 if (window.confirm('Stop helping with this paper? You lose access at once, including any draft. A submitted contribution is kept.')) leave();
             }));
             return item;

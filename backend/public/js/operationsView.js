@@ -1,5 +1,7 @@
+import { markInvalid } from './a11y.js';
 import { actionButton, createPortalDialog } from './portalDialog.js';
 
+const bidNames = { want: 'wants to review it', can: 'can review it', avoid: 'would rather not' };
 const get = id => document.getElementById(id);
 const item = (text, ...children) => {
     const node = document.createElement('li');
@@ -35,15 +37,20 @@ export function wireOperationsView() {
         input.type = 'file';
         input.accept = 'application/pdf';
         label.append(`New final PDF for ${paper.title} (maximum 10 MiB) `, input);
-        entry.append(label, actionButton('Upload', () => void run(async () => {
-            if (!input.files[0]) throw new Error('Choose a PDF first.');
+        const upload = actionButton('Upload', () => void run(async () => {
+            if (!input.files[0]) {
+                markInvalid(input, status);
+                throw new Error('Choose a PDF first.');
+            }
             const body = new FormData();
             body.append('version', String(paper.versions[0]?.version ?? 0));
             body.append('file', input.files[0]);
             const saved = await send(`${base}/${paper.submission_id}`, 'POST', body);
             await loadConference();
             status.textContent = `Version ${saved.version} uploaded.`;
-        })));
+        }));
+        upload.ariaLabel = `Upload final PDF for ${paper.title}`;
+        entry.append(label, upload);
         return entry;
     }
 
@@ -153,12 +160,13 @@ export function wireSuggestionsView() {
                 box.checked = true;
                 box.dataset.submissionId = row.submission_id;
                 box.dataset.appointmentId = row.appointment_id;
-                label.append(box, ` ${row.title} → ${row.email}. ${row.reason}`);
+                label.append(box, ` ${row.title} → ${row.email}. ${row.reason} Bid: ${bidNames[row.bid] ?? 'none'}. Expertise: ${row.expertise || 'not given'}`);
                 return item(label);
             }));
             unmet.replaceChildren(...result.unmet.map(row => item(`${row.title} still needs ${row.missing} reviewer${row.missing === 1 ? '' : 's'}. ${row.reason}`)));
             apply.hidden = !result.suggestions.length;
-            status.textContent = result.suggestions.length ? 'Nothing is assigned yet. Untick what you do not want, then confirm.' : 'There is nothing to suggest.';
+            status.textContent = `${result.suggestions.length ? 'Nothing is assigned yet. Untick what you do not want, then confirm.' : 'There is nothing to suggest.'}${
+                result.on_hold ? ` Left out because of an imported record: ${result.on_hold}.` : ''}`;
         });
     });
     apply.addEventListener('click', () => void run(async () => {

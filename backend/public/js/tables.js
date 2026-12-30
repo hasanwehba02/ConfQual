@@ -1,4 +1,5 @@
 import { escapeHtml } from './utils.js';
+import { announce } from './a11y.js';
 import { getBiasBadgeClass } from './renderers.js';
 import { state } from './state.js';
 
@@ -11,7 +12,7 @@ function formatAdjScoreCell(p) {
     const adj = p.adjusted_score !== null && p.adjusted_score !== undefined ? parseFloat(p.adjusted_score) : null;
     if (adj === null) return '<span class="text-muted">-</span>';
     if (!isNaN(avg) && Math.abs(adj - avg) >= 0.5) {
-        return `<strong style="color: #f59e0b;" data-tip="Bias-corrected average (z-score normalized per reviewer)">${adj.toFixed(2)}</strong>`;
+        return `<strong class="text-warning" data-tip="Bias-corrected average (z-score normalized per reviewer)">${adj.toFixed(2)}</strong>`;
     }
     return adj.toFixed(2);
 }
@@ -21,9 +22,9 @@ function formatBiasCell(r) {
     return `<span class="badge ${getBiasBadgeClass(r.bias_label)}">${r.bias_label}</span>`;
 }
 
+// Cuts between words, so the visible text stays part of the button's full name.
 function truncateTitle(title, max = 30) {
-    if (!title) return '';
-    return title.length > max ? `${escapeHtml(title.slice(0, max))}…` : escapeHtml(title);
+    return title.length > max ? title.slice(0, max + 1).replace(/\s+\S*$/, '').slice(0, max) : title;
 }
 
 export function setPaperCustomFields(fields) {
@@ -118,11 +119,11 @@ export async function renderPapersTable(papers) {
         tr.innerHTML = `
             <td style="font-family: 'Roboto Mono', monospace; display: flex; align-items: center;">
                 ${escapeHtml(p.external_submission_id)}
-                ${parseInt(p.total_assigned || 0) < nbThreshold ? `<span data-tip="Fewer than ${nbThreshold} assigned reviewers" style="cursor: help; margin-left: 6px; font-size: 0.95em;">⚠️</span>` : ''}
+                ${parseInt(p.total_assigned || 0) < nbThreshold ? `<span role="img" aria-label="Fewer than ${nbThreshold} assigned reviewers" data-tip="Fewer than ${nbThreshold} assigned reviewers" style="cursor: help; margin-left: 6px; font-size: 0.95em;">⚠️</span>` : ''}
             </td>
-            <td data-tip="${escapeHtml(p.title || '')}">${truncateTitle(p.title)}</td>
+            <td data-tip="${escapeHtml(p.title || '')}"><button type="button" class="row-open${(p.title || '').length > 30 ? ' cut' : ''}" aria-label="${escapeHtml(p.title || 'Untitled paper')}">${escapeHtml(truncateTitle(p.title || 'Untitled paper'))}</button></td>
             <td>
-                <select class="form-select" style="padding: 2px 5px; border-radius: 4px; font-size: 0.75rem; border: 1px solid #ccc;" ${selectDisabled}>
+                <select class="form-select" aria-label="Decision for ${escapeHtml(p.title || `paper ${p.external_submission_id}`)}" style="padding: 2px 5px; border-radius: 4px; font-size: 0.75rem; border: 1px solid var(--control-border);" ${selectDisabled}>
                     <option value="Accept" ${currentDec === 'accept' ? 'selected' : ''}>Accept</option>
                     <option value="Reject" ${currentDec === 'reject' ? 'selected' : ''}>Reject</option>
                     <option value="Desk Reject" ${currentDec === 'desk reject' || currentDec === 'desk_reject' ? 'selected' : ''}>Desk Reject</option>
@@ -153,6 +154,7 @@ export async function renderPapersTable(papers) {
         tr.addEventListener('click', () => window.openPaperModal(p.external_submission_id));
         tbody.appendChild(tr);
     });
+    announce(`${dataToRender.length} papers shown.`);
 }
 
 export function renderReviewersTable(reviewers) {
@@ -192,12 +194,12 @@ export function renderReviewersTable(reviewers) {
             calClass = 'warning';
         }
 
-        const warningHtml = parseInt(r.total_reviews_completed) === 0 ? '<span data-tip="0 reviews completed" style="cursor: help; margin-left: 6px; font-size: 0.95em;">⚠️</span>' : '';
+        const warningHtml = parseInt(r.total_reviews_completed) === 0 ? '<span role="img" aria-label="0 reviews completed" data-tip="0 reviews completed" style="cursor: help; margin-left: 6px; font-size: 0.95em;">⚠️</span>' : '';
 
         const doneCount = parseInt(r.total_reviews_completed) || 0;
         const doneHtml = doneCount > 0
-            ? `<span style="color: var(--success, #16a34a); font-size: 1.05em;" data-tip="${doneCount} review${doneCount === 1 ? '' : 's'} completed">✔</span>`
-            : `<span style="color: var(--danger, #dc2626); font-size: 1.05em;" data-tip="No reviews completed">✘</span>`;
+            ? `<span style="color: var(--success, #16a34a); font-size: 1.05em;" role="img" aria-label="${doneCount} review${doneCount === 1 ? '' : 's'} completed" data-tip="${doneCount} review${doneCount === 1 ? '' : 's'} completed">✔</span>`
+            : `<span style="color: var(--danger, #dc2626); font-size: 1.05em;" role="img" aria-label="No reviews completed" data-tip="No reviews completed">✘</span>`;
 
         const bm = parseFloat(r.bidding_match_percentage);
         const bmHtml = isNaN(bm)
@@ -243,7 +245,7 @@ export function renderReviewersTable(reviewers) {
         tr.addEventListener('click', () => window.openReviewerModal(r.id, `${r.first_name} ${r.last_name}`));
         tr.innerHTML = `
             <td style="font-family: 'Roboto Mono', monospace;">${escapeHtml(r.reviewer_id) || '-'} ${warningHtml}</td>
-            <td style="font-weight: bold;">${escapeHtml(r.first_name)} ${escapeHtml(r.last_name)}</td>
+            <td style="font-weight: bold;"><button type="button" class="row-open">${escapeHtml(r.first_name)} ${escapeHtml(r.last_name)}</button></td>
             <td>${roleHtml}</td>
             <td class="text-center" style="font-family: 'Roboto Mono', monospace;">${subsCell}</td>
             <td class="text-center" style="font-family: 'Roboto Mono', monospace;">${doneHtml}</td>
@@ -257,6 +259,7 @@ export function renderReviewersTable(reviewers) {
         `;
         tbody.appendChild(tr);
     });
+    announce(`${dataToRender.length} reviewers shown.`);
 }
 
 export function renderSubmissionsTable(submissions) {
@@ -264,6 +267,7 @@ export function renderSubmissionsTable(submissions) {
     tbody.innerHTML = '';
     if (!submissions || submissions.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted">No submissions found.</td></tr>';
+        announce('No submissions found.');
         return;
     }
 
@@ -285,6 +289,7 @@ export function renderSubmissionsTable(submissions) {
         `;
         tbody.appendChild(tr);
     });
+    announce(`${submissions.length} reviews shown.`);
 }
 
 export function renderQualityProfile(profile) {
@@ -301,7 +306,7 @@ export function renderQualityProfile(profile) {
         const tr = document.createElement('tr');
         const isGap = profile.gapTopics.some(g => g.topic_name === topic.topic_name);
         const expertHtml = isGap
-            ? `<span class="text-danger" title="Expertise Gap"><strong>${topic.available_experts} <i class="ph-fill ph-warning"></i></strong></span>`
+            ? `<span class="text-danger" title="Expertise Gap"><strong>${topic.available_experts} <i class="ph-fill ph-warning" role="img" aria-label="Expertise gap"></i></strong></span>`
             : `<span>${topic.available_experts}</span>`;
 
         tr.innerHTML = `
@@ -355,7 +360,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                 </div>` : ''}
             </div>
             <div class="alert-actions">
-                <button type="button" class="btn btn-outline btn-sm w-full alert-primary-action">${escapeHtml(alert.action)}</button>
+                <button type="button" class="btn btn-outline btn-sm w-full alert-primary-action" aria-label="${escapeHtml(`${alert.action}: ${alert.title}`)}">${escapeHtml(alert.action)}</button>
             </div>
         `;
         const btn = card.querySelector('.alert-primary-action');
@@ -369,6 +374,10 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
             const queueControls = document.createElement('div');
             queueControls.className = 'action-queue-controls';
 
+            const named = (button, text) => {
+                button.textContent = text;
+                button.ariaLabel = `${text}: ${alert.title}`;
+            };
             const runTransition = async (action, assigneeUserId) => {
                 const response = await fetch(`${queuePath}/${encodeURIComponent(alert.actionItem.id)}`, {
                     method: 'PATCH',
@@ -383,6 +392,7 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                 if (!canRender()) return;
                 alert.actionItem = body;
                 renderAlerts(alerts, isAnonymized, actionQueueAssignees, options);
+                announce(`${alert.title}: ${body.status}.`);
             };
 
             if (alert.canManageActionQueue) {
@@ -390,12 +400,13 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                     const reopen = document.createElement('button');
                     reopen.type = 'button';
                     reopen.className = 'btn btn-outline btn-sm';
-                    reopen.textContent = 'Reopen';
+                    named(reopen, 'Reopen');
                     reopen.addEventListener('click', () => runTransition('reopen'));
                     queueControls.appendChild(reopen);
                 } else {
                     const assignee = document.createElement('select');
                     assignee.className = 'action-queue-assignee';
+                    assignee.ariaLabel = `Person for ${alert.title}`;
                     for (const candidate of actionQueueAssignees) {
                         const option = document.createElement('option');
                         option.value = candidate.userId;
@@ -409,14 +420,14 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
                     const assign = document.createElement('button');
                     assign.type = 'button';
                     assign.className = 'btn btn-outline btn-sm';
-                    assign.textContent = queueStatus === 'assigned' ? 'Reassign' : 'Assign';
+                    named(assign, queueStatus === 'assigned' ? 'Reassign' : 'Assign');
                     assign.addEventListener('click', () => runTransition('assign', assignee.value || undefined));
                     queueControls.appendChild(assign);
 
                     const resolve = document.createElement('button');
                     resolve.type = 'button';
                     resolve.className = 'btn btn-outline btn-sm';
-                    resolve.textContent = 'Resolve';
+                    named(resolve, 'Resolve');
                     resolve.addEventListener('click', () => runTransition('resolve'));
                     queueControls.appendChild(resolve);
                 }
@@ -425,15 +436,19 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
             const history = document.createElement('button');
             history.type = 'button';
             history.className = 'btn btn-outline btn-sm';
-            history.textContent = 'History';
+            named(history, 'History');
+            history.ariaExpanded = 'false';
             history.addEventListener('click', async () => {
                 let historyBox = card.querySelector('.action-queue-history');
                 if (historyBox) {
                     historyBox.remove();
+                    history.ariaExpanded = 'false';
                     return;
                 }
                 historyBox = document.createElement('div');
                 historyBox.className = 'action-queue-history text-muted';
+                historyBox.setAttribute('role', 'status');
+                history.ariaExpanded = 'true';
                 historyBox.textContent = 'Loading history…';
                 card.appendChild(historyBox);
                 const response = await fetch(`${queuePath}/${encodeURIComponent(alert.actionItem.id)}/history`);
@@ -454,8 +469,10 @@ export function renderAlerts(alerts, isAnonymized = false, actionQueueAssignees 
 
         if (showNavigation && alert.emailContext && alert.emailContext.kind === 'coi' && !isAnonymized) {
             const mailBtn = document.createElement('button');
+            mailBtn.type = 'button';
             mailBtn.className = 'btn btn-outline btn-sm w-full';
-            mailBtn.innerHTML = '<i class="ph ph-envelope-simple"></i> Draft Email';
+            mailBtn.ariaLabel = `Draft email: ${alert.title}`;
+            mailBtn.innerHTML = '<i class="ph ph-envelope-simple" aria-hidden="true"></i> Draft Email';
             mailBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 window.openEmailDraftDrawer(alert);
@@ -517,6 +534,7 @@ export function renderStatsAndScorecard(analytics) {
                         a.style.color = 'inherit';
                         a.style.textDecoration = 'underline';
                         a.textContent = d.text;
+                        a.ariaLabel = `${dim.label}: ${d.text}`;
                         a.addEventListener('click', (e) => {
                             e.preventDefault();
                             const idsJson = d.affectedIds ? JSON.stringify(d.affectedIds) : "[]";
@@ -541,7 +559,7 @@ export function renderAwardsTab(data) {
         if (data.topReviewers && data.topReviewers.length > 0) {
             revBody.innerHTML = data.topReviewers.map((r, index) => `
                 <tr data-index="${index}" style="cursor:pointer;">
-                    <td style="font-weight: bold;">${escapeHtml(r.first_name)} ${escapeHtml(r.last_name)}</td>
+                    <td style="font-weight: bold;"><button type="button" class="row-open">${escapeHtml(r.first_name)} ${escapeHtml(r.last_name)}</button></td>
                     <td style="font-family: 'Roboto Mono', monospace;">${r.reviews_done}</td>
                     <td style="font-family: 'Roboto Mono', monospace;">${r.avg_word_count}</td>
                     <td style="font-family: 'Roboto Mono', monospace;">${parseFloat(r.calibration_index||0).toFixed(2)}</td>
@@ -566,7 +584,7 @@ export function renderAwardsTab(data) {
             papBody.innerHTML = data.topPapers.map((p, index) => `
                 <tr data-index="${index}" style="cursor:pointer;">
                     <td style="font-family: 'Roboto Mono', monospace;">${p.id}</td>
-                    <td style="font-weight: bold;">${escapeHtml(p.title)}</td>
+                    <td style="font-weight: bold;"><button type="button" class="row-open">${escapeHtml(p.title)}</button></td>
                     <td style="font-family: 'Roboto Mono', monospace;">${parseFloat(p.avg_score||0).toFixed(2)}</td>
                     <td style="font-family: 'Roboto Mono', monospace;">${parseFloat(p.spread||0).toFixed(2)}</td>
                 </tr>
@@ -601,7 +619,7 @@ export function renderAwardsTab(data) {
 
                 card.innerHTML = `
                     <h4 style="margin-top: 0; margin-bottom: 10px; color: var(--text-main); font-size: 1rem;">${escapeHtml(topic)} <span class="badge bg-neutral" style="float: right;">${papers.length}</span></h4>
-                    <div style="max-height: 150px; overflow-y: auto;">
+                    <div role="group" aria-label="${escapeHtml(topic)}" tabindex="0" style="max-height: 150px; overflow-y: auto;">
                         ${paperListHtml}
                     </div>
                 `;

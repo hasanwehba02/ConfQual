@@ -1,3 +1,4 @@
+import './a11yPage.js';
 import { authMessage, getSupabase } from './auth.js';
 import { recoveryRedirect } from './recovery.mjs';
 

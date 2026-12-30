@@ -125,6 +125,8 @@ test('requireReviewerAssignment is exactly as strict as the reviewer list, detai
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ submissionId: id, appointmentId: appointment.id })
     });
+    // The lead chair borrows the reviewer's address in some checks, and the app remembers it for good.
+    const forgetLead = () => db.query('DELETE FROM native_chair_address WHERE draft_id = $1', [draft]);
     const all = value => ({ listed: value, detail: value, file: value, helper: value });
 
     const cases = {
@@ -196,7 +198,7 @@ test('requireReviewerAssignment is exactly as strict as the reviewer list, detai
             assert.deepEqual(await chairAnswers(id), { listed: false, detail: 404, file: 404, shared: true });
             assert.equal((await fetch(`${chairBase}/submissions/${id}/conflict`, { method: 'POST' })).status, 404);
             assert.equal((await assign(id)).status, 404);
-        } finally { [email, account] = [named, reviewer]; }
+        } finally { [email, account] = [named, reviewer]; await forgetLead(); }
     });
     await t.test('an imported conflict on another paper of the same edition does not block this one', async () => {
         const { id, edition, other } = await importedPaper('none');
@@ -208,10 +210,25 @@ test('requireReviewerAssignment is exactly as strict as the reviewer list, detai
         try {
             account = lead;
             assert.deepEqual(await chairAnswers(id), { listed: true, detail: 200, file: 200, shared: false });
-        } finally { [email, account] = [before, reviewer]; }
+        } finally { [email, account] = [before, reviewer]; await forgetLead(); }
     });
-    await t.test('an unidentified imported conflict blocks the reviewer', { todo: 'Owner decision: it blocks reviewer revocation only' }, async () => {
-        assert.deepEqual(await answers((await importedPaper('conflict', null)).id), all(false));
+    await t.test('an unidentified imported conflict blocks every reviewer and chair until the person is identified', async () => {
+        const { id, other, continuation } = await importedPaper('conflict', null);
+        const chairSees = async () => {
+            const before = email;
+            [account, email] = [lead, 'lead@example.test'];
+            try { return await chairAnswers(id); } finally { [account, email] = [reviewer, before]; }
+        };
+        assert.deepEqual(await answers(id), all(false));
+        assert.deepEqual(await chairSees(), { listed: false, detail: 404, file: 404, shared: true });
+        const identify = address => db.query(`UPDATE native_import_continuation SET source_conflicts = array_replace(import_conflict_keys(id),
+            'unknown:' || $2::int, import_conflict_key(id, $3)) WHERE id = $1`, [continuation.id, other, address]);
+        await identify('someone@example.test');
+        assert.deepEqual(await answers(id), all(true));
+        assert.deepEqual(await chairSees(), { listed: true, detail: 200, file: 200, shared: false });
+        await identify(email);
+        assert.deepEqual(await answers(id), all(false), 'the person named');
+        assert.deepEqual(await chairSees(), { listed: true, detail: 200, file: 200, shared: false });
     });
     const listedUnderOldAddress = async () => {
         const id = await assignedPaper();

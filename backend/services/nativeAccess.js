@@ -1,44 +1,139 @@
 const db = require('../config/database');
 const { AppError, NotFoundError } = require('../utils/appError');
-const { importedConflict, importedAccountConflict, importedSourceMissing } = require('./importedConflict');
+const { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified, importedWithoutAuthors, importedIdentities } = require('./importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-// Every address the account proved it owns in the conference: the current one, and those it
-// accepted an invitation, submitted a paper or joined one as coauthor with. Changing the
-// account email therefore cannot hide a conflict. `email` may not use the aliases below.
+// Every way an account proves in a conference that it owns an address: accepting an invitation,
+// submitting a paper, joining one as coauthor, helping review one, registering to attend, or
+// acting as its chair.
+const proofs = [
+    ...['reviewer', 'chair', 'author'].map(kind => ({ from: `native_${kind}_invitation proof`, draft: 'proof.draft_id', account: 'proof.accepted_by', address: 'proof.email' })),
+    { from: 'native_submission mine JOIN native_submission_revision proof ON proof.submission_id = mine.id', draft: 'mine.draft_id', account: 'mine.author_id', address: 'proof.author_email' },
+    { from: 'native_submission mine JOIN native_submission_coauthor proof ON proof.submission_id = mine.id', draft: 'mine.draft_id', account: 'proof.account_id', address: 'proof.email' },
+    { from: 'native_review_delegation proof', draft: 'proof.draft_id', account: 'proof.accepted_by', address: 'proof.email' },
+    ...['native_registration', 'native_chair_address'].map(table => ({ from: `${table} proof`, draft: 'proof.draft_id', account: 'proof.account_id', address: 'proof.email' }))
+];
+
+// Those addresses and the current one. Changing the account email therefore cannot hide a
+// conflict. `email` may not use the aliases "proof" and "mine".
 const ownAddresses = (draft, actor, email) => `(SELECT ${email}::text AS address
-    ${['reviewer', 'chair', 'author'].map(kind => `UNION SELECT invited.email FROM native_${kind}_invitation invited
-        WHERE invited.draft_id = ${draft} AND invited.accepted_by = ${actor}`).join(' ')}
-    UNION SELECT past.author_email FROM native_submission mine JOIN native_submission_revision past ON past.submission_id = mine.id
-        WHERE mine.draft_id = ${draft} AND mine.author_id = ${actor}
-    UNION SELECT joined.email FROM native_submission_coauthor joined JOIN native_submission mine ON mine.id = joined.submission_id
-        WHERE mine.draft_id = ${draft} AND joined.account_id = ${actor})`;
+    ${proofs.map(proof => `UNION SELECT ${proof.address} FROM ${proof.from} WHERE ${proof.draft} = ${draft} AND ${proof.account} = ${actor}`).join(' ')})`;
 
-const conflicts = (alias, actor, email, listed) => `${alias}.author_id = ${actor} OR EXISTS (
-    SELECT 1 FROM native_submission_conflict x WHERE x.submission_id = ${alias}.id AND x.account_id = ${actor}) OR EXISTS (
-    SELECT 1 FROM ${ownAddresses(`${alias}.draft_id`, actor, email)} own
-    WHERE EXISTS (SELECT 1 FROM native_submission_revision h WHERE h.submission_id = ${alias}.id AND (h.author_email = own.address
-        ${listed ? "OR h.coauthors @> jsonb_build_array(jsonb_build_object('email', own.address))" : ''})) OR EXISTS (
-        SELECT 1 FROM native_import_continuation ic WHERE ic.submission_id = ${alias}.id AND ic.status IN ('claimed', 'linked') AND
-            ${importedConflict('ic', 'own.address')})) OR EXISTS (
-    SELECT 1 FROM native_import_continuation ic WHERE ic.submission_id = ${alias}.id AND ic.status IN ('claimed', 'linked') AND
-        (${importedAccountConflict('ic', actor)} ${listed ? `OR ${importedSourceMissing('ic')}` : ''}))`;
+// The title without case, spaces and punctuation. Has to match the indexes in migration 033.
+const titleKey = alias => `regexp_replace(lower(${alias}.title), '[[:space:][:punct:]]+', '', 'g')`;
+// Not clock_timestamp(): PostgreSQL cannot hash a subquery with a volatile function.
+const openNomination = "nominated.status = 'nominated' AND nominated.expires_at > statement_timestamp()";
 
-// True when the account behind the actor/email parameters may not handle this submission.
-const conflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, true)})`;
+// The imported papers behind a submission: the one its author claimed or, until then, every
+// nominated one it may turn out to be. That is each open nomination in the same conference and
+// track whose email the submitting account proved it owns, because it may claim that nomination
+// with any of its papers, or whose title this paper has had, whoever submitted it. The arrays
+// are worked out once for each paper, not for each pair of paper and nomination.
+const importedSources = alias => `(SELECT linked.* FROM native_import_continuation linked
+        WHERE linked.submission_id = ${alias}.id AND linked.status IN ('claimed', 'linked')
+    UNION ALL SELECT nominated.* FROM native_import_continuation nominated
+        WHERE nominated.draft_id = ${alias}.draft_id AND nominated.track = ${alias}.track AND ${openNomination}
+            AND (nominated.nominated_email = ANY (ARRAY(SELECT proved.address FROM ${ownAddresses(`${alias}.draft_id`, `${alias}.author_id`, 'NULL')} proved))
+                OR ${titleKey('nominated')} = ANY (ARRAY(SELECT ${titleKey('titled')} FROM native_submission_revision titled WHERE titled.submission_id = ${alias}.id)))
+            AND NOT EXISTS (SELECT 1 FROM native_import_continuation taken
+                WHERE taken.submission_id = ${alias}.id AND taken.status IN ('claimed', 'linked')))`;
 
-// The same without unconfirmed coauthor listings and deleted imports. Use it for actions on a
-// whole track: otherwise any author could block every chair by naming them.
-const confirmedConflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, false)})`;
+// Whether any of those sources meets the condition on "ic". Few papers have one, so this first
+// tests, with plain equalities that PostgreSQL can work out once for a whole list, if there can be any.
+const anySource = (alias, condition) => `(CASE WHEN EXISTS (SELECT 1 FROM native_import_continuation linked
+        WHERE linked.submission_id = ${alias}.id AND linked.status IN ('claimed', 'linked'))
+    OR EXISTS (SELECT 1 FROM native_import_continuation nominated JOIN native_submission_revision titled ON ${titleKey('titled')} = ${titleKey('nominated')}
+        WHERE ${openNomination} AND titled.submission_id = ${alias}.id)
+    ${proofs.map(proof => `OR EXISTS (SELECT 1 FROM native_import_continuation nominated, ${proof.from}
+        WHERE ${openNomination} AND ${proof.address} = nominated.nominated_email AND ${proof.draft} = ${alias}.draft_id AND ${proof.account} = ${alias}.author_id)`).join(' ')}
+    THEN EXISTS (SELECT 1 FROM ${importedSources(alias)} ic WHERE ${condition}) ELSE false END)`;
+
+// True when nobody can tell whose imported conflict this is, so it may be anyone's.
+const unidentifiedConflictSql = alias => anySource(alias, importedUnidentified('ic'));
+
+// Closed to every chair and reviewer because of the imported record. A nomination whose source
+// was deleted can no longer be claimed, so only its kept record counts.
+const closed = `(${importedUnidentified('ic')} OR (ic.status <> 'nominated' AND ${importedSourceMissing('ic')}))`;
+const importBlockSql = alias => anySource(alias, closed);
+
+const importWithoutAuthorsSql = alias => anySource(alias, importedWithoutAuthors('ic'));
+
+const conflicts = (alias, actor, email, { listed = false, orClosed = false }) => {
+    const imported = `${orClosed ? `${closed} OR` : ''} ${importedAccountConflict('ic', actor)} OR EXISTS (
+        SELECT 1 FROM ${ownAddresses(`${alias}.draft_id`, actor, email)} own WHERE ${importedConflict('ic', 'own.address')})`;
+    return `${alias}.author_id = ${actor} OR EXISTS (
+        SELECT 1 FROM native_submission_conflict x WHERE x.submission_id = ${alias}.id AND x.account_id = ${actor}) OR EXISTS (
+        SELECT 1 FROM ${ownAddresses(`${alias}.draft_id`, actor, email)} own
+        WHERE EXISTS (SELECT 1 FROM native_submission_revision h WHERE h.submission_id = ${alias}.id AND (h.author_email = own.address
+            ${listed ? "OR h.coauthors @> jsonb_build_array(jsonb_build_object('email', own.address))" : ''})))
+        OR ${anySource(alias, imported)}`;
+};
+
+// True when the account behind the actor/email parameters may not handle this submission, or
+// when nobody may because of its imported record.
+const conflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, { listed: true, orClosed: true })})`;
+
+// The part of conflictSql about this account alone. Use it where a closed paper has its own
+// answer, or for actions on a whole track, which a closed paper must not stop.
+const personalConflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, { listed: true })})`;
+
+// personalConflictSql for every pair of a paper and a reviewer appointment at once: testing the
+// pairs one by one takes minutes on a large track. $1 lists the papers, all in one track. The
+// two have to find the same people, which tests/conflictPairs.test.mjs checks.
+const conflictPairsSql = `WITH paper AS MATERIALIZED (SELECT s.id, s.draft_id, s.track, s.author_id,
+        ARRAY(SELECT ic.id FROM ${importedSources('s')} ic) AS sources FROM native_submission s WHERE s.id = ANY ($1::uuid[])),
+    reviewer AS MATERIALIZED (SELECT p.id, p.draft_id, p.reviewer_id FROM native_reviewer_appointment p
+        WHERE p.revoked_at IS NULL AND (p.draft_id, p.track) IN (SELECT draft_id, track FROM paper)),
+    identity AS MATERIALIZED (SELECT reviewer.id, own.address AS value FROM reviewer
+            CROSS JOIN LATERAL ${ownAddresses('reviewer.draft_id', 'reviewer.reviewer_id', 'NULL')} own WHERE own.address IS NOT NULL
+        UNION ALL SELECT id, reviewer_id::text FROM reviewer),
+    source AS MATERIALIZED (SELECT paper.id AS submission_id, ic.workspace_id, ic.edition_id, ic.paper_id
+        FROM paper JOIN native_import_continuation ic ON ic.id = ANY (paper.sources))
+    SELECT paper.id AS submission_id, reviewer.id AS appointment_id FROM paper JOIN reviewer ON reviewer.reviewer_id = paper.author_id
+    UNION SELECT paper.id, reviewer.id FROM paper JOIN native_submission_conflict x ON x.submission_id = paper.id
+        JOIN reviewer ON reviewer.reviewer_id = x.account_id
+    UNION SELECT paper.id, identity.id FROM paper JOIN native_submission_revision h ON h.submission_id = paper.id
+        JOIN identity ON identity.value = h.author_email
+    UNION SELECT paper.id, identity.id FROM paper JOIN native_submission_revision h ON h.submission_id = paper.id
+        CROSS JOIN LATERAL jsonb_array_elements(h.coauthors) person JOIN identity ON identity.value = person->>'email'
+    UNION SELECT source.submission_id, identity.id FROM source CROSS JOIN LATERAL ${importedIdentities('source')} found
+        JOIN identity ON identity.value = found.identity
+    UNION SELECT source.submission_id, identity.id FROM source JOIN native_import_continuation kept
+            ON (kept.workspace_id, kept.paper_id) = (source.workspace_id, source.paper_id) AND kept.source_conflicts IS NOT NULL
+        JOIN identity ON import_conflict_key(kept.id, identity.value) = ANY (kept.source_conflicts)`;
+
+// The same without unconfirmed coauthor listings. Use it for actions on a whole track that
+// change it for everyone: otherwise any author could block every chair by naming them.
+const confirmedConflictSql = (alias, actor = '$2', email = '$3') => `(${conflicts(alias, actor, email, {})})`;
+
+// True while the paper may continue an imported one whose author has not claimed it, or whose
+// claim the lead chair has not confirmed. It holds new assignments only.
+const importPendingSql = alias => anySource(alias, "ic.status <> 'linked'");
 
 // Without the address, every email comparison above is silently false.
 function requireVerifiedEmail(req) {
     if (!req.verifiedEmail) throw new AppError('A verified email is required.', 403);
 }
 
-// Runs the callback in a transaction that holds the caller's lead or assisting chair grant.
-async function withNativeChair(req, callback) {
+// Remembers the address a chair of a published conference uses now. It commits on its own, so a
+// request that is refused counts too, and it writes only when the address is new. An archived
+// conference takes no writes.
+async function recordChairAddress(draftId, actor, email) {
+    if (!email || !uuid.test(draftId)) return;
+    await db.query(`INSERT INTO native_chair_address (draft_id, account_id, email)
+        SELECT p.draft_id, $2::uuid, $3::text FROM conference_publication p JOIN conference_draft d ON d.id = p.draft_id
+        JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
+        WHERE p.draft_id = $1 AND (d.lead_user_id = $2 OR EXISTS (SELECT 1 FROM native_chair_invitation i
+                WHERE i.draft_id = p.draft_id AND i.accepted_by = $2 AND i.status = 'accepted'))
+            AND NOT EXISTS (SELECT 1 FROM native_chair_address known WHERE (known.draft_id, known.account_id, known.email) = (p.draft_id, $2, $3))
+            AND NOT EXISTS (SELECT 1 FROM native_conference_archive z WHERE z.draft_id = p.draft_id AND z.reopened_at IS NULL)
+        ON CONFLICT DO NOTHING`, [draftId, actor, email]);
+}
+
+// Runs the callback in a transaction that holds the caller's lead or assisting chair grant. Pass
+// `assigning` before requireAssignable: a chair revocation locks the conference before the grant.
+async function withNativeChair(req, callback, { assigning = false } = {}) {
     requireVerifiedEmail(req);
     const { draftId } = req.params;
     if (!uuid.test(draftId)) throw new NotFoundError('Conference not found');
@@ -46,7 +141,7 @@ async function withNativeChair(req, callback) {
         const { rows: [draft] } = await client.query(`SELECT d.lead_user_id FROM conference_publication p
             JOIN conference_draft d ON d.id = p.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
-            WHERE p.draft_id = $1 FOR SHARE OF m`, [draftId]);
+            WHERE p.draft_id = $1 FOR SHARE OF ${assigning ? 'd, m' : 'm'}`, [draftId]);
         if (!draft) throw new NotFoundError('Conference not found');
         if (draft.lead_user_id !== req.user.sub) {
             const { rowCount } = await client.query(`SELECT 1 FROM native_chair_invitation
@@ -80,4 +175,23 @@ async function requireReviewerAssignment(client, req) {
     return row;
 }
 
-module.exports = { uuid, ownAddresses, conflictSql, confirmedConflictSql, withNativeChair, requireReviewerAssignment };
+const importBlocked = 'No chair or reviewer can open this paper yet, because an imported conflict of interest does not say who it belongs to, the import has no author list for it, or its imported record was deleted. Ask your operator to check the record.';
+const importPending = 'New reviewers cannot be assigned yet, because this paper may continue an imported paper whose author has not claimed it, or whose claim is not confirmed. Try again once the lead chair has confirmed the claim, or revoked the nomination.';
+
+// Call this before adding any review assignment, and before any other lock on the papers. It
+// locks the conference against a new nomination, then the papers, and refuses closed or held ones.
+async function requireAssignable(client, req, submissionIds) {
+    const { draftId } = req.params;
+    await client.query('SELECT 1 FROM conference_draft WHERE id = $1 FOR SHARE', [draftId]);
+    await client.query('SELECT 1 FROM native_submission WHERE id = ANY($1::uuid[]) AND draft_id = $2 ORDER BY id FOR UPDATE', [submissionIds, draftId]);
+    const { rows } = await client.query(`SELECT ${personalConflictSql('s')} AS own, ${importBlockSql('s')} AS blocked, ${importPendingSql('s')} AS pending
+        FROM native_submission s WHERE s.id = ANY($1::uuid[]) AND s.draft_id = $4`, [submissionIds, req.user.sub, req.verifiedEmail, draftId]);
+    if (rows.some(row => row.own)) throw new NotFoundError('Review assignment unavailable.');
+    if (rows.some(row => row.blocked)) throw new AppError(importBlocked, 409);
+    if (rows.some(row => row.pending)) throw new AppError(importPending, 409);
+}
+
+module.exports = {
+    uuid, ownAddresses, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
+    conflictPairsSql, importBlocked, recordChairAddress, withNativeChair, requireReviewerAssignment, requireAssignable
+};

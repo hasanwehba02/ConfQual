@@ -150,6 +150,8 @@ test('native conference roles across two workspaces and two conferences', {
     const chairs = ['lead', 'assist'];
     // [permission, method, path, allowed roles, { mfa, body }]. Every other account must be refused.
     // Rows that change data come last, in an order that keeps later rows meaningful.
+    let extensions = 0;
+    const demosDeadline = async c => (await ok(c.roles.lead, 'GET', `/drafts/${c.draft}/deadlines`)).find(row => row.track === 'demos').deadline;
     const matrix = [
         ['list own submissions', 'GET', own, authors],
         ['read submission', 'GET', c => `${own(c)}/${c.paper}`, authors],
@@ -166,9 +168,9 @@ test('native conference roles across two workspaces and two conferences', {
         ['read as subreviewer', 'GET', c => `${help(c)}/paper`, ['subreviewer'], { mfa: true }],
         ['download as subreviewer', 'GET', c => `${help(c)}/file`, ['subreviewer'], { mfa: true }],
         ['draft a contribution', 'PUT', c => `${help(c)}/contribution`, ['subreviewer'], { mfa: true, body: () => ({ draftVersion: 0, text: 'Synthetic' }) }],
-        ['read deadlines', 'GET', c => `/drafts/${c.draft}/deadlines`, ['lead'], { mfa: true }],
-        ['extend deadline', 'POST', c => `/drafts/${c.draft}/tracks/demos/deadline-extension`, ['lead'],
-            { mfa: true, body: c => ({ currentDeadline: c.demosDeadline, deadline: minutes(600) }) }],
+        ['read deadlines', 'GET', c => `/drafts/${c.draft}/deadlines`, [...chairs, 'conflicted'], { mfa: true }],
+        ['extend deadline', 'POST', c => `/drafts/${c.draft}/tracks/demos/deadline-extension`, [...chairs, 'conflicted'], // the conflict is on the other track
+            { mfa: true, body: async c => ({ currentDeadline: await demosDeadline(c), deadline: minutes(600 + 10 * extensions++) }) }],
         ['claim coauthor access', 'POST', c => `${own(c)}/${c.paper}/coauthor-claim`, ['unclaimed'], { repeat: ['claimed'] }],
         ['revise', 'PUT', c => `${own(c)}/${c.paper}`, ['author'],
             { body: (c, actor) => ({ ...metadata(c, actor), version: c.version, requestId: randomUUID() }) }],
@@ -178,7 +180,7 @@ test('native conference roles across two workspaces and two conferences', {
     ];
 
     async function attempt(actor, method, path, body, conference, mfa) {
-        const response = await call(actor, method, path, body, mfa);
+        const response = await call(actor, method, path, await body, mfa);
         const isFile = response.headers.get('content-type')?.startsWith('application/pdf');
         const text = await response.text();
         const data = text && !isFile ? JSON.parse(text) : null;
@@ -190,8 +192,6 @@ test('native conference roles across two workspaces and two conferences', {
 
     await t.test('each permission is granted to its roles and refused to every other account', async () => {
         for (const conference of conferences) {
-            conference.demosDeadline = (await ok(conference.roles.lead, 'GET', `/drafts/${conference.draft}/deadlines`))
-                .find(row => row.track === 'demos').deadline;
             const other = conferences.find(entry => entry !== conference);
             await serve();
             for (const [permission, method, path, roles, { mfa = false, body, repeat = [] } = {}] of matrix) {

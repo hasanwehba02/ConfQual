@@ -16,8 +16,14 @@ test('native discussion and optional stages', { skip }, async t => {
     const setStage = (stage, version, opensAt, closesAt, { actor = 'lead', track = 'research' } = {}) =>
         call(actor, `${chairUrl}/stages`, { track, stage, version, opensAt, closesAt });
 
+    // Reviewers take part only while the discussion stage is open. nativeReviewLock.test.mjs tests that rule.
+    const openDiscussion = () => db.query(`INSERT INTO native_stage_window (draft_id, track, stage, version, opens_at, closes_at, set_by)
+        VALUES ($1, 'research', 'discussion', 1, now() - INTERVAL '1 minute', now() + INTERVAL '1 hour', $2)`, [f.draft, f.actors.lead]);
+    const removeDiscussion = () => db.query("DELETE FROM native_stage_window WHERE draft_id = $1 AND stage = 'discussion'", [f.draft]);
+
     await t.test('only eligible chairs and reviewers with a submitted review take part, under stable numbers', async () => {
         const id = await f.paper();
+        await openDiscussion();
         const first = await f.assign(id, 'reviewer1');
         const second = await f.assign(id, 'reviewer2');
         await f.assign(id, 'reviewer3');
@@ -63,6 +69,7 @@ test('native discussion and optional stages', { skip }, async t => {
         assert.equal((await say('lead', chairThread(id), 'x')).status, 404);
         assert.equal((await write('lead', metaUrl(id), 'x')).status, 404);
         await db.query('DELETE FROM native_submission_conflict WHERE submission_id = $1', [id]);
+        await removeDiscussion();
     });
 
     await t.test('a chair who reviews waits for their own review; retried messages post once', async () => {
@@ -117,7 +124,9 @@ test('native discussion and optional stages', { skip }, async t => {
             assert.equal((await call(actor, rebuttalUrl(id))).status, 404, actor);
             assert.equal((await write(actor, rebuttalUrl(id), 'x', 2)).status, 404, actor);
         }
+        await openDiscussion();
         assert.equal((await call('reviewer1', reviewerThread(id))).body.rebuttals[0].body, 'We explain more');
+        await removeDiscussion();
         assert.equal((await call('lead', chairThread(id))).body.rebuttals.length, 2);
 
         const unreviewed = await f.paper();
@@ -159,5 +168,42 @@ test('native discussion and optional stages', { skip }, async t => {
         assert.doesNotMatch(seen.text, /META/);
         const { rows: [{ n }] } = await db.query("SELECT count(*)::int AS n FROM native_stage_window WHERE draft_id = $1 AND stage = 'rebuttal'", [f.draft]);
         assert.equal(n, 6, 'every change is kept');
+    });
+
+    await t.test('reviewers read each other\u2019s reviews once their own is in, without names or comments to chairs', async () => {
+        const id = await f.paper();
+        await removeDiscussion();
+        const first = await f.assign(id, 'reviewer1');
+        const second = await f.assign(id, 'reviewer2');
+        const third = await f.assign(id, 'reviewer3');
+        await f.review(second, 'Second reviewer');
+        await f.review(third, 'Third reviewer');
+        await openDiscussion();
+        assert.equal((await call('reviewer1', reviewerThread(id))).status, 404, 'no own review yet');
+        await f.review(first, 'First reviewer');
+        const read = await call('reviewer1', reviewerThread(id));
+        assert.deepEqual(read.body.reviews, [
+            { author: 'Reviewer 2', recommendation: -3, confidence: 5, comments_to_authors: 'Second reviewer' },
+            { author: 'Reviewer 3', recommendation: -3, confidence: 5, comments_to_authors: 'Third reviewer' }
+        ]);
+        assert.doesNotMatch(read.text, /SECRET-CHAIR-COMMENT|@/);
+        await db.query('UPDATE native_review_assignment SET revoked_at = clock_timestamp() WHERE id = $1', [second]);
+        assert.deepEqual((await call('reviewer1', reviewerThread(id))).body.reviews.map(review => review.author), ['Reviewer 3']);
+        await removeDiscussion();
+        assert.equal((await call('reviewer1', reviewerThread(id))).status, 409, 'not before the discussion opens');
+    });
+
+    await t.test('a chair who reviews on a track cannot open its discussion, but another chair can', async () => {
+        await removeDiscussion();
+        const id = await f.paper();
+        await db.query(`UPDATE native_review_assignment a SET revoked_at = clock_timestamp() FROM native_reviewer_appointment p
+            WHERE p.id = a.appointment_id AND a.draft_id = $1 AND p.reviewer_id = $2 AND a.revoked_at IS NULL`, [f.draft, f.actors.assistant]);
+        assert.equal((await setStage('discussion', 0, at(-1), at(60), { actor: 'assistant' })).status, 200, 'not a reviewer now');
+        await f.assign(id, 'assistant');
+        const refused = await setStage('discussion', 1, at(-1), at(120), { actor: 'assistant' });
+        assert.equal(refused.status, 403);
+        assert.match(refused.body.error, /Ask another chair to open its discussion/);
+        assert.equal((await setStage('discussion', 1, null, null, { actor: 'assistant' })).status, 200, 'closing gives no advantage');
+        assert.equal((await setStage('discussion', 2, at(-1), at(60))).status, 200);
     });
 });

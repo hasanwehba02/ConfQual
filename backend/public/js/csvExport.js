@@ -22,7 +22,8 @@ window.exportTableToCSV = function(tbodyId, filename) {
 
     rows.forEach(row => {
         const cols = Array.from(row.querySelectorAll('td')).map(td =>
-            csvCell(td.querySelector('select')?.selectedOptions[0]?.textContent ?? td.textContent));
+            // A long title is cut short on screen only.
+            csvCell(td.querySelector('select')?.selectedOptions[0]?.textContent ?? td.querySelector('.row-open.cut')?.ariaLabel ?? td.textContent));
         csvContent += cols.join(",") + "\r\n";
     });
 

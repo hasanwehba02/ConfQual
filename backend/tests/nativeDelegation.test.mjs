@@ -411,17 +411,49 @@ test('subreviewer delegation', {
         await ok('lead', 'DELETE', `/native-chair/${draft}/reviewer-appointments/${appointment}`);
         await shut(helper.id, 'removed as a reviewer');
 
-        // The lead's own address, and an address the lead cannot match, are both stopped.
+        // The lead's own address is stopped, whichever chair decides.
         const lead = (await propose(draft, paper, people.lead.email)).body.id;
         assert.equal((await approve(draft, lead)).status, 409);
         await makeChair(draft, 'assistant');
-        assert.equal((await approve(draft, lead, 'assistant')).status, 200, 'the lead’s address is not on record');
+        assert.equal((await approve(draft, lead, 'assistant')).status, 409, 'the lead’s address is on record');
         assert.equal((await accept(lead, 'lead')).status, 404);
 
         await assign(draft, paper, await appoint(draft, 'second'));
         await accepted(draft, paper, 'helper2');
         const twice = (await propose(draft, paper, people.helper2.email, 'second')).body.id;
         assert.equal((await approve(draft, twice)).status, 409);
+    });
+
+    await t.test('helping is no way around the rules that stop a manual assignment', async () => {
+        const { draft, paper } = await setup({ perReviewer: 9, perPaper: 9 });
+        const submit = (name, id) => ok(name, 'POST', `/native-reviewers/${draft}/assignments/${id}/review`, { requestId: randomUUID(), draftVersion: 0, submissionVersion: 1,
+            answers: { recommendation: 1, confidence: 3, comments_to_authors: 'Synthetic', comments_to_chairs: '' } });
+        const stopped = async (name, message) => {
+            const { id } = (await propose(draft, paper, people[name].email)).body;
+            assert.equal((await chairRow(draft, id)).ineligible, true, message);
+            assert.equal((await approve(draft, id)).status, 409, message);
+        };
+
+        // A helper becomes a chair, a review arrives, and they are removed as chair. They may have read it.
+        const helper = await accepted(draft, paper);
+        const chair = await makeChair(draft, 'helper');
+        await assign(draft, paper, await appoint(draft, 'second'));
+        await submit('second', paper);
+        assert.equal((await call('helper', 'GET', `/native-chair/${draft}/submissions/${paper}/reviews`)).status, 200);
+        await ok('lead', 'DELETE', `/drafts/${draft}/chair-invitations/${chair}`);
+        await shut(helper.id, 'could read a review as chair');
+        await ok('lead', 'DELETE', chairPath(draft, helper.id));
+        await stopped('helper', 'a removed chair');
+
+        // A reviewer reports a possible conflict and is unassigned before anyone decides on it.
+        const assignment = await assign(draft, paper, await appoint(draft, 'helper2'));
+        await ok('helper2', 'POST', `/native-reviewers/${draft}/assignments/${paper}/conflict`, { certain: false, reason: 'Unsure' });
+        await ok('lead', 'DELETE', `/native-chair/${draft}/review-assignments/${assignment}`);
+        await stopped('helper2', 'an undecided possible conflict');
+        const { possible_conflicts: [{ id }] } = await ok('lead', 'GET', `/native-chair/${draft}/submissions/${paper}/reviewer-options`);
+        await ok('lead', 'POST', `/native-chair/${draft}/possible-conflicts/${id}/resolve`, { resolution: 'dismissed' });
+        const { id: cleared } = (await ok('reviewer', 'GET', own(draft, paper))).delegations.find(row => row.email === people.helper2.email);
+        assert.equal((await approve(draft, cleared)).status, 200, 'dismissed');
     });
 
     await t.test('no chains, and IDs from another paper or conference lead nowhere', async () => {

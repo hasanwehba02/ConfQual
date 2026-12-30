@@ -1,10 +1,11 @@
 const { createHash } = require('node:crypto');
 const db = require('../config/database');
 const { conflictSql } = require('./nativeAccess');
+const { ownReviewPendingSql } = require('./nativeDecisions');
 const { eligibleSql, readPublishedProgram } = require('./nativeProgram');
 
 // The export never contains more than the lead chair can already open in the app. Papers
-// they have a conflict with, and withdrawn papers, are left out with everything about them.
+// they have a conflict with or still have to review, and withdrawn papers, are left out with everything about them.
 // Columns are listed one by one so that a new private column stays out until someone adds it.
 // The format is documented in docs/NATIVE_EXPORT.md. Raise VERSION when it changes.
 const FORMAT = 'confqual-native-export';
@@ -64,7 +65,7 @@ async function collectExport(client, draftId, req) {
     const visibleSql = `WITH visible AS (SELECT s.id, r.version, r.file_id, p.template->>'anonymous' = 'false' AS named, ${eligibleSql('s.id')} AS eligible
         FROM native_submission s JOIN draft_track_policy p ON (p.draft_id, p.track, p.version) = (s.draft_id, s.track, s.policy_version)
         JOIN LATERAL (SELECT version, status, file_id FROM native_submission_revision WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
-        WHERE s.draft_id = $1 AND r.status = 'submitted' AND NOT ${conflictSql('s')})`;
+        WHERE s.draft_id = $1 AND r.status = 'submitted' AND NOT ${conflictSql('s')} AND NOT ${ownReviewPendingSql})`;
     const params = [draftId, req.user.sub, req.verifiedEmail];
     const data = [];
     for (const { name, columns, computed = '', key, join = '', where, references = [] } of tables) {
@@ -102,7 +103,7 @@ async function* exportTar({ conference, data, files, omitted, program, notExport
     const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
     const manifest = {
         format: FORMAT, version: VERSION, exported_at: new Date().toISOString(), exported_by: exportedBy, conference,
-        omissions: { submissions: omitted, reason: 'Papers the exporting lead chair has a conflict of interest with, and withdrawn papers.', tables_not_exported: notExported },
+        omissions: { submissions: omitted, reason: 'Papers the exporting lead chair has or may have a conflict of interest with or still has to review, and withdrawn papers.', tables_not_exported: notExported },
         tables: [], program: null, files: []
     };
     for (const { name, key, references, rows } of data) {

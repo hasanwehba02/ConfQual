@@ -11,29 +11,55 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
     const settings = settingsArg || await analyticsRepository.getAnonymizationSettings(cid);
     const { getAlertRules, assertSafeNumber } = require("../../repositories/analytics/helpers");
     const alertDefaults = require("../../config/alertRuleDefaults");
-    const rules = await getAlertRules(cid);
+    const configRepo = require("../../repositories/configurationRepository");
+    // Asked for together, because one after the other each costs a round trip to the database.
+    const [rules, missingAuthors, coiViolations, papers, mismatches, missingMetas, reviewers, configuration] = await Promise.all([
+        getAlertRules(cid),
+        prefetched?.missingAuthors || analyticsRepository.getMissingAuthors(cid),
+        prefetched?.coiViolations || analyticsRepository.getCOIViolations(cid, settings),
+        prefetched?.papers || getPaperDebates({ conferenceId: cid }),
+        prefetched?.mismatches || getExpertiseMismatches(cid),
+        prefetched?.missingMetareviews || analyticsRepository.getMissingMetareviews(cid, settings),
+        prefetched?.reviewers || getReviewerQuality({ conferenceId: cid, settings }),
+        prefetched?.configuration || configRepo.getConfig(cid).catch(() => null) // without it, one check is skipped
+    ]);
     const t = (k) => {
         const v = rules[k]?.value ?? alertDefaults[k]?.default;
         if (v === undefined) return undefined;
         return assertSafeNumber(v, k);
     };
 
+    // Without authors, no COI alert below does not mean no conflict.
+    if (missingAuthors.papers > 0) {
+        alerts.push({
+            severity: "HIGH",
+            category: "INTEGRITY",
+            title: `${missingAuthors.papers} Papers Not Checked for Author Conflicts`,
+            message: missingAuthors.message,
+            action: "Show papers without authors",
+            affectedIds: missingAuthors.paperIds,
+            target: "tab-papers",
+            filterKey: "paper",
+            customTitle: "Papers Without Authors"
+        });
+    }
+
     // 1. Conflict of Interest Violations
-    const coiViolations = prefetched?.coiViolations || await analyticsRepository.getCOIViolations(cid, settings);
     coiViolations.forEach(coi => {
         alerts.push({
             severity: "CRITICAL",
             category: "INTEGRITY",
             title: `COI Violation: Paper #${coi.external_submission_id}`,
-            message: `Reviewer ${coi.reviewer_first_name} ${coi.reviewer_last_name} is assigned to Paper #${coi.external_submission_id} despite having a recorded Conflict of Interest.`,
-            action: "Reassign paper immediately.",
+            message: `Reviewer ${coi.reviewer_first_name} ${coi.reviewer_last_name} ${coi.review_id ? 'reviewed' : 'is assigned to'} Paper #${coi.external_submission_id} despite having a recorded Conflict of Interest.`,
+            action: coi.review_id ? "Check whether this review may be used, and ask someone else to review the paper." : "Reassign paper immediately.",
             affectedIds: [coi.external_submission_id],
-            evidenceIds: [`assignment:${coi.assignment_id}`],
+            evidenceIds: [coi.assignment_id ? `assignment:${coi.assignment_id}` : `review:${coi.review_id}`],
             target: "tab-papers",
             filterKey: "paper",
             customTitle: "COI Violations",
             emailContext: {
                 kind: 'coi',
+                reviewed: Boolean(coi.review_id),
                 recipients: [{
                     id: coi.reviewer_id,
                     name: `${coi.reviewer_first_name} ${coi.reviewer_last_name}`.trim(),
@@ -46,7 +72,6 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
     });
 
     // 2. High Variance Debates with 0 Discussion
-    const papers = prefetched?.papers || await getPaperDebates({ conferenceId: cid });
     const highSpreadRuleEnabled = rules['paper.high_spread_min']?.enabled !== false;
     const highSpreadMin = t('paper.high_spread_min') ?? 2.0;
     const silentDebates = highSpreadRuleEnabled
@@ -103,7 +128,6 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
     }
 
     // 3. Expertise Mismatches
-    const mismatches = prefetched?.mismatches || await getExpertiseMismatches(cid);
     if (mismatches.totalMismatches > 0) {
         let expertiseContext = null;
         const expertiseMap = new Map();
@@ -150,7 +174,6 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
     }
 
     // 4. Missing Metareviews
-    const missingMetas = prefetched?.missingMetareviews || await analyticsRepository.getMissingMetareviews(cid, settings);
     if (missingMetas.length > 0) {
         let metareviewContext = null;
         const metaPapers = missingMetas.slice(0, MAX_EMAIL_PAPERS).map(m => ({
@@ -185,7 +208,6 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
     }
 
     // 5. Short / Low Effort Reviews
-    const reviewers = prefetched?.reviewers || await getReviewerQuality({ conferenceId: cid, settings });
     const lowWordRuleEnabled = rules['review.low_word_threshold']?.enabled !== false;
     const lowWordThreshold = t('review.low_word_threshold') ?? 60;
     const lowEffortReviewers = lowWordRuleEnabled
@@ -218,8 +240,7 @@ async function getAlerts(prefetched = null, conferenceId = null, settingsArg = n
 
     // 6. Insufficient reviewers per paper (from Configuration Information nb_reviewers) — checks ASSIGNED count, not written
     try {
-        const configRepo = require("../../repositories/configurationRepository");
-        const cfg = await configRepo.getConfig(cid);
+        const cfg = configuration;
         const required = cfg && cfg.nb_reviewers ? parseInt(cfg.nb_reviewers) : null;
         if (required && required > 0) {
             const underAssigned = papers.filter(p => parseInt(p.total_assigned || 0) < required);

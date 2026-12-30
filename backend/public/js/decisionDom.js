@@ -33,6 +33,17 @@ export async function request(path, signal, body) {
     return data;
 }
 
+// Shows a reviewer what the other reviewers of the paper submitted.
+export function renderPeerReviews(list, reviews) {
+    list.replaceChildren(...reviews.map(review => {
+        const item = el('li');
+        item.append(el('p', `${review.author} · Recommendation ${review.recommendation} (from -3 to 3) · Confidence ${review.confidence} (from 1 to 5)`),
+            prose(review.comments_to_authors));
+        return item;
+    }));
+    if (!reviews.length) list.textContent = 'No other reviews yet.';
+}
+
 // Shows the author's responses and the messages of one paper.
 export function renderThread(list, { rebuttals, messages }) {
     const entry = (heading, body) => {

@@ -1,24 +1,32 @@
 # ConfQual System Architecture
 
-ConfQual is a private web tool for academic Program Chairs, Track Chairs, and Steering Committees. It analyzes review datasets exported from peer-review management systems (primarily EasyChair) to inspect reviewer calibration, score variance, discussion activity, and conference ranking criteria (such as CORE and GII-GRIN-SCIE).
+ConfQual is a private web application for academic conference chairs, reviewers and authors. It does two related jobs:
+
+- **Analytics** on peer-review data imported from EasyChair workbooks: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
+- **Running a conference** in the application: tracks, submissions, reviewing, decisions, the program, camera-ready files, registration, archive and export.
+
+It has been tested only with synthetic and anonymized data. It is not yet in production use.
+
+Related documents: [changelog](../CHANGELOG.md), [import format](../IMPORT_FORMATS.md), [running in a container](CONTAINER.md), [conference export format](NATIVE_EXPORT.md), [removing someone's conference access](REMOVING_CONFERENCE_ACCESS.md).
 
 ---
 
 ## 1. System Overview & Problem Context
 
-Peer-review systems like EasyChair manage submission intake, reviewer assignments, and review collection. However, chairs typically have to export spreadsheets to answer basic quality questions:
-- Are certain reviewers consistently harsher or more lenient than their peers?
-- Did any submissions receive conflicting reviews without follow-up committee discussion?
-- Were papers reviewed by people outside the declared topic area?
-- Does the acceptance rate and review distribution meet international conference baselines?
+Peer-review systems such as EasyChair manage submissions, assignments and reviews, but chairs usually have to export spreadsheets to answer questions such as:
 
-ConfQual runs on a private application host. A chair uses a browser to upload a multi-sheet Excel export, review analytics, and maintain notes across conference years. Sentiment inference runs locally in the application.
+- Are some reviewers consistently harsher or more lenient than their peers?
+- Did papers with very different scores receive any discussion?
+- Were papers reviewed by people whose declared topics do not match?
+- Do review texts contradict the scores given with them?
+
+A chair uploads an exported workbook and reads the answers in a browser. A lead chair can then continue an imported conference in the application, or run a new one from the start.
 
 ---
 
 ## 2. High-Level Architecture
 
-The system consists of a Node.js/Express backend, a PostgreSQL relational database, an in-process ONNX model for text classification, and a vanilla JavaScript frontend.
+A Node.js and Express 5 backend, a PostgreSQL database, an in-process ONNX model for text classification, and a JavaScript frontend without a framework. Supabase Auth holds identities, sessions and MFA factors.
 
 ### 2.1 Context Diagram
 
@@ -26,17 +34,20 @@ The system consists of a Node.js/Express backend, a PostgreSQL relational databa
 C4Context
     title System Context
 
-    Person(chair, "Program Chair / SC", "Reviews conference health, inspects outlier scores, manages notes.")
-    System(confqual, "ConfQual", "Private web application for conference quality analytics.")
+    Person(chair, "Chair", "Imports review data, runs a conference, inspects analytics.")
+    Person(member, "Reviewer, author, attendee", "Submits, reviews, reads decisions and the program.")
+    System(confqual, "ConfQual", "Private web application for conference management and quality analytics.")
     System_Ext(easychair, "EasyChair", "Exports multi-sheet .xlsx review data.")
-    System_Ext(postgres, "PostgreSQL Database", "Stores relational review data, configuration, and notes.")
-    System_Ext(auth, "Supabase Auth", "Stores identities, sessions, and MFA factors.")
+    System_Ext(postgres, "PostgreSQL", "Stores conference data, files, notes and audit records.")
+    System_Ext(auth, "Supabase Auth", "Stores identities, sessions and MFA factors.")
 
-    Rel(chair, easychair, "Downloads submission & review export", "HTTPS")
-    Rel(chair, confqual, "Uploads .xlsx spreadsheet and inspects data", "Private HTTPS / Browser")
-    Rel(confqual, postgres, "Reads and writes normalized records", "node-postgres (TCP)")
-    Rel(chair, auth, "Signs in, verifies MFA, and refreshes session", "Configured private HTTPS")
-    Rel(confqual, auth, "Verifies JWT and active session", "Configured private HTTPS")
+    Rel(chair, easychair, "Downloads an export", "HTTPS")
+    Rel(chair, confqual, "Uploads workbooks and manages conferences", "HTTPS")
+    Rel(member, confqual, "Uses conference pages", "HTTPS")
+    Rel(chair, auth, "Signs in and verifies MFA", "HTTPS")
+    Rel(member, auth, "Signs in", "HTTPS")
+    Rel(confqual, auth, "Verifies the token and the active session", "HTTPS")
+    Rel(confqual, postgres, "Reads and writes records", "node-postgres")
 ```
 
 ### 2.2 Container Diagram
@@ -45,223 +56,387 @@ C4Context
 C4Container
     title Container Diagram
 
-    Person(chair, "Program Chair")
+    Person(user, "Signed-in user")
 
     Container_Boundary(app, "ConfQual Application") {
-        Container(spa, "Frontend UI", "Vanilla JS, CSS3, Chart.js", "Single-page application with paper/reviewer tables, detail drawers, and settings.")
-        Container(server, "Backend Server", "Node.js 24, Express 5", "REST API, spreadsheet ingestion parser, and rate-limiting.")
-        Container(nlp, "Sentiment Engine", "@huggingface/transformers", "Bundled quantized MiniLM ONNX model for CPU text scoring.")
-        Container(math, "Math Module", "analyticsMath.js", "Z-scores, reviewer bias classification, and scorecard aggregation.")
-        Container(pdf, "PDF Generator", "Puppeteer", "Generates reviewer dossier PDFs from HTML templates.")
+        Container(spa, "Frontend UI", "ES modules, CSS, Chart.js", "Dashboards, tables, drawers and conference dialogs.")
+        Container(server, "Backend Server", "Node.js, Express 5", "REST API, workbook import, access checks, rate limiting.")
+        Container(nlp, "Sentiment Engine", "@huggingface/transformers", "Bundled quantized MiniLM model on the CPU.")
+        Container(pdf, "PDF Generator", "Puppeteer, Chromium", "Renders reviewer reports from HTML.")
     }
 
-    ContainerDb(db, "Database", "PostgreSQL 16", "Stores conference series, editions, papers, reviews, and notes.")
+    ContainerDb(db, "Database", "PostgreSQL", "Conference records, uploaded PDFs, notes, audit.")
 
-    Rel(chair, spa, "Interacts through private gateway", "HTTPS")
-    Rel(spa, server, "Fetches metrics and submits updates", "JSON / REST")
-    Rel(server, nlp, "Classifies review text sentiment", "In-process memory")
-    Rel(server, math, "Runs statistical calculations", "Function calls")
-    Rel(server, pdf, "Renders HTML report to PDF", "DevTools protocol")
-    Rel(server, db, "Runs parameterized queries and transactions", "pg pool")
+    Rel(user, spa, "Uses", "HTTPS")
+    Rel(spa, server, "Reads and changes data", "JSON, multipart")
+    Rel(server, nlp, "Scores review text", "In process")
+    Rel(server, pdf, "Renders a report", "DevTools protocol")
+    Rel(server, db, "Parameterized queries and transactions", "pg pool")
 ```
+
+### 2.3 Request Path
+
+`backend/server.js` starts the application built in `backend/app.js`. Requests pass through:
+
+1. **Security headers** (Helmet): a content security policy that allows scripts only from the application itself, connections only to the application and the Supabase origin, and no framing.
+2. **Limits**: 500 API requests per client per 15 minutes, 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
+3. **Authentication**: the bearer token is verified, then Supabase's user endpoint confirms that the session is still active. A provider outage gives 503, not 401, so browsers keep their session.
+4. **Scope**: workspace routes resolve the user's workspace; conference routes check the user's grant for that conference.
+5. **MFA** where the role requires it (section 4.3).
+
+Route modules in `backend/routes/` call controllers, services, repositories and SQL. Most conference-management routes keep their SQL in the route module and share rules through `backend/services/`.
+
+**Speed.** The database is usually a network round trip away, so the application keeps the number of messages low. The role and workspace of a query are set in one message. While an analytics page is put together, a read that repeats goes to the database once; this memory belongs to one request, is emptied by any write and ends with the response. A dashboard is kept for up to 60 seconds in the memory of the server process. Pages, scripts and analytics answers are compressed; answers of the sign-in and conference access routes are not, because they can contain codes. Browsers keep library files for a day.
+
+**Health route.** `GET /health` needs no sign-in and answers `ok` (200) or `unavailable` (503) depending on whether the database answers within two seconds. All callers share one check, cached for five seconds. It says nothing about sign-in.
+
+**Container.** The [`Dockerfile`](../Dockerfile) builds on Node 24 with Debian's Chromium, runs as a non-root user under `dumb-init`, and does not change the database schema. On SIGTERM the server finishes accepted requests for up to 8 seconds. See [running in a container](CONTAINER.md).
 
 ---
 
 ## 3. Data Privacy & Local Text Processing
 
-Review text and author information are strictly confidential before decision notifications are published. ConfQual operates under specific privacy constraints:
+Review text, identities and submissions are confidential.
 
-1. **Private data path**: The application makes no external analytics or AI calls. The browser and application contact the configured Supabase Auth service for sign-in, session checks, and MFA. Invitation and password-reset email is an intentional separate flow. Keep those services private for offline operation.
-2. **Local NLP classification**: Review text sentiment is evaluated on the CPU using `@huggingface/transformers` with the bundled quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model running on ONNX Runtime. Remote model loading is disabled at runtime. This is a heuristic signal, not a definitive assessment of review quality or recommendation.
-3. **Database Anonymization Flag**: When the anonymization toggle is enabled, SQL queries mask author names, PC member identities, and email addresses (`maskNames`) before sending responses to the browser.
+1. **No external analytics or AI services.** The browser and the backend contact the configured Supabase Auth service for sign-in, session checks, MFA and password reset. That service may be hosted externally. Conference data is stored in the PostgreSQL database named in `DATABASE_URL`.
+2. **No conference email.** ConfQual does not email invitations, reminders or decisions. Chairs tell people to sign in; decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
+3. **Anonymization setting.** When a workspace turns it on, analytics responses replace reviewer and sub-reviewer names and email addresses before they reach the browser, and custom submission fields are omitted. If the setting cannot be read, the application anonymizes.
+4. **Local sentiment model.** Review text is scored in the application process with the bundled quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model on ONNX Runtime. Loading remote models is disabled. `SENTIMENT_ANALYSIS_MODE=rules` replaces the model with a word list, which is also the fallback if the model fails.
 
 ```mermaid
 flowchart LR
-    A["Raw Review Text"] --> B["Section Extractor\n(OVERALL EVALUATION / COMMENTS)"]
-    B --> C["Token Cleaner"]
-    C --> D["Quantized MiniLM\n(ONNX Runtime)"]
-    D --> E["Normalized Score\n[-10.0 to +10.0]"]
-    E --> F["Mismatch Check\n(Score vs. Sentiment)"]
+    A["Raw review text"] --> B["Section extractor"]
+    B --> C["MiniLM on ONNX Runtime, or word-list rules"]
+    C --> D["Score from -10 to +10"]
+    D --> E["Compare with the numeric score"]
+    E --> F["Mismatch alert for the chair"]
 ```
 
-The extractor isolates evaluation text from standard boilerplate sections, runs the model, and scales the output to a range between `-10.0` (strongly critical) and `+10.0` (strongly positive). If a numerical score is high (e.g. $+2$) but sentiment is heavily negative, the review is marked for chair inspection.
+The extractor takes the evaluation section of a review where it can find one. The classifier's confidence becomes a score from -10 to +10. A review is listed as a mismatch when its numeric score is below 0 and the text score is at least +6, or the numeric score is above 1 and the text score is at most -6; chairs can change the threshold of 6. The result is a heuristic for a chair to check, not a judgement of review quality. It runs after an import, records which method produced each score, and can be turned off or retried per edition.
 
 ---
 
-## 4. Data Model & Database Schema
+## 4. Workspaces, Conferences and Roles
 
-ConfQual separates multi-year **Conference Series** from annual **Editions**, allowing chairs to track returning reviewers and cross-edition notes over time.
+### 4.1 Structure
 
-### 4.1 Entity Relationships
+- A **workspace** isolates one organisation's imported data, notes and settings.
+- A **conference series** groups annual **editions**. Imported data belongs to an edition.
+- A **conference setup** (a draft) is how a workspace administrator creates a conference in the application. Publishing it fixes two **tracks**:
+
+| Track | Admission | What is submitted | Reviewers see authors |
+| :--- | :--- | :--- | :--- |
+| Research Papers | open | title, abstract, coauthors and a PDF | no |
+| Invited Demos | by invitation | title, abstract and coauthors | yes |
+
+Each track has a deadline in a named time zone. The demo deadline must be later than the research deadline. Published policies do not change; a chair can only move a deadline later, and every extension is kept. It is refused once decisions on the track are released or while author responses are open.
+
+### 4.2 Roles
+
+| Role | How it is granted | What it may do |
+| :--- | :--- | :--- |
+| Workspace `admin` | provisioned by an operator | Imports and analytics, delete conferences, purge data, manage support access, create conference setups, claim the lead chair role of an imported conference |
+| Workspace `chair` | workspace membership | Imports, analytics, notes, alert rules, settings and the action queue |
+| Workspace `viewer` | workspace membership | Read analytics, without the chairs' notes |
+| Lead chair | the workspace administrator who owns a setup, or claims an imported conference | Everything a chair does, plus track policies and publication, assisting-chair and author invitations, conference members, import continuation, archive, reopen and export |
+| Assisting chair | invitation by the lead chair | Reviewer invitations, assignment, reviews, subreviewers, discussion, decisions and release, program, camera-ready list, registration settings |
+| Conference member (`chair`, `viewer`) | invitation to an imported conference | View its editions and papers. A `chair` member can also import into it and use its action queue |
+| Reviewer | invitation for one track | State availability, capacity and expertise, bid, open assigned papers, review, discuss, ask for a subreviewer, report a conflict |
+| Subreviewer | proposed by a reviewer, approved by a chair | Read one paper and write a contribution for that reviewer |
+| Author | by submitting; demo authors need an invitation | Submit, revise, withdraw, respond to reviews, read released decisions, upload camera-ready files |
+| Coauthor | listed by the author, then claimed by that account | Read the latest version of the paper and its released decision |
+| Attendee | a person who already belongs to the conference (chair, reviewer, author, coauthor or invited author) registers while registration is open and below capacity | Register, cancel, read the published program |
+| Support | time-limited grant from a workspace administrator | Read-only analytics and settings within its scopes; every access is recorded |
+
+Chairs cannot see a paper they have a conflict with, whatever their role.
+
+### 4.3 Sign-in, MFA and Activation
+
+Anyone can create a sign-in identity; that grants no role. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
+
+A second factor (TOTP) is required for workspace administrators and chairs, conference chairs, reviewers and subreviewers working on papers, and support operators. Authors, attendees and viewers do not need it. The server checks that the current session was verified with the exact factor approved for the account.
+
+A new chair, reviewer, subreviewer or support operator enrolls with a single-use **activation code** that lasts one hour, issued with the invitation or grant and passed on by the person who issued it. Operators can also approve and recover factors with `./operator` or `backend/scripts/manageTrustedAuth.js`. The browser keeps a session in the tab's `sessionStorage`.
+
+---
+
+## 5. Data Model & Database Schema
+
+Two groups of tables share the database: the **analytics tables** filled by imports, and the **native tables** used by conferences run in the application.
+
+### 5.1 Entity Relationships
+
+Imported data:
 
 ```mermaid
 erDiagram
     CONFERENCE_SERIES ||--o{ EDITION : "has"
     EDITION ||--o{ PARTICIPANT : "enrolls"
-    RESEARCHER ||--o{ PARTICIPANT : "maps to"
-    RESEARCHER ||--o{ CONFLICT_OF_INTEREST : "declares"
-    
+    RESEARCHER ||--o{ PARTICIPANT : "appears as"
+
     EDITION ||--o{ PAPER : "receives"
     EDITION ||--o| CONFIGURATION_INFORMATION : "configured by"
-    EDITION ||--o{ ALERT_RULES : "governed by"
+    EDITION ||--o{ ALERT_RULE : "governed by"
 
     PARTICIPANT ||--o| EVALUATOR : "is"
-    PARTICIPANT ||--o| AUTHOR : "is"
+    PARTICIPANT ||--o| AUTHOR_PARTICIPANT : "is"
     PARTICIPANT ||--o| SC_CHAIR : "is"
 
-    PAPER ||--o{ PAPER_AUTHOR : "has authors"
-    AUTHOR ||--o{ PAPER_AUTHOR : "ordered as"
-
+    PAPER ||--o{ PAPER_AUTHOR_NEW : "has authors"
+    PARTICIPANT ||--o{ PAPER_AUTHOR_NEW : "writes"
     PAPER ||--o{ REVIEW : "evaluated in"
-    EVALUATOR ||--o{ REVIEW : "writes"
+    PARTICIPANT ||--o{ REVIEW : "writes"
+    PAPER ||--o{ CONFLICT : "has"
+    PARTICIPANT ||--o{ CONFLICT : "declares"
     PAPER ||--o{ COMMENT : "discussed in"
-
-    CONFERENCE_SERIES ||--o{ NOTE_CONFERENCE : "scoped notes"
-    EDITION ||--o{ NOTE_EDITION : "scoped notes"
-    PAPER ||--o{ NOTE_PAPER : "scoped notes"
-    PARTICIPANT ||--o{ NOTE_PARTICIPANT : "scoped notes"
 ```
 
-### 4.2 Schema Design Details
+Native conferences:
 
-- **`conference_series` & `edition`**: Groups annual iterations under one banner (e.g. `CAiSE` -> `2025`, `2026`).
-- **`researcher`**: Global person record identified by name and email.
-- **`participant_new`**: Connects a `researcher` to an `edition`, assigning an external ID from EasyChair.
-- **`evaluator` / `author_new` / `sc_chair`**: Role tables referencing `participant_new`.
-- **`paper_author_new`**: Maintains explicit author ordering (`author_order` = 1, 2, 3...).
-- **`configuration_information`**: Stores 11 typed edition parameters (score ranges, reviewer count baseline, submission deadline, paper types).
-- **`notes_*` Tables**: Independent tables for conference-wide notes, edition notes, and per-entity notes (papers, reviewers, reviews, comments).
-- **`participant_topic`**: Many-to-many PC expertise (imported from “PC topics” sheet) — enables correct zero-overlap expertise alerts via `NOT EXISTS (paper_topic JOIN participant_topic)`.
-- **`paper.decision_category`**: Constrained `CHECK (IN ('accept','reject','desk_reject','withdrawn','no_decision','no decision'))` normalized by `utils/decisionHelper.js`; `updatePaperDecision` also normalizes input.
-
-### 4.3 Ingestion & Re-Import Behavior
-
-See the [EasyChair XLSX import format](../IMPORT_FORMATS.md) for the local workbook contract and limitations.
-Data import runs inside a single PostgreSQL transaction (`BEGIN` / `COMMIT`).
-
-- Re-importing a submission updates its decision category. Existing paper–author links are skipped and counted as duplicates.
-- User-created private notes, decision overrides, and custom alert thresholds are retained during re-import.
-- Sub-reviewers are identified and linked to parent PC assignments.
-- **Upload flow.** The drawer calls `POST /api/analytics/preview-import` to inspect Submissions and Authors without writing data. The confirmation upload revalidates the mapped columns and acknowledgement of excluded rows before scheduling the import. `POST /api/analytics/process-conference` then returns `202 {importId, pollUrl}`. The status endpoint reports completion, and sentiment enrichment runs after commit.
-
----
-
-## 5. Statistical Calculations & Metrics
-
-### 5.1 Quality Scorecard Dimensions
-The dashboard groups conference quality into four 0–100 scores:
-
-1. **Coverage**:
-   $$\text{Coverage} = \min\left(100, \frac{\text{Papers with } \ge N \text{ reviews}}{\text{Total Non-Desk-Rejected Submissions}} \times 100\right)$$
-   Where $N$ comes from `configuration_information.nb_reviewers` (default: 3).
-
-2. **Integrity**:
-   $$100 - (20 \times \text{COI Violations} + 10 \times \text{Topic Mismatches} + 5 \times \text{Sentiment Mismatches})$$
-   Floored at 0.
-
-3. **Satisfaction**:
-   $$\left(0.5 \times \text{Workload Equity} + 0.5 \times \frac{\text{Positive Bid Matches}}{\text{Total Assignments}}\right) \times 100$$
-
-4. **Discussion**:
-   $$\frac{\text{High-Variance Papers with Discussion Comments}}{\text{Total High-Variance Papers}} \times 100$$
-
-### 5.2 Reviewer Calibration & Z-Score Normalization
-To account for varying grading standards among reviewers:
-
-$$\mu_{\text{reviewer}} = \frac{1}{K}\sum_{i=1}^{K} \text{Score}_i, \quad \sigma_{\text{reviewer}} = \sqrt{\frac{1}{K}\sum_{i=1}^{K}(\text{Score}_i - \mu_{\text{reviewer}})^2}$$
-
-$$\text{Normalized Score} = \mu_{\text{conf}} + \left(\frac{\text{Score} - \mu_{\text{reviewer}}}{\sigma_{\text{reviewer}}}\right) \times \sigma_{\text{conf}}$$
-
-- **Calibration Difference**: $\Delta = \mu_{\text{reviewer}} - \mu_{\text{conf}}$
-- **Classification**:
-  - `Calibrated`: $|\Delta| \le 0.50$
-  - `Lenient`: $\Delta > +0.50$
-  - `Strict`: $\Delta < -0.50$
-  - `Extreme`: $|\Delta| > 1.50$
-
----
-
-## 6. API Reference
-
-### 6.1 Analytics & Exploration
-
-| Method | Endpoint | Query Parameters | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/analytics/dashboard` | `conferenceId` | Overall scorecard metrics, alerts summary, and action items. |
-| `GET` | `/api/analytics/papers` | `conferenceId`, `filter`, `sort`, `order`, `search` | Filtered list of papers with score variance, review counts, and decision status. |
-| `GET` | `/api/analytics/papers/:id` | — | Detail record for a single submission including reviews, comments, and notes. |
-| `PUT` | `/api/analytics/papers/:id/decision` | — | Updates chair decision status (`accept`, `reject`, `borderline`). |
-| `GET` | `/api/analytics/reviewers` | `conferenceId`, `filter`, `sort`, `order`, `search` | Reviewer workload, completed/missed reviews, and calibration index. |
-| `GET` | `/api/analytics/reviewers/:id` | `conferenceId` | Single reviewer profile with assigned papers and calibration stats. |
-| `GET` | `/api/analytics/reviewers/:id/report` | `conferenceId`, `anonymize` | Generates a PDF dossier for the specified reviewer. |
-| `GET` | `/api/analytics/quality-profile` | `conferenceId` | Computes CORE/GII-GRIN indicators (acceptance rate, review density, PC diversity; `count(DISTINCT participant_topic)` for expertise). |
-| `GET` | `/api/analytics/alerts` | `conferenceId` | Returns active alerts based on configured thresholds (thresholds wired via `alertRuleDefaults` + `getAlertRules`). |
-| `GET` | `/api/analytics/import-status/:id` | — | Poll async import (`running`, `done`, or `error`). Completed imports include `authorSummary` with row, link, duplicate, and skip counts. The value is `null` when the workbook has no Authors sheet. |
-| `POST` | `/api/analytics/preview-import` | `excelFile`, optional `mapping` or `savedMappingName` | Admin or chair workbook preview. Returns field mappings, samples, excluded-row examples, and saved mapping names without writing conference data. |
-| `POST` | `/api/analytics/import-mappings` | `excelFile`, `mapping`, `name` | Admins and chairs can save a validated mapping in their workspace. |
-| `GET` | `/api/analytics/papers` | `conferenceId, limit, offset, sort, order` | Paginated (analytics internal `LIMIT ALL`, UI `50/100 max`, deterministic `pt.id` tie-break). |
-| `GET` | `/api/analytics/reviewers` | `conferenceId, limit, offset` | Paginated, calibration excludes solo-paper `NULL` and is edition-scoped. |
-
-### 6.2 Settings & Configuration
-
-| Method | Endpoint | Payload | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/analytics/configuration` | `conferenceId` | Fetches the 11 edition configuration attributes. |
-| `PUT` | `/api/analytics/configuration` | `{ conferenceId, nb_reviewers, score_min, score_max, ... }` | Updates configuration attributes for the edition. |
-| `GET` | `/api/analytics/alert-rules` | `conferenceId` | Fetches custom alert rule thresholds and enable flags. |
-| `PUT` | `/api/analytics/alert-rules` | `{ conferenceId, rules: [...] }` | Saves customized alert rule thresholds. |
-
-### 6.3 Notes Management
-
-| Method | Endpoint | Payload | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/analytics/notes` | `conferenceId` or `editionId` | Fetches notes scoped to the conference series or edition. |
-| `POST` | `/api/analytics/notes` | `{ conferenceId, entityType, entityId, text }` | Creates a note attached to a conference, edition, paper, or reviewer. |
-| `PUT` | `/api/analytics/notes/:id` | `{ text }` | Updates note content. |
-| `DELETE` | `/api/analytics/notes/:id` | — | Deletes a single note. |
-| `DELETE` | `/api/analytics/notes/conference/:id`| — | Deletes all notes for a conference series. |
-| `DELETE` | `/api/analytics/notes?editionId=:id`| — | Deletes all notes for an edition. |
-
----
-
-## 7. Frontend Application Structure
-
-The frontend is written in standard ES modules without third-party frameworks.
-
-```text
-backend/public/js/
-├── app.js             # Initializes the application and loads initial dataset
-├── state.js           # Shared state container
-├── router.js          # URL hash parser for view, filter, and drawer state
-├── events.js          # Global event bindings
-├── tables.js          # Table rendering, column sorting, and multi-filter dropdowns
-├── drawers.js         # Slide-over drawers for paper and reviewer details
-├── settingsView.js    # Settings drawer, threshold sliders, and notes list
-├── conferences.js     # Conference selector and comparison view
-├── charts.js          # Chart.js rendering wrappers
-└── tooltip.js         # Custom 120ms hover tooltips
+```mermaid
+erDiagram
+    CONFERENCE_DRAFT ||--o{ DRAFT_TRACK_POLICY : "versions"
+    CONFERENCE_DRAFT ||--o| CONFERENCE_PUBLICATION : "published as"
+    CONFERENCE_DRAFT ||--o{ NATIVE_SUBMISSION : "receives"
+    NATIVE_SUBMISSION ||--o{ NATIVE_SUBMISSION_REVISION : "versions"
+    CONFERENCE_DRAFT ||--o{ NATIVE_REVIEWER_APPOINTMENT : "appoints"
+    NATIVE_REVIEWER_APPOINTMENT ||--o{ NATIVE_REVIEW_ASSIGNMENT : "holds"
+    NATIVE_SUBMISSION ||--o{ NATIVE_REVIEW_ASSIGNMENT : "assigned in"
+    NATIVE_REVIEW_ASSIGNMENT ||--o| NATIVE_REVIEW : "answered by"
+    NATIVE_REVIEW ||--o{ NATIVE_REVIEW_REVISION : "versions"
+    NATIVE_SUBMISSION ||--o{ NATIVE_DECISION : "versions"
+    NATIVE_DECISION ||--o| NATIVE_DECISION_RELEASE : "released as"
 ```
 
-- **URL Hash Synchronization**: View state (current tab, active conference, search term, active paper/reviewer drawer) is encoded into the URL hash, making views bookmarkable and shareable.
-- **Preset Management**: Users can save filter combinations to local storage as named presets.
-- **Event Delegation**: Drawers and tables use delegated event listeners to handle large lists without registering hundreds of individual DOM handlers.
+### 5.2 Analytics Tables
+
+| Purpose | Tables |
+| :--- | :--- |
+| Series, editions, people | `conference_series`, `edition`, `researcher`, `anonymised_researcher`, `participant`, `author_participant`, `evaluator`, `sc_chair` |
+| Papers and reviewing | `paper`, `paper_author_new`, `topic`, `paper_topic`, `participant_topic`, `assignment`, `bid`, `conflict`, `person_conflict`, `review`, `comment`, `meta_review` |
+| Configuration | `configuration_information`, `alert_rule`, `alert_rule_change`, `settings` |
+| Import | `import_run`, `saved_import_mapping`, `submission_custom_field` |
+| Follow-up and analysis | `alert_occurrence`, `alert_occurrence_event`, `edition_sentiment` |
+| Notes | `note` with one link table per target: conference, edition, topic, author, paper, researcher, participant, assignment, review, comment and decision |
+
+- `paper.decision_category` is normalized to `accept`, `reject`, `desk_reject`, `withdrawn` or `no decision`.
+- `paper_author_new` keeps author order.
+- Conference notes belong to the series and show in every edition, also after an edition is deleted. Edition notes belong to one edition. Only workspace administrators and chairs can read notes; viewers and support operators get none, on screen or in PDF reports.
+- Papers marked deleted in the workbook stay stored and are left out of analytics.
+- The conflict alert covers assignments and current reviews, one alert per person and paper. Subreviewers are counted from the reviews they wrote. The reviewer list holds committee members, subreviewers, and people with an assignment or a review.
+
+### 5.3 Native Tables
+
+| Purpose | Tables |
+| :--- | :--- |
+| Conference access | `conference_member`, `conference_member_change`, `conference_invitation` |
+| Setup and publication | `conference_draft`, `draft_track_policy`, `conference_publication`, `native_deadline_extension` |
+| Chairs and authors | `native_chair_invitation`, `native_chair_address`, `native_author_invitation` |
+| Submissions | `native_submission`, `native_submission_revision`, `native_submission_file`, `native_submission_coauthor`, `native_submission_conflict` |
+| Import continuation | `native_import_continuation` |
+| Reviewers and reviews | `native_reviewer_invitation`, `native_reviewer_appointment`, `native_review_assignment`, `native_review`, `native_review_revision`, `native_review_deadline`, `native_review_bidding`, `native_review_bid`, `native_possible_conflict` |
+| Subreviewers | `native_delegation_policy`, `native_review_delegation` |
+| Discussion and decisions | `native_stage_window`, `native_stage_entry`, `native_discussion_message`, `native_decision`, `native_decision_release`, `native_notification_outbox` |
+| Program and operations | `native_program_room`, `native_program_session`, `native_program_slot`, `native_program_publication`, `native_camera_ready`, `native_registration_setting`, `native_registration`, `native_conference_archive` |
+| Activation and support | `trusted_activation_proof`, `trusted_user_factor`, `support_grant`, `support_access_audit` |
+
+Uploaded PDFs are stored in the database.
+
+### 5.4 Isolation, Row-Level Security and the Archive Trigger
+
+- **Workspace isolation.** Workspace requests run as the restricted role `confqual_app` with the workspace ID set for the transaction. Row-level security policies on the workspace tables limit every read and write to that workspace. Support requests also run in a read-only transaction.
+- **Private tables.** Tables added for conference access and native conferences use forced row-level security without policies, so `confqual_app` cannot read them. The backend reaches them with the base database role, which must be able to bypass row-level security, and checks the user's grant in each query. Supabase Data API roles have no access.
+- **Archive.** While a conference is archived, the trigger `refuse_archived_write` rejects inserts, updates and deletes on its native rows. The one exception keeps the conflict record of an imported paper whose source is being deleted. Reopening removes the restriction and keeps the archive history.
+
+### 5.5 Migrations
+
+`database/migrate.sh new` installs `database/confqual_schema.sql` and every migration into an empty database; `database/migrate.sh NNN` upgrades from migration `NNN`. Each migration is one transaction. The database does not record which migrations it has.
+
+| Migration | Adds |
+| :--- | :--- |
+| 001 | Workspaces, membership, row-level security |
+| 002, 003 | Support grants and an audit trail that survives deletion |
+| 004 | Removes Supabase Data API access |
+| 005 to 007 | Saved import mappings, custom submission fields, import runs |
+| 008, 009 | Chair action queue, per-edition sentiment |
+| 010 to 012 | Conference members, change history, invitations |
+| 013 to 016 | Conference setup, track policies and publication |
+| 017, 018 | Author invitations, submissions |
+| 019, 020 | Assisting chairs and declared conflicts, import continuation |
+| 021 to 023 | Reviewers, activation codes and pinned factors, invitation timestamps |
+| 024 | Kept and corrected imported conflicts |
+| 026 | Deadline extensions |
+| 027, 028 | Reviews and bidding; discussion stages and decisions |
+| 029, 030 | Program, camera-ready, registration; archive |
+| 032, 033, 035, 037 | Indexes for conflict checks and review lookups |
+| 034 | Subreviewers |
+| 036 | Notes no longer require an edition or author link |
+| 040 | Chair address history and the discussion stage |
+
+Numbers 025, 031, 038 and 039 are not used.
 
 ---
 
-## 8. Test Suite & Verification
+## 6. Import and Continuation
 
-The test suite runs using the native Node.js test runner (`node --test`).
+### 6.1 Workbook Import
+
+The [import format](../IMPORT_FORMATS.md) is the full contract.
+
+1. **Preview** (`preview-import`) checks the `.xlsx` file and shows the column mapping, samples and excluded rows without writing anything. A mapping can be saved and reused. Up to 16 extra submission columns can be imported as custom fields.
+2. **Process** (`process-conference`) checks the mapping again, requires an acknowledgement if rows will be excluded, and returns `202` with an import ID and a status URL.
+3. The importer streams the sheets and writes everything in **one transaction**. A failure or cancellation leaves no partial edition.
+4. Sentiment scoring starts after the commit.
+
+- **Member numbers.** `Program committee` has two number columns. EasyChair's `Member #` in other sheets means the committee's `#` column, and `Person #` means the `Person #` column. They can hold the same values for different people.
+- **Deleted papers** are recognised by the optional `Deleted` column and reported separately from current data.
+- **Skipped rows.** The report shows stored totals and, for every sheet, the populated rows that were not imported and repeated rows that were ignored. Author rows are counted by skip reason. Rows naming a member whose name does not match the committee sheet are counted for checking.
+- **No author data.** When imported papers have no authors, the import warns that author conflicts could not be checked.
+- **Repeats.** Uploading the same workbook with the same mapping and metadata returns the earlier report. A populated edition is not overwritten by a different workbook. A run that stops reporting progress for 90 seconds is marked interrupted and can be retried.
+
+Each application process handles one workbook at a time. Temporary files are kept in a directory only the application's account can open and removed after processing.
+
+### 6.2 Continuing an Imported Edition
+
+An export holds no abstracts or PDFs, and an imported email address is not proof of an account. A lead chair continues an edition in a published conference of the same workspace:
+
+1. **Readiness** lists the imported papers and what each still lacks.
+2. The lead chair **nominates** a paper for a track with its corresponding author's email. The nomination lasts seven days.
+3. The author signs in with that verified address, submits a complete paper, and **claims** the nomination with it.
+4. The lead chair **confirms** the claim. Until then the paper is held: no new reviewer or subreviewer can be assigned to it.
+
+A nomination can be revoked until it is confirmed. Imported conflicts carry over to the new submission.
+
+---
+
+## 7. Running a Conference
+
+| Step | How it works |
+| :--- | :--- |
+| Submissions | Authors create, revise and withdraw before the deadline. Each save is a new revision with a receipt; a repeated request is not applied twice. PDFs are limited to 10 MiB. |
+| Reviewer invitations | A chair invites an email address for one track; the person accepts or declines. Revoking a reviewer is refused while a conflict on the track would make it reveal something. |
+| Bidding | A chair opens bidding per track. Reviewers see titles and abstracts and answer `want`, `can` or `avoid`. They also set availability, capacity and expertise. |
+| Assignment | Chairs assign one at a time, or preview **suggestions** and apply them. Suggestions exclude known conflicts, fill the papers with the fewest possible reviewers first and give each the least loaded reviewer, within limits the chair sets. Bid and expertise are shown but do not affect the ranking. Applying rechecks every pair and is all or nothing. |
+| Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
+| Subreviewers | Off unless a chair turns them on for a track, with limits per reviewer and per paper. A reviewer proposes a person, a chair approves (seven days to accept), and the subreviewer has thirty days to read the paper and submit a contribution. The reviewer remains responsible for the review. |
+| Discussion | Chairs open time windows per track for **author responses**, **discussion** and **meta-review**. Reviewers who submitted a review can read the discussion once it opens, with the other reviewers' scores and comments to authors, and post while it is open. They appear to each other by number and never see comments to chairs. A chair who reviews on a track cannot open its discussion; another chair does. |
+| Decisions | Chairs record `accept` or `reject` with a message; every change is a new version. |
+| Release | Nothing reaches authors until a chair previews and releases a version, one paper or a batch. Authors see the outcome, the message and the comments to authors, without reviewer identities, scores or confidential comments. |
+| Program | Chairs manage rooms, sessions and presentation slots of released acceptances, with clash checks, then publish a previewed version that people in the conference can read. |
+| Camera-ready | Authors of accepted papers upload versioned PDFs. |
+| Registration | Chairs open registration and set a capacity; people who already belong to the conference (chairs, reviewers, authors, coauthors, invited authors) register or cancel. |
+| Archive and export | The lead chair can make a conference read-only, reopen it, and download a tar [export](NATIVE_EXPORT.md). |
+
+---
+
+## 8. Access Rules
+
+These are enforced on the server.
+
+- **Conflicts.** An account has a conflict with a paper if it submitted it, is listed on any revision as author or coauthor, has a recorded conflict, or matches a conflict of the imported paper behind it. A conflicted chair or reviewer cannot open the paper. Settings that affect a whole track are refused to a chair with a conflict on that track (the lead chair may still extend a deadline if every other chair is conflicted too).
+- **Proved addresses.** Conflict checks use every address the account has proved in the conference (accepted invitations, submissions, coauthor claims, subreviewing, registration, chair activity) as well as the current one, so changing the account email does not remove a conflict.
+- **Imported conflicts that name nobody.** If an imported conflict, or a paper without authors, cannot be tied to a person, or the imported record was deleted, the continued paper is closed to every chair and reviewer until an operator corrects the record. Chairs are told how many papers are affected, not which conflicts.
+- **Pending author claims.** A paper that may continue an imported one cannot receive new assignments until the claim is confirmed or the nomination revoked.
+- **Possible conflicts.** A reviewer who reports a certain conflict loses access at once. An uncertain report waits for a chair to confirm or dismiss it, and until then the reviewer cannot be assigned to that paper.
+- **Anonymity.** On the research track, reviewers and subreviewers receive no author names or addresses. The PDF is served as the author uploaded it.
+- **Chairs who also review.** They must submit their own review before reading others or deciding the paper. They cannot end their own unsubmitted review or extend their own deadline. A person who could already read a paper's reviews as a chair cannot be assigned to review it.
+- **Review locking.** A submitted review can be changed only while the discussion of its track is open. This applies to everyone.
+- **Deadlines.** Authors can act only before the submission deadline. Reviews cannot be submitted after the review deadline; the draft is kept. Stages open only after the submission deadline.
+
+---
+
+## 9. Statistical Calculations & Metrics
+
+### 9.1 Quality Scorecard
+
+The dashboard starts four dimensions at 100 and subtracts percentages, with a floor of 0. An edition without papers shows no score.
+
+| Dimension | Deductions |
+| :--- | :--- |
+| Coverage | share of papers, excluding desk rejections, with fewer reviews than the edition expects (reviewers per paper in its configuration, 3 when not set) |
+| Integrity | share of assignments with a conflict, counted three times; plus share of zero topic overlap relative to the number of reviews; at most 100 in total |
+| Satisfaction | share of reviewers whose assignments match their positive bids 50% of the time or less |
+| Discussion | among papers with a score spread above 1.0: the share missing a metareview, and the share with no comments |
+
+The recorded-data profile reports acceptance rate, reviews per paper, committee countries and topic coverage. It does not infer external conference rankings.
+
+### 9.2 Reviewer Calibration and Normalization
+
+- **Calibration index**: the average difference between a reviewer's score and the mean of the other scores on the same paper, for reviewers with at least three comparable reviews.
+- **Bias label**: with $\Delta = \mu_{\text{reviewer}} - \mu_{\text{edition}}$ and at least three reviews, `calibrated` if $|\Delta| \le 0.5$; `lenient` or `strict` (by sign) up to $1.5$; `extreme` above that.
+- **Adjusted score**, when a reviewer has at least three reviews with non-zero spread:
+
+$$\text{Adjusted} = \mu_{\text{edition}} + \frac{\text{Score} - \mu_{\text{reviewer}}}{s_{\text{reviewer}}} \times s_{\text{edition}}$$
+
+where $s$ is the sample standard deviation. Otherwise the raw score is kept.
+
+Alert thresholds (score spread, borderline range, review length, calibration deviation and others) are configurable per edition, with a history of changes. Alerts become items in a chair action queue with status, assignee and history.
+
+---
+
+## 10. API Reference
+
+All routes are under `/api` and require a bearer token, except `/api/auth/config`. Errors are JSON with an `error` message.
+
+| Router (mount) | Purpose |
+| :--- | :--- |
+| `authRoutes` (`/auth`) | Public client configuration, the signed-in user's context and workspace |
+| `activationRoutes` (`/auth/activation`) | Claim an activation code and complete factor approval |
+| `supportRoutes` (`/support`) | Create, list and revoke support grants; read the audit log |
+| `analyticsRoutes` (`/analytics`) | Dashboard, papers, reviewers, comparison, quality profile, alerts and rules, action queue, notes, configuration, conferences, PDF reviewer report, decision override (when enabled), import preview, processing, status and cancellation, purge |
+| `sentimentRoutes` (`/analytics/local-sentiment`) | Status, on or off, retry |
+| `settingsRoutes` (`/settings`) | Anonymization and decision-editing settings |
+
+Everything below is under `/conference-access`, in `backend/routes/`:
+
+| Router | Purpose |
+| :--- | :--- |
+| `conferenceAccessRoutes` | Conference list, members and invitations, lead-chair claim, shared editions, imports and action queue, conference setup, track policies, rehearsal, publication, author invitations; mounts the routers below |
+| `importReadinessRoutes`, `importContinuationRoutes` | What an imported edition lacks; nominate, claim, confirm, revoke |
+| `nativeSubmissionRoutes` (`/native-author`) | Tracks, submissions, revisions, files, coauthor claims |
+| `nativeDeadlineRoutes` | Submission deadline extensions |
+| `nativeChairRoutes` | Assisting-chair invitations, chair view of submissions, declared conflicts |
+| `nativeReviewerRoutes` | Reviewer invitations and appointments, manual assignment, import notices, assigned papers |
+| `nativeReviewerPoolRoutes` | Profiles, bidding, reviewer options, possible conflicts |
+| `nativeSuggestionRoutes` | Preview and apply assignment suggestions |
+| `nativeReviewRoutes` | Review drafts and submission, review deadlines, extensions, reminders |
+| `nativeDelegationRoutes` | Subreviewer requests, approval, policy, contributions |
+| `nativeDiscussionRoutes` | Stage windows, discussion, meta-reviews, author responses |
+| `nativeDecisionRoutes` | Decisions, preview, release, the author's view |
+| `nativeProgramRoutes` | Rooms, sessions, slots, publication, published program |
+| `nativeOperationsRoutes` | Camera-ready files and registration |
+| `nativeRecordsRoutes` | Archive, reopen, export |
+
+Outside `/api`: `GET /health` and `GET /import-formats`.
+
+---
+
+## 11. Frontend Application Structure
+
+The frontend is plain ES modules served from `backend/public/`, with no build step. `main.js` wires the modules.
+
+| Area | Modules in `backend/public/js/` |
+| :--- | :--- |
+| Sign-in | `auth`, `login`, `mfa`, `forgotPassword`, `resetPassword`, `recovery.mjs` |
+| Analytics | `dashboardView`, `papersView`, `reviewersView`, `submissionsView`, `comparisonView`, `tables`, `charts`, `drawers`, `renderers`, `projector`, `sentimentView` |
+| Import and settings | `uploadView`, `settingsView`, `conferences`, `csvExport`, `emailDrafts.mjs` |
+| Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `membersView`, `sharedConferences`, `supportPortal` |
+| Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
+
+The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application sends nothing. The screens are written to be usable with a keyboard and assistive tools.
+
+---
+
+## 12. Test Suite & Verification
+
+Tests use the Node.js test runner and live in `backend/tests/`.
 
 ```bash
-# Run all tests (193, including golden alertMetrics + decisionHelper normalization)
+cd backend
 npm test
-
-# Run code style check
 npm run lint
 ```
 
-### Test Coverage Summary
-- `analyticsMath.test.mjs`: Tests standard deviation, z-score transformations, peer calibration averages, and handling of edge cases (e.g. division by zero, missing reviews).
-- `sentimentEngine.test.mjs`: Tests review section parsing, stopword filtering, batch classification, and discrepancy flagging.
-- `noteScopingAndCrud.test.mjs`: Verifies cross-edition note inheritance and cross-conference isolation.
-- `apiRoutes.test.mjs`: Verifies REST status codes, payload shapes, and rate limiting.
+They cover analytics calculations, workbook import with generated files, access boundaries between workspaces, conferences and roles, the conference workflows, privacy, and browser modules.
+
+Database tests are destructive and are skipped unless `CONFQUAL_RUN_DESTRUCTIVE_DB_TESTS=true`; they refuse to run except against designated disposable databases. GitHub Actions runs lint and tests on Node 22 and 24 with PostgreSQL 16. Git hooks in [`lefthook.yml`](../lefthook.yml) scan for secrets, unused code, duplication and vulnerable dependencies.

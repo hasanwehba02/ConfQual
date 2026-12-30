@@ -1,4 +1,5 @@
 import { escapeHtml } from './utils.js';
+import { announce, showDashboardError } from './a11y.js';
 import { state } from './state.js';
 import { createPreset, createPresetStore, encodePapersHash, parsePapersHash,
          resolveActiveConferenceId, sanitizePapersState } from './viewState.mjs';
@@ -60,10 +61,11 @@ export function renderPresetChips() {
     presets.forEach(p => {
         const chip = document.createElement('span');
         chip.className = 'preset-chip';
-        chip.innerHTML = `<span class="preset-name" title="Click to apply, double-click to rename">${escapeHtml(p.name)}</span><button type="button" class="preset-delete" title="Delete view">&times;</button>`;
+        chip.innerHTML = `<button type="button" class="preset-name" title="Click to apply. Double-click or press F2 to rename.">${escapeHtml(p.name)}</button><button type="button" class="preset-delete" title="Delete view" aria-label="Delete view ${escapeHtml(p.name)}">&times;</button>`;
         const nameEl = chip.querySelector('.preset-name');
         nameEl.addEventListener('click', () => applyPreset(p));
         nameEl.addEventListener('dblclick', () => startRenamePreset(chip, p, nameEl, confId));
+        nameEl.addEventListener('keydown', event => { if (event.key === 'F2') startRenamePreset(chip, p, nameEl, confId); });
         chip.querySelector('.preset-delete').addEventListener('click', () => {
             presetStore.deletePreset(confId, p.id);
             renderPresetChips();
@@ -88,6 +90,7 @@ function startRenamePreset(chip, preset, nameEl, confId) {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'preset-rename';
+    input.ariaLabel = `New name for ${preset.name}`;
     input.maxLength = 60;
     input.value = preset.name;
     nameEl.replaceWith(input);
@@ -110,6 +113,9 @@ function startRenamePreset(chip, preset, nameEl, confId) {
 function closeSavePopover() {
     const savePopover = document.getElementById('save-preset-popover');
     const presetNameInput = document.getElementById('preset-name-input');
+    const button = document.getElementById('save-preset-btn');
+    if (savePopover?.contains(document.activeElement)) button.focus();
+    button?.setAttribute('aria-expanded', 'false');
     savePopover?.classList.add('hidden');
     if (presetNameInput) presetNameInput.value = '';
 }
@@ -122,7 +128,8 @@ export function wireSavePresetPopover() {
     if (!(savePresetBtn && savePopover && presetNameInput)) return;
 
     savePresetBtn.addEventListener('click', () => {
-        savePopover.classList.toggle('hidden');
+        const hidden = savePopover.classList.toggle('hidden');
+        savePresetBtn.setAttribute('aria-expanded', String(!hidden));
         if (!savePopover.classList.contains('hidden')) presetNameInput.focus();
     });
     const confirmSave = () => {
@@ -136,6 +143,7 @@ export function wireSavePresetPopover() {
             presetStore.savePreset(confId, preset);
             closeSavePopover();
             renderPresetChips();
+            announce(`View ${name} saved.`);
         } catch (e) {
             console.warn('Could not save preset (storage unavailable?):', e);
             alert('Could not save this view — browser storage is full or blocked.');
@@ -145,8 +153,8 @@ export function wireSavePresetPopover() {
     document.getElementById('preset-cancel')?.addEventListener('click', closeSavePopover);
     presetNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') confirmSave();
-        else if (e.key === 'Escape') closeSavePopover();
     });
+    savePopover.addEventListener('keydown', event => { if (event.key === 'Escape') closeSavePopover(); });
     document.addEventListener('click', (e) => {
         if (!savePopover.classList.contains('hidden')
             && !savePopover.contains(e.target) && e.target !== savePresetBtn
@@ -165,17 +173,22 @@ window.fetchPapers = async function({ writeHash = true } = {}) {
     const { sortBy, sortOrder, filterMode, searchText, conferenceId } = readPaperControls();
     if (writeHash) history.replaceState(null, '', encodePapersHash({ sortBy, sortOrder, filterMode, searchText, conferenceId }));
     const fields = state.paperCustomFields;
-    const includeUnreviewed = fields.length ? '&includeUnreviewed=true' : '';
+    const namedPapers = state.activePaperFilter;
+    const includeUnreviewed = fields.length || namedPapers ? '&includeUnreviewed=true' : '';
     const cidParam = conferenceId ? `&conferenceId=${conferenceId}` : '';
     const filterParams = filterMode.split(',').filter(Boolean)
         .map(m => `&filterMode=${encodeURIComponent(m)}`).join('');
     try {
         const res = await fetch(`/api/analytics/papers?sortBy=${sortBy}&sortOrder=${sortOrder}${filterParams}&limit=2000${cidParam}${includeUnreviewed}`);
+        if (!res.ok) throw new Error('Papers request failed');
         const data = await res.json();
-        if (conferenceId !== state.activeConferenceId || fields !== state.paperCustomFields) return;
+        if (conferenceId !== state.activeConferenceId || fields !== state.paperCustomFields
+            || namedPapers !== state.activePaperFilter) return;
         state.allPapers = data.items || data;
         window.renderPapersTable(state.allPapers);
+        showDashboardError();
     } catch (e) {
+        if (conferenceId === state.activeConferenceId) showDashboardError('The papers could not be loaded. Try again.');
         console.error(e);
     }
 };

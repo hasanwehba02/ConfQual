@@ -198,6 +198,9 @@ test('native reviews: drafts, submission, deadlines, conflicts, and chair access
         assert.equal((await call('reviewer', 'GET', reviewPath(main))).data.draft, null, 'submitting clears the draft');
         assert.equal((await save('reviewer', main, 2)).status, 409, 'a save sent before the submission cannot land after it');
 
+        // A submitted review can change only while the discussion of its track is open.
+        await db.query(`INSERT INTO native_stage_window (draft_id, track, stage, version, opens_at, closes_at, set_by)
+            VALUES ($1, 'research', 'discussion', 1, now() - INTERVAL '1 hour', now() + INTERVAL '1 hour', $2)`, [draft, actors.chair]);
         assert.equal((await save('reviewer', main, 3, { recommendation: 3 })).status, 200);
         assert.equal((await submit('reviewer', main, 4, { recommendation: 3 })).data.version, 2);
         const { data } = await call('reviewer', 'GET', reviewPath(main));
@@ -417,6 +420,18 @@ test('native reviews: drafts, submission, deadlines, conflicts, and chair access
         assert.deepEqual([row.bid, row.expertise, row.accepting, 'capacity' in row], ['want', 'Consensus', true, false]);
         for (const actor of ['reviewer', 'second', 'author']) assert.equal((await options(paper, actor)).status, 404);
         assert.equal((await call('reviewer', 'GET', bidsPath)).data.find(entry => entry.submission_id === paper).bid, null);
+        // A new account email does not reveal a paper that names the address of the accepted invitation.
+        const named = await addPaper();
+        const invited = emails.second;
+        await db.query("UPDATE native_submission_revision SET coauthors = jsonb_build_array(jsonb_build_object('name', 'Second', 'email', $2::text)) WHERE submission_id = $1", [named, invited]);
+        try {
+            emails.second = 'changed-address@example.test';
+            const after = (await call('second', 'GET', bidsPath)).data;
+            assert.deepEqual([after.some(entry => entry.submission_id === paper), after.some(entry => entry.submission_id === named)], [true, false]);
+            assert.equal((await call('second', 'PUT', `${bidsPath}/${named}`, { bid: 'want' })).status, 404);
+        } finally {
+            emails.second = invited;
+        }
         assert.equal((await toggle('chair', 'DELETE')).status, 204);
         assert.deepEqual((await call('second', 'GET', bidsPath)).data, []);
     });

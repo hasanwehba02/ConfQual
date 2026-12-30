@@ -1,5 +1,7 @@
+import './a11yPage.js';
 import { authMessage, getSupabase, isTransient } from './auth.js';
 import { recoveryFactor, recoveryTokens } from './recovery.mjs';
+import { markInvalid } from './a11y.js';
 
 const description = document.getElementById('recovery-description');
 const message = document.getElementById('recovery-message');
@@ -50,6 +52,7 @@ mfaForm.addEventListener('submit', async (event) => {
     const code = mfaForm.elements.code.value.trim();
     if (!/^[0-9]{6}$/.test(code)) {
         message.textContent = 'Enter the six-digit code.';
+        markInvalid(mfaForm.elements.code, message);
         return;
     }
     const submit = mfaForm.querySelector('button[type="submit"]');
@@ -68,7 +71,7 @@ mfaForm.addEventListener('submit', async (event) => {
             ? authMessage(error)
             : 'Authenticator verification failed. Try again.';
         mfaForm.elements.code.value = '';
-        mfaForm.elements.code.focus();
+        markInvalid(mfaForm.elements.code, message);
     } finally {
         submit.disabled = false;
     }
@@ -80,6 +83,7 @@ form.addEventListener('submit', async (event) => {
     const password = form.elements.password.value;
     if (password !== form.elements.confirm.value) {
         message.textContent = 'Passwords do not match.';
+        markInvalid(form.elements.confirm, message);
         return;
     }
     const submit = form.querySelector('button[type="submit"]');

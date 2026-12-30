@@ -23,6 +23,8 @@ const { createNativeOperationsRouter } = require('./nativeOperationsRoutes');
 const { createNativeSuggestionRouter } = require('./nativeSuggestionRoutes');
 const { createNativeRecordsRouter } = require('./nativeRecordsRoutes');
 const { createNativeDelegationRouter } = require('./nativeDelegationRoutes');
+const { recordChairAddress } = require('../services/nativeAccess');
+const { getMissingAuthors } = require('../repositories/analytics/integrityQueries');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 
@@ -68,10 +70,13 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         next();
     }), requirePrivilegedMfa, (req, res) => res.json(req.conferenceGrants));
 
-    function requireCreatorMfa(req, res, next) {
+    const requireCreatorMfa = [(req, res, next) => {
         req.workspaceRole = 'admin';
         return requirePrivilegedMfa(req, res, next);
-    }
+    }, asyncHandler(async (req, _res, next) => {
+        if (/^\/(drafts|native-chair)\//.test(req.path)) await recordChairAddress(req.params.draftId, req.user.sub, verifiedEmail(req));
+        next();
+    })];
 
     router.use(createImportReadinessRouter(requireCreatorMfa));
 
@@ -193,6 +198,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             }
             return { publication, created: true };
         });
+        // The check before this route found no conference yet.
+        await recordChairAddress(req.params.draftId, req.user.sub, verifiedEmail(req));
         res.status(result.created ? 201 : 200).json(result.publication);
     }));
 
@@ -321,7 +328,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     }));
 
     router.use('/native-author', createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }));
-    router.use(createNativeDeadlineRouter({ requireCreatorMfa, withOwnedDraft }));
+    router.use(createNativeDeadlineRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
     router.use(createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }));
@@ -839,7 +846,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             WHERE m.user_id = $1 AND m.conference_id = $2 AND e.id = $3 AND m.role = $4`,
         [req.user.sub, conferenceId, editionId, role]);
         if (!edition) throw new NotFoundError('Conference edition not found');
-        res.json(edition);
+        const { message } = await getMissingAuthors(editionId);
+        res.json({ ...edition, ...(message ? { author_warning: message } : {}) });
     }));
 
     return router;

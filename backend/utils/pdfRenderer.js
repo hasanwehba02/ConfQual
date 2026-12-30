@@ -20,14 +20,17 @@ function findExecutableOnPath(name, env = process.env) {
         .find(candidate => fs.existsSync(candidate));
 }
 
+// Reports load nothing, and Chromium would otherwise contact Google whenever it starts.
+const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND';
+
 function getLaunchOptions(env = process.env) {
-    if (!env.DYNO) return { headless: 'new' };
+    if (!env.DYNO) return { headless: 'new', args: [OFFLINE] };
 
     const executablePath = findExecutableOnPath('chrome', env);
     return {
         headless: 'new',
         executablePath,
-        args: ['--no-sandbox']
+        args: [OFFLINE, '--no-sandbox']
     };
 }
 

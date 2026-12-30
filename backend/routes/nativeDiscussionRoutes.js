@@ -5,7 +5,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
 const { text, readRequestId, readVersioned } = require('../services/requestFields');
-const { openChairPaper, readReviews, authorReviews, stageWindow, refuseTrackConflict } = require('../services/nativeDecisions');
+const { openChairPaper, readReviews, authorReviews, stageWindow, refuseTrackConflict, reviewsOnTrack, appointChair } = require('../services/nativeDecisions');
 
 const writing = 'Write between 1 and 10,000 characters.';
 
@@ -17,7 +17,7 @@ function readWindow(body) {
     const { track, stage, version, opensAt, closesAt } = body ?? {};
     const off = opensAt === null && closesAt === null;
     const [opens, closes] = [opensAt, closesAt].map(value => typeof value === 'string' && value.length <= 40 ? new Date(value) : new Date(NaN));
-    if (!Object.hasOwn(trackTemplates, track ?? '') || !['rebuttal', 'meta_review'].includes(stage) ||
+    if (!Object.hasOwn(trackTemplates, track ?? '') || !['rebuttal', 'meta_review', 'discussion'].includes(stage) ||
         !Number.isInteger(version) || version < 0 || version >= 2147483647 || (!off && !(closes > opens))) {
         throw new ValidationError('Choose a track, a stage, and a closing time after the opening time.');
     }
@@ -37,19 +37,38 @@ function createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }) {
     const authorRebuttal = '/native-author/:draftId/tracks/:track/submissions/:submissionId/rebuttal';
 
     // Reviewers are numbered by when they were first assigned to the paper. Assignments are
-    // revoked, never deleted, so a number never moves. Only chairs also get the email.
+    // revoked, never deleted, so a number never moves. $1 is the paper.
+    const reviewerNumbers = `(SELECT p.reviewer_id, min(i.email) AS email,
+            row_number() OVER (ORDER BY min(a.assigned_at), p.reviewer_id) AS number
+        FROM native_review_assignment a JOIN native_reviewer_appointment p ON p.id = a.appointment_id
+        JOIN native_reviewer_invitation i ON i.id = p.invitation_id
+        WHERE a.submission_id = $1 GROUP BY p.reviewer_id)`;
+
+    // Only chairs also get the email.
     async function readMessages(client, submissionId, viewer, asChair) {
         const { rows } = await client.query(`SELECT m.id, m.body, m.posted_at, m.author_id = $2 AND m.author_role = $3 AS mine,
                 CASE WHEN m.author_role = 'chair' THEN 'Chair' ELSE 'Reviewer ' || n.number END AS author
                 ${asChair ? `, CASE WHEN m.author_role = 'reviewer' THEN n.email END AS reviewer_email` : ''}
             FROM native_discussion_message m
-            LEFT JOIN (SELECT p.reviewer_id, min(i.email) AS email,
-                    row_number() OVER (ORDER BY min(a.assigned_at), p.reviewer_id) AS number
-                FROM native_review_assignment a JOIN native_reviewer_appointment p ON p.id = a.appointment_id
-                JOIN native_reviewer_invitation i ON i.id = p.invitation_id
-                WHERE a.submission_id = $1 GROUP BY p.reviewer_id) n ON n.reviewer_id = m.author_id
+            LEFT JOIN ${reviewerNumbers} n ON n.reviewer_id = m.author_id
             WHERE m.submission_id = $1 ORDER BY m.posted_at, m.id`, [submissionId, viewer, asChair ? 'chair' : 'reviewer']);
         return rows;
+    }
+
+    // The other reviewers' submitted reviews, numbered as in the messages: no names, and nothing
+    // that was written to the chairs only. Reviews that no longer count are left out.
+    async function readPeerReviews(client, submissionId, viewer) {
+        const { rows: numbers } = await client.query(`SELECT v.review_id, n.number FROM native_submitted_review v
+            JOIN native_review_assignment a ON a.id = v.assignment_id
+            JOIN native_reviewer_appointment p ON p.id = a.appointment_id
+            JOIN ${reviewerNumbers} n ON n.reviewer_id = p.reviewer_id
+            WHERE v.submission_id = $1 AND p.reviewer_id <> $2 ORDER BY n.number`, [submissionId, viewer]);
+        const counted = new Map((await readReviews(client, submissionId)).filter(review => review.counted)
+            .map(review => [review.review_id, review]));
+        return numbers.filter(row => counted.has(row.review_id)).map(row => {
+            const { recommendation, confidence, comments_to_authors: comments } = counted.get(row.review_id);
+            return { author: `Reviewer ${row.number}`, recommendation, confidence, comments_to_authors: comments };
+        });
     }
 
     async function postMessage(client, submissionId, req, role) {
@@ -127,19 +146,26 @@ function createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }) {
             JOIN LATERAL (SELECT title, status FROM native_submission_revision
                 WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
             WHERE p.reviewer_id = $1 AND a.revoked_at IS NULL AND p.revoked_at IS NULL AND r.status = 'submitted'
-                AND ${submittedOwnReview} AND NOT ${conflictSql('s', '$1', '$2')}
+                AND ${submittedOwnReview} AND (SELECT w.opens_at FROM native_stage_window w WHERE (w.draft_id, w.track, w.stage) = (s.draft_id, s.track, 'discussion')
+                    ORDER BY w.version DESC LIMIT 1) <= clock_timestamp() AND NOT ${conflictSql('s', '$1', '$2')}
             ORDER BY cp.name, cp.year, r.title, s.id`, [req.user.sub, req.verifiedEmail]);
         res.json(rows);
     }));
 
+    // Reviewers can read a discussion once it has opened, and write while it is open.
     async function withDiscussant(req, callback) {
         return db.withTransaction(async client => {
             const assignment = await requireReviewerAssignment(client, req);
             const { rowCount } = await client.query(`SELECT 1 FROM native_review_assignment a
                 WHERE a.id = $1 AND ${submittedOwnReview}`, [assignment.id]);
             if (!rowCount) throw new NotFoundError('Submit your own review to join the discussion.');
+            const { started, open } = await stageWindow(client, assignment.draft_id, assignment.track, 'discussion');
+            if (!started) throw new AppError('The chairs have not opened the discussion of this track yet.', 409);
+            if (callback && !open) throw new AppError('The discussion of this track is closed. You can still read it.', 409);
             await callback?.(client, assignment.submission_id);
             return {
+                open,
+                reviews: await readPeerReviews(client, assignment.submission_id, req.user.sub),
                 messages: await readMessages(client, assignment.submission_id, req.user.sub, false),
                 rebuttals: await readEntries(client, assignment.submission_id, 'rebuttal')
             };
@@ -169,6 +195,13 @@ function createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }) {
                 // Opening a rebuttal shows authors their reviews, so a chair with an interest in the
                 // track may not do it.
                 await refuseTrackConflict(client, req, draftId, track, 'change its stages');
+                // An open discussion lets reviewers change their review. A chair who reviews on the track
+                // may have read the other reviews, so another chair has to give that chance.
+                if (stage === 'discussion' && opens && await reviewsOnTrack(client, draftId, track, req.user.sub)) {
+                    throw new AppError(`You review a paper on this track. Ask another chair to open its discussion. ${appointChair}`, 403);
+                }
+                // Waits for a deadline extension in progress, so the deadline read next is the final one.
+                await client.query('SELECT 1 FROM conference_publication WHERE draft_id = $1 FOR SHARE', [draftId]);
                 const { rows: [policy] } = await client.query(
                     'SELECT deadline FROM native_published_track WHERE draft_id = $1 AND track = $2', [draftId, track]);
                 if (opens && opens < policy.deadline) throw new ValidationError('A stage can open only after the track’s submission deadline.');

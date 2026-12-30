@@ -9,6 +9,10 @@ import auth from '../middleware/auth.js';
 
 const { createPrivilegedMfaMiddleware } = auth;
 
+// These editions hold one paper and no authors.
+const author_warning = 'This import has no author list, so author conflicts could not be checked for 1 paper. ' +
+    'Export again from EasyChair with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
+
 test('conference access is grant-scoped across workspaces, MFA, and revocation', {
     skip: process.env.CONFQUAL_RUN_DESTRUCTIVE_DB_TESTS !== 'true' &&
         'Requires a disposable migrated PostgreSQL database'
@@ -494,7 +498,8 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
         id: primary.editionId,
         year: primary.year,
         total_papers: primary.totalPapers,
-        total_reviews: primary.totalReviews
+        total_reviews: primary.totalReviews,
+        author_warning
     });
 
     const queuePath = (record, editionId = record.editionId) =>
@@ -537,7 +542,8 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
             id: record.editionId,
             year: record.year,
             total_papers: record.totalPapers,
-            total_reviews: record.totalReviews
+            total_reviews: record.totalReviews,
+            author_warning
         });
     }
     assert.equal(factorLookups.length, viewerLookupsBefore, 'viewer access at aal1 must not query MFA state');

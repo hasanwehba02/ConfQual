@@ -213,6 +213,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         }
         const globalIssues = Array.isArray(data.issues) ? data.issues : [];
         for (const issue of globalIssues) addSummaryLine(issue, 'import-preview-warning');
+        if (data.authorWarning) addSummaryLine(`Warning: ${data.authorWarning}`, 'import-preview-warning');
         for (const sheet of data.sheets || []) {
             const section = document.createElement('section');
             section.dataset.sheet = sheet.key;
@@ -500,7 +501,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
                 updateDropZoneText();
                 clearPreview();
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatReconciliation(result);
+                showImportReport(uploadResult, result);
                 placeUploadResult();
                 await loadImportHistory();
                 return;
@@ -516,7 +517,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             await loadDashboardData();
             if (result) {
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatReconciliation(result);
+                showImportReport(uploadResult, result);
                 placeUploadResult();
             }
             await loadImportHistory();
@@ -589,7 +590,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             try {
                 const result = await pollImport(`/api/analytics/import-status/${active.id}`);
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatReconciliation(result);
+                showImportReport(uploadResult, result);
                 placeUploadResult();
                 await loadConferences();
                 await loadDashboardData();
@@ -677,6 +678,7 @@ function customFieldEditor(columns, standardColumns, selected, requiredControls,
         remove.type = 'button';
         remove.className = 'btn';
         remove.textContent = 'Remove field';
+        remove.ariaLabel = `Remove field ${legend.textContent}`;
         remove.addEventListener('click', () => {
             selected.splice(selected.indexOf(field), 1);
             card.remove();
@@ -743,8 +745,20 @@ function formatSheetRows(sheets) {
         .filter(([rows]) => rows > 0).map(([rows, label]) => `${label} (${rows})`).join(', ');
     const skipped = list(sheet => sheet.skipped);
     const repeated = list(sheet => sheet.rows - sheet.stored - sheet.skipped);
+    const renamed = list(sheet => sheet.nameMismatches);
     return (skipped ? ` Not imported because details are missing or the submission or person is not in this edition: ${skipped}.` : '') +
-        (repeated ? ` Repeated rows ignored: ${repeated}.` : '');
+        (repeated ? ` Repeated rows ignored: ${repeated}.` : '') +
+        (renamed ? ` Check these rows, whose member name differs from the committee list (the member number was used): ${renamed}.` : '');
+}
+
+function showImportReport(element, result) {
+    element.textContent = formatReconciliation(result);
+    const warning = result?.reconciliation?.authorWarning;
+    if (!warning) return;
+    const line = document.createElement('strong');
+    line.className = 'import-preview-warning';
+    line.textContent = ` Warning: ${warning}`;
+    element.append(line);
 }
 
 function formatReconciliation(result) {

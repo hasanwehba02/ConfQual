@@ -247,8 +247,8 @@ test('every chair route needs an authenticator code, and a verified email where 
     }
     // Setup by the lead chair, checked by account: these return no paper, review or decision.
     assert.deepEqual(unverified.sort(), ['DELETE /drafts/:draftId/author-invitations/:invitationId', 'GET /drafts',
-        'GET /drafts/:draftId/author-invitations', 'GET /drafts/:draftId/deadlines', 'GET /drafts/:draftId/publication',
+        'GET /drafts/:draftId/author-invitations', 'GET /drafts/:draftId/publication',
         'GET /drafts/:draftId/publication-validation', 'GET /drafts/:draftId/tracks', 'GET /drafts/:draftId/tracks/:track/rehearsal',
         'POST /drafts', 'POST /drafts/:draftId/author-invitations', 'POST /drafts/:draftId/publication',
-        'POST /drafts/:draftId/tracks/:track/deadline-extension', 'PUT /drafts/:draftId/tracks/:track']);
+        'PUT /drafts/:draftId/tracks/:track']);
 });

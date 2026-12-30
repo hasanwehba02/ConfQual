@@ -1,4 +1,6 @@
 import { escapeHtml } from './utils.js';
+import { announce } from './a11y.js';
+import { fetchNotes, saveNote } from './api.js';
 import { state } from './state.js';
 import { buildEmailDraft } from './emailDrafts.mjs';
 
@@ -10,16 +12,16 @@ export function draftFieldsHtml(draft) {
     const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}`
         + (longBody ? '' : `&body=${encodeURIComponent(body)}`);
     return `
-        <label style="display:block;font-size:12px;margin-bottom:4px;">To</label>
+        <label for="email-draft-to" style="display:block;font-size:12px;margin-bottom:4px;">To</label>
         <input id="email-draft-to" value="${escapeHtml(to)}" style="width:100%;padding:6px;margin-bottom:10px;">
-        <label style="display:block;font-size:12px;margin-bottom:4px;">Subject</label>
+        <label for="email-draft-subject" style="display:block;font-size:12px;margin-bottom:4px;">Subject</label>
         <input id="email-draft-subject" value="${escapeHtml(subject)}" style="width:100%;padding:6px;margin-bottom:10px;">
-        <label style="display:block;font-size:12px;margin-bottom:4px;">Body</label>
+        <label for="email-draft-body" style="display:block;font-size:12px;margin-bottom:4px;">Body</label>
         <textarea id="email-draft-body" rows="14" style="width:100%;padding:8px;font-family:inherit;">${escapeHtml(body)}</textarea>
         ${longBody ? '<p class="text-muted" style="font-size:12px;">Body exceeds mailto length limits — "Open in Mail" prefills To/Subject only; paste the body from your clipboard.</p>' : ''}
         <div style="display:flex;gap:8px;margin-top:12px;">
             <button type="button" id="email-copy-btn" class="btn btn-outline" style="flex:1;">Copy to Clipboard</button>
-            <a id="email-mail-btn" href="${mailto}" class="btn btn-outline" style="flex:1;text-align:center;text-decoration:none;">Open in Mail <i class="ph ph-arrow-up-right"></i></a>
+            <a id="email-mail-btn" href="${mailto}" class="btn btn-outline" style="flex:1;text-align:center;text-decoration:none;">Open in Mail <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
         </div>`;
 }
 
@@ -55,6 +57,7 @@ export function bindDraftCopyHandler() {
             }
         }
         btn.textContent = 'Copied ✓';
+        announce('Copied to the clipboard.');
         setTimeout(() => { btn.textContent = 'Copy to Clipboard'; }, 1500);
     });
 }
@@ -74,7 +77,7 @@ window.openPaperModal = async function(externalId) {
     const drawerBody = document.getElementById('detail-drawer-body');
 
     drawerTitle.textContent = `PAPER #${externalId}`;
-    drawerBody.innerHTML = '<div class="spinner"></div>';
+    drawerBody.innerHTML = '<div class="spinner"></div><p class="sr-only" role="status">Loading…</p>';
 
     try {
         const qs = state.activeConferenceId ? `?conferenceId=${state.activeConferenceId}` : '';
@@ -117,14 +120,14 @@ window.openPaperModal = async function(externalId) {
         }
 
         const mismatchBadgeHtml = mismatchCount > 0
-            ? `<span style="background: #e63946; color: white; font-size: 0.75rem; padding: 4px 8px; border-radius: 4px; font-weight: bold;">${mismatchCount} MISMATCHED REVIEW(S)</span>`
+            ? `<span style="background: #e11c2b; color: white; font-size: 0.75rem; padding: 4px 8px; border-radius: 4px; font-weight: bold;">${mismatchCount} MISMATCHED REVIEW(S)</span>`
             : '';
 
         const submittedReviewers = (paper.reviews || []).filter(r => r.reviewer_id && (r.first_name || r.last_name));
         const showDraftPaperBtn = !state.isCurrentAnonymized && !(isAnonymizedCheckbox && isAnonymizedCheckbox.checked) && submittedReviewers.length > 0;
         const draftPaperBtnHtml = showDraftPaperBtn ? `
             <button id="paper-draft-email-btn" class="btn btn-outline btn-sm" style="display: flex; align-items: center; gap: 0.35rem;">
-                <i class="ph ph-envelope-simple"></i> Draft Email
+                <i class="ph ph-envelope-simple" aria-hidden="true"></i> Draft Email
             </button>
         ` : '';
 
@@ -143,8 +146,8 @@ window.openPaperModal = async function(externalId) {
             <div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:1rem;background:#f8fafc;">
                 <h4 style="margin:0 0 8px 0;">Notes</h4><div id="paper-notes-list" class="text-muted">Loading…</div>
                 <div style="display:flex;gap:6px;margin-top:8px;">
-                    <input id="paper-note-input" placeholder="Add private note…" style="flex:1;padding:6px;border:1px solid #ccc;border-radius:4px;">
-                    <button id="paper-note-add" class="btn btn-outline btn-sm" style="display:flex;align-items:center;gap:0.35rem;"><i class="ph ph-note"></i> Add Note</button>
+                    <input id="paper-note-input" aria-label="New private note on this paper" placeholder="Add private note…" style="flex:1;padding:6px;border:1px solid var(--control-border);border-radius:4px;">
+                    <button id="paper-note-add" class="btn btn-outline btn-sm" style="display:flex;align-items:center;gap:0.35rem;"><i class="ph ph-note" aria-hidden="true"></i> Add Note</button>
                 </div>
             </div>
 
@@ -155,15 +158,16 @@ window.openPaperModal = async function(externalId) {
         if (paper.reviews && paper.reviews.length > 0) {
             paper.reviews.forEach(r => {
                 const mismatchBadge = r.isMismatch
-                    ? `<span style="background: #e63946; color: white; font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: bold; margin-left: 8px;">MISMATCH</span>`
+                    ? `<span style="background: #e11c2b; color: white; font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: bold; margin-left: 8px;">MISMATCH</span>`
                     : '';
                 const sentimentMethod = { minilm: 'MiniLM', rules: 'Local rules', rules_fallback: 'Local rules fallback' }[r.sentiment_method];
                 const sentiment = sentimentMethod
                     ? `<small class="text-muted">${sentimentMethod} sentiment ${r.sentiment_score == null ? 'unavailable' : escapeHtml(r.sentiment_score)}</small>`
                     : '';
 
+                const reviewer = escapeHtml([r.first_name, r.last_name].filter(Boolean).join(' ') || r.id);
                 html += `
-                    <div class="detail-item" style="${r.isMismatch ? 'border-left: 3px solid #e63946;' : ''}">
+                    <div class="detail-item" style="${r.isMismatch ? 'border-left: 3px solid #e11c2b;' : ''}">
                         <div class="detail-item-header">
                             <span>${escapeHtml(r.first_name) || ''} ${escapeHtml(r.last_name) || r.id} ${mismatchBadge}</span>
                             <span>SCORE: ${r.total_score}</span>
@@ -176,8 +180,8 @@ window.openPaperModal = async function(externalId) {
                         <div class="review-notes" style="margin-top:8px;border-top:1px dashed #e2e8f0;padding-top:6px;">
                             <div id="review-notes-${r.id}" class="text-muted" style="font-size:0.8rem;">Loading notes…</div>
                             <div style="display:flex;gap:4px;margin-top:4px;">
-                                <input id="review-note-input-${r.id}" placeholder="Add note…" style="flex:1;padding:4px;border:1px solid #ccc;border-radius:4px;font-size:0.8rem;">
-                                <button data-review-note-add="${r.id}" class="btn btn-outline btn-sm" style="font-size:0.75rem;"><i class="ph ph-note"></i> Add</button>
+                                <input id="review-note-input-${r.id}" aria-label="New note on the review by ${reviewer}" placeholder="Add note…" style="flex:1;padding:4px;border:1px solid var(--control-border);border-radius:4px;font-size:0.8rem;">
+                                <button data-review-note-add="${r.id}" aria-label="Add note on the review by ${reviewer}" class="btn btn-outline btn-sm" style="font-size:0.75rem;"><i class="ph ph-note" aria-hidden="true"></i> Add</button>
                             </div>
                         </div>
                     </div>
@@ -190,7 +194,7 @@ window.openPaperModal = async function(externalId) {
         html += `</div><h3>COMMENTS (${paper.comments ? paper.comments.length : 0})</h3><div class="detail-list">`;
 
         if (paper.comments && paper.comments.length > 0) {
-                paper.comments.forEach(c => {
+                paper.comments.forEach((c, index) => {
                     html += `
                     <div class="detail-item">
                         <div class="detail-item-header">${escapeHtml(c.first_name)} ${escapeHtml(c.last_name)}</div>
@@ -198,8 +202,8 @@ window.openPaperModal = async function(externalId) {
                         <div class="comment-notes" style="margin-top:6px;border-top:1px dashed #e2e8f0;padding-top:4px;">
                             <div id="comment-notes-${c.id}" class="text-muted" style="font-size:0.8rem;">Loading notes…</div>
                             <div style="display:flex;gap:4px;margin-top:4px;">
-                                <input id="comment-note-input-${c.id}" placeholder="Add note…" style="flex:1;padding:4px;border:1px solid #ccc;border-radius:4px;font-size:0.8rem;">
-                                <button data-comment-note-add="${c.id}" class="btn btn-outline btn-sm" style="font-size:0.75rem;"><i class="ph ph-note"></i> Add</button>
+                                <input id="comment-note-input-${c.id}" aria-label="New note on comment ${index + 1}, by ${escapeHtml(c.first_name)} ${escapeHtml(c.last_name)}" placeholder="Add note…" style="flex:1;padding:4px;border:1px solid var(--control-border);border-radius:4px;font-size:0.8rem;">
+                                <button data-comment-note-add="${c.id}" aria-label="Add note on comment ${index + 1}, by ${escapeHtml(c.first_name)} ${escapeHtml(c.last_name)}" class="btn btn-outline btn-sm" style="font-size:0.75rem;"><i class="ph ph-note" aria-hidden="true"></i> Add</button>
                             </div>
                         </div>
                     </div>
@@ -212,15 +216,14 @@ window.openPaperModal = async function(externalId) {
         html += '</div>';
         drawerBody.innerHTML = html;
         const refreshPaperNotes=async()=>{
-            const pr=await fetch(`/api/analytics/notes?paperId=${paper.id}`);
-            const notes=pr.ok?await pr.json():[];
+            const { notes, emptyText } = await fetchNotes(`paperId=${paper.id}`);
             const list=document.getElementById('paper-notes-list');
-            if(list) list.innerHTML=notes.length?notes.map(n=>`<div style="padding:6px 0;border-bottom:1px solid #f1f5f9;"><small class="text-muted">${new Date(n.created_at).toLocaleString()}</small><br>${escapeHtml(n.text)}</div>`).join(''):'<span class="text-muted">No notes yet.</span>';
+            if(list) list.innerHTML=notes.length?notes.map(n=>`<div style="padding:6px 0;border-bottom:1px solid #f1f5f9;"><small class="text-muted">${new Date(n.created_at).toLocaleString()}</small><br>${escapeHtml(n.text)}</div>`).join(''):`<span class="text-muted">${emptyText}</span>`;
         };
         const addPaperNote=async()=>{
             const inp=document.getElementById('paper-note-input');
             const text=inp.value.trim(); if(!text) return;
-            await fetch('/api/analytics/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text, paperId: paper.id, editionId: state.activeConferenceId || 1})});
+            if(!await saveNote({text, paperId: paper.id, editionId: state.activeConferenceId})) return;
             inp.value=''; await refreshPaperNotes();
         };
         (async()=>{
@@ -231,16 +234,15 @@ window.openPaperModal = async function(externalId) {
             for(const r of (paper.reviews||[])){
                 const rid=r.id; if(!rid) continue;
                 const refresh=async()=>{
-                    const pr=await fetch(`/api/analytics/notes?reviewId=${rid}`);
-                    const notes=pr.ok?await pr.json():[];
+                    const { notes, emptyText } = await fetchNotes(`reviewId=${rid}`);
                     const el=document.getElementById(`review-notes-${rid}`);
-                    if(el) el.innerHTML=notes.length?notes.map(n=>`<div style="padding:3px 0;font-size:0.8rem;">${escapeHtml(n.text)} <small class="text-muted">${new Date(n.created_at).toLocaleDateString()}</small></div>`).join(''):'<span class="text-muted">No notes.</span>';
+                    if(el) el.innerHTML=notes.length?notes.map(n=>`<div style="padding:3px 0;font-size:0.8rem;">${escapeHtml(n.text)} <small class="text-muted">${new Date(n.created_at).toLocaleDateString()}</small></div>`).join(''):`<span class="text-muted">${emptyText}</span>`;
                 };
                 await refresh();
                 const add=async()=>{
                     const inp=document.getElementById(`review-note-input-${rid}`);
                     const t=inp.value.trim(); if(!t) return;
-                    await fetch('/api/analytics/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t, reviewId: rid, editionId: state.activeConferenceId || 1})});
+                    if(!await saveNote({text:t, reviewId: rid, editionId: state.activeConferenceId})) return;
                     inp.value=''; await refresh();
                 };
                 document.querySelector(`[data-review-note-add="${rid}"]`)?.addEventListener('click', add);
@@ -250,16 +252,15 @@ window.openPaperModal = async function(externalId) {
             for(const c of (paper.comments||[])){
                 const cid=c.id; if(!cid) continue;
                 const refresh=async()=>{
-                    const pr=await fetch(`/api/analytics/notes?commentId=${cid}`);
-                    const notes=pr.ok?await pr.json():[];
+                    const { notes, emptyText } = await fetchNotes(`commentId=${cid}`);
                     const el=document.getElementById(`comment-notes-${cid}`);
-                    if(el) el.innerHTML=notes.length?notes.map(n=>`<div style="padding:3px 0;font-size:0.8rem;">${escapeHtml(n.text)} <small class="text-muted">${new Date(n.created_at).toLocaleDateString()}</small></div>`).join(''):'<span class="text-muted">No notes.</span>';
+                    if(el) el.innerHTML=notes.length?notes.map(n=>`<div style="padding:3px 0;font-size:0.8rem;">${escapeHtml(n.text)} <small class="text-muted">${new Date(n.created_at).toLocaleDateString()}</small></div>`).join(''):`<span class="text-muted">${emptyText}</span>`;
                 };
                 await refresh();
                 const add=async()=>{
                     const inp=document.getElementById(`comment-note-input-${cid}`);
                     const t=inp.value.trim(); if(!t) return;
-                    await fetch('/api/analytics/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t, commentId: cid, editionId: state.activeConferenceId || 1})});
+                    if(!await saveNote({text:t, commentId: cid, editionId: state.activeConferenceId})) return;
                     inp.value=''; await refresh();
                 };
                 document.querySelector(`[data-comment-note-add="${cid}"]`)?.addEventListener('click', add);
@@ -319,12 +320,12 @@ window.openPaperModal = async function(externalId) {
                     drawerBody.innerHTML = `
                         <div style="margin-bottom: 14px;">
                             <button type="button" id="draft-back-to-paper-btn" class="btn btn-outline btn-sm">
-                                <i class="ph ph-arrow-left"></i> Back to Paper
+                                <i class="ph ph-arrow-left" aria-hidden="true"></i> Back to Paper
                             </button>
                         </div>
-                        <label style="display:block;font-size:12px;margin-bottom:4px;">Reason</label>
+                        <label for="drawer-draft-reason-select" style="display:block;font-size:12px;margin-bottom:4px;">Reason</label>
                         <select id="drawer-draft-reason-select" style="width:100%;padding:6px;margin-bottom:12px;">${reasonOptions}</select>
-                        <label style="display:block;font-size:12px;margin-bottom:4px;">Recipient</label>
+                        <label for="drawer-draft-recipient-select" style="display:block;font-size:12px;margin-bottom:4px;">Recipient</label>
                         <select id="drawer-draft-recipient-select" style="width:100%;padding:6px;margin-bottom:12px;">${recipientOptions}</select>
                         <div id="drawer-draft-fields-container">
                             ${draftFieldsHtml(draft)}
@@ -352,7 +353,7 @@ window.openPaperModal = async function(externalId) {
             });
         }
     } catch {
-        drawerBody.innerHTML = '<p class="text-danger">Failed to load paper details.</p>';
+        drawerBody.innerHTML = '<p class="text-danger" role="alert">Failed to load paper details.</p>';
     }
 };
 
@@ -366,7 +367,7 @@ window.openReviewerModal = async function(reviewerId, name) {
     const drawerBody = document.getElementById('detail-drawer-body');
 
     drawerTitle.textContent = `REVIEWER: ${name}`;
-    drawerBody.innerHTML = '<div class="spinner"></div>';
+    drawerBody.innerHTML = '<div class="spinner"></div><p class="sr-only" role="status">Loading…</p>';
 
     try {
         const cid = state.activeConferenceId ? `?conferenceId=${state.activeConferenceId}` : '';
@@ -386,17 +387,17 @@ window.openReviewerModal = async function(reviewerId, name) {
                         <span>Include review text</span>
                     </label>
                     <button id="export-pdf-btn" class="btn btn-outline btn-sm" style="display: flex; align-items: center; gap: 0.35rem;">
-                        <i class="ph ph-file-pdf"></i> Export Reviewer Card
+                        <i class="ph ph-file-pdf" aria-hidden="true"></i> Export Reviewer Card
                     </button>
-                    ${!state.isCurrentAnonymized && !(isAnonymizedCheckbox && isAnonymizedCheckbox.checked) ? `<button id="reviewer-draft-email-btn" class="btn btn-outline btn-sm" style="display: flex; align-items: center; gap: 0.35rem;"><i class="ph ph-envelope-simple"></i> Draft Email</button>` : ''}
+                    ${!state.isCurrentAnonymized && !(isAnonymizedCheckbox && isAnonymizedCheckbox.checked) ? `<button id="reviewer-draft-email-btn" class="btn btn-outline btn-sm" style="display: flex; align-items: center; gap: 0.35rem;"><i class="ph ph-envelope-simple" aria-hidden="true"></i> Draft Email</button>` : ''}
                 </div>
             </div>
 
             <div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:1rem;background:#f8fafc;">
-                <h4 style="margin:0 0 8px 0;">Notes</h4><div id="reviewer-notes-list" class="text-muted">Loading…</div>
+                <h4 aria-level="3" style="margin:0 0 8px 0;">Notes</h4><div id="reviewer-notes-list" class="text-muted">Loading…</div>
                 <div style="display:flex;gap:6px;margin-top:8px;">
-                    <input id="reviewer-note-input" placeholder="Add private note…" style="flex:1;padding:6px;border:1px solid #ccc;border-radius:4px;">
-                    <button id="reviewer-note-add" class="btn btn-outline btn-sm" style="display:flex;align-items:center;gap:0.35rem;"><i class="ph ph-note"></i> Add Note</button>
+                    <input id="reviewer-note-input" aria-label="New private note on this reviewer" placeholder="Add private note…" style="flex:1;padding:6px;border:1px solid var(--control-border);border-radius:4px;">
+                    <button id="reviewer-note-add" class="btn btn-outline btn-sm" style="display:flex;align-items:center;gap:0.35rem;"><i class="ph ph-note" aria-hidden="true"></i> Add Note</button>
                 </div>
             </div>
 
@@ -412,12 +413,12 @@ window.openReviewerModal = async function(reviewerId, name) {
                     if (validComments.length > 0) {
                         commentsHtml = `<div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-light);">`;
                         validComments.forEach(c => {
-                            commentsHtml += `<div class="detail-text" style="font-size: 0.8rem; font-style: italic; color: var(--text-muted); margin-bottom: 0.25rem;">💬 "${escapeHtml(c)}"</div>`;
+                            commentsHtml += `<div class="detail-text" style="font-size: 0.8rem; font-style: italic; color: var(--text-muted); margin-bottom: 0.25rem;"><span aria-hidden="true">💬</span> "${escapeHtml(c)}"</div>`;
                         });
                         commentsHtml += `</div>`;
                     } else if (a.comments.includes(null)) {
                         commentsHtml = `<div style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px dashed var(--border-light);">`;
-                        commentsHtml += `<div class="detail-text" style="font-size: 0.8rem; font-style: italic; color: var(--text-muted); margin-bottom: 0.25rem;">💬 <em>[Comment text redacted in dataset]</em></div>`;
+                        commentsHtml += `<div class="detail-text" style="font-size: 0.8rem; font-style: italic; color: var(--text-muted); margin-bottom: 0.25rem;"><span aria-hidden="true">💬</span> <em>[Comment text redacted in dataset]</em></div>`;
                         commentsHtml += `</div>`;
                     }
                 }
@@ -455,9 +456,9 @@ window.openReviewerModal = async function(reviewerId, name) {
 
             rev.bids.forEach(b => {
                 let bidColor = 'var(--text-muted)';
-                if (b.bid.toLowerCase() === 'yes') bidColor = '#4caf50';
-                if (b.bid.toLowerCase() === 'maybe') bidColor = '#ff9800';
-                if (b.bid.toLowerCase() === 'no') bidColor = '#e63946';
+                if (b.bid.toLowerCase() === 'yes') bidColor = '#39823c';
+                if (b.bid.toLowerCase() === 'maybe') bidColor = '#a76300';
+                if (b.bid.toLowerCase() === 'no') bidColor = '#e11c2b';
 
                 html += `
                     <div class="detail-item" style="padding: 0.75rem;">
@@ -478,18 +479,17 @@ window.openReviewerModal = async function(reviewerId, name) {
         // Reviewer notes
         (async()=>{
             const refresh=async()=>{
-                const pr=await fetch(`/api/analytics/notes?participantId=${reviewerId}`);
-                const notes=pr.ok?await pr.json():[];
+                const { notes, emptyText } = await fetchNotes(`participantId=${reviewerId}`);
                 const list=document.getElementById('reviewer-notes-list');
                 if(list) list.innerHTML=notes.length?notes.map(n=>{
                     const editionTag = n.note_edition_year ? ` · Edition ${n.note_edition_year}` : (n.participant_edition_year ? ` · Edition ${n.participant_edition_year}` : '');
                     return `<div style="padding:6px 0;border-bottom:1px solid #f1f5f9;"><small class="text-muted">${new Date(n.created_at).toLocaleString()}${editionTag}</small><br>${escapeHtml(n.text)}</div>`;
-                }).join(''):'<span class="text-muted">No notes yet.</span>';
+                }).join(''):`<span class="text-muted">${emptyText}</span>`;
             };
             const add=async()=>{
                 const inp=document.getElementById('reviewer-note-input');
                 const t=inp.value.trim(); if(!t) return;
-                await fetch('/api/analytics/notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t, participantId: reviewerId, editionId: state.activeConferenceId || 1})});
+                if(!await saveNote({text:t, participantId: reviewerId, editionId: state.activeConferenceId})) return;
                 inp.value=''; await refresh();
             };
             try{ await refresh(); }catch(e){ console.warn(e); }
@@ -503,7 +503,7 @@ window.openReviewerModal = async function(reviewerId, name) {
             exportBtn.addEventListener('click', async () => {
                 exportBtn.disabled = true;
                 const origHtml = exportBtn.innerHTML;
-                exportBtn.innerHTML = '<i class="ph ph-spinner ph-spin"></i> Exporting...';
+                exportBtn.innerHTML = '<i class="ph ph-spinner ph-spin" aria-hidden="true"></i> Exporting...';
                 try {
                     const inc = includeTextCb && includeTextCb.checked ? '1' : '';
                     const cid = state.activeConferenceId ? `&conferenceId=${state.activeConferenceId}` : '';
@@ -548,7 +548,7 @@ window.openReviewerModal = async function(reviewerId, name) {
                 drawerBody.innerHTML = `
                     <div style="margin-bottom: 14px;">
                         <button type="button" id="draft-back-to-reviewer-btn" class="btn btn-outline btn-sm">
-                            <i class="ph ph-arrow-left"></i> Back to Reviewer
+                            <i class="ph ph-arrow-left" aria-hidden="true"></i> Back to Reviewer
                         </button>
                     </div>
                     ${draftFieldsHtml(draft)}
@@ -560,7 +560,7 @@ window.openReviewerModal = async function(reviewerId, name) {
             });
         }
     } catch {
-        drawerBody.innerHTML = '<p class="text-danger">Failed to load reviewer details.</p>';
+        drawerBody.innerHTML = '<p class="text-danger" role="alert">Failed to load reviewer details.</p>';
     }
 };
 
@@ -582,6 +582,7 @@ function renderEmailDraftInDrawer(alert, recipientIndex) {
         recipientEmail: r.email,
         paperId: ctx.paperIds ? ctx.paperIds[0] : undefined,
         paperTitle: ctx.paperTitle,
+        reviewed: ctx.reviewed,
         avgWordCount: ctx.avgWordCount,
         conferenceLabel: currentConferenceLabel(),
     });
@@ -592,7 +593,7 @@ function renderEmailDraftInDrawer(alert, recipientIndex) {
     const omitted = ctx.omittedCount ? `<option disabled>… +${ctx.omittedCount} more not shown</option>` : '';
 
     drawerBody.innerHTML = `
-        ${ctx.recipients.length > 1 || ctx.omittedCount ? `<label style="display:block;font-size:12px;margin-bottom:4px;">Recipient</label>
+        ${ctx.recipients.length > 1 || ctx.omittedCount ? `<label for="email-recipient-select" style="display:block;font-size:12px;margin-bottom:4px;">Recipient</label>
         <select id="email-recipient-select" style="width:100%;padding:6px;margin-bottom:12px;">${options}${omitted}</select>` : ''}
         ${draftFieldsHtml(draft)}`;
 
@@ -634,9 +635,9 @@ function renderPaperKeyedDraftInDrawer(alert, paperIndex, recipientIndex) {
         `<option value="${i}" ${i === rIdx ? 'selected' : ''}>${escapeHtml(rec.name)}</option>`).join('');
 
     drawerBody.innerHTML = `
-        ${ctx.papers.length > 1 || ctx.omittedPaperCount ? `<label style="display:block;font-size:12px;margin-bottom:4px;">Paper</label>
+        ${ctx.papers.length > 1 || ctx.omittedPaperCount ? `<label for="email-paper-select" style="display:block;font-size:12px;margin-bottom:4px;">Paper</label>
         <select id="email-paper-select" style="width:100%;padding:6px;margin-bottom:12px;">${paperOptions}${papersNote}</select>` : ''}
-        ${paper.recipients.length > 1 ? `<label style="display:block;font-size:12px;margin-bottom:4px;">Recipient</label>
+        ${paper.recipients.length > 1 ? `<label for="email-recipient-select" style="display:block;font-size:12px;margin-bottom:4px;">Recipient</label>
         <select id="email-recipient-select" style="width:100%;padding:6px;margin-bottom:12px;">${recOptions}</select>` : ''}
         ${draftFieldsHtml(draft)}`;
 

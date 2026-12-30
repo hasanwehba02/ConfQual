@@ -72,6 +72,8 @@ async function evaluateReviews(editionId, runId, retry, scoreBatch) {
     }
 
     await db.withTransaction(async () => {
+        // Same first lock as deleteEdition, so that the two wait for each other and never deadlock.
+        await db.query('SELECT 1 FROM edition WHERE id = $1 FOR KEY SHARE', [editionId]);
         const status = usedFallback ? 'fallback' : 'done';
         const { rowCount } = await db.query(`
             UPDATE edition_sentiment SET status = $3, run_id = NULL, reviewed = $4, abstained = $5, updated_at = now()

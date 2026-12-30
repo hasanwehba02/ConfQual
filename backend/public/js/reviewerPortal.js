@@ -80,9 +80,10 @@ function wireReviewEditor() {
         byId('-fields').replaceChildren(...data.form.fields.map(addField));
         for (const [name, control] of controls) control.value = target.values[name] ?? '';
         byId('-deadline').textContent = !data.deadline ? 'No review deadline has been set.'
-            : data.open ? `Review deadline: ${when(data.deadline)}. You can submit a new version until then.`
+            : data.open ? `Review deadline: ${when(data.deadline)}. You can submit your review until then.`
                 : `The review deadline passed on ${when(data.deadline)}. You can save a draft, but not submit it. Ask a chair for more time.`;
-        submitButton.disabled = !data.open;
+        if (data.awaiting_discussion) byId('-deadline').textContent += ' You submitted this review. You can change it only while the discussion of its track is open. You can still save a draft.';
+        submitButton.disabled = !data.open || Boolean(data.awaiting_discussion);
         conflict.hidden = true;
         byId('-history').replaceChildren(...data.history.map(entry => {
             const item = document.createElement('li');
@@ -134,7 +135,7 @@ function wireReviewEditor() {
             } catch (error) {
                 if (error.status === 409 && await compare(target).catch(() => false)) return;
                 report(target, `Not saved: ${error.message} Your text is still here.`);
-                if (!error.status || error.status >= 500 || error.status === 409) target.timer = setTimeout(save, 10000, target);
+                if (!error.status || error.status >= 500 || [409, 429].includes(error.status)) target.timer = setTimeout(save, 10000, target);
             }
         });
     }
@@ -184,7 +185,7 @@ function wireReviewEditor() {
         event.preventDefault();
         const target = editor;
         if (!target || target.stale || form.inert) return;
-        if (!window.confirm('Submit this review to the chairs? You can submit a new version until the deadline. Earlier versions are kept.')) return;
+        if (!window.confirm('Submit this review to the chairs? You can change it afterwards only while the discussion of its track is open. Earlier versions are kept.')) return;
         form.inert = true;
         void submit(target).finally(() => { form.inert = false; });
     });
@@ -261,6 +262,7 @@ export function wireReviewerPortal() {
         status.textContent = 'Loading…';
         try {
             await task();
+            if (activeSession === session && status.textContent === 'Loading…') status.textContent = '';
         } catch (error) {
             if (!activeSession.signal.aborted) status.textContent = error.message || 'Reviewer request failed.';
         } finally {
@@ -338,6 +340,7 @@ export function wireReviewerPortal() {
         const expertise = field('Expertise', 'input', { maxLength: 1000, value: invitation.expertise ?? '' });
         const saveButton = document.createElement('button');
         saveButton.type = 'submit'; saveButton.className = 'btn btn-sm'; saveButton.textContent = 'Save';
+        form.ariaLabel = `Availability and expertise for ${invitation.name} (${invitation.year}), ${trackNames[invitation.track] ?? ''}`;
         form.append(saveButton);
         form.addEventListener('submit', event => {
             event.preventDefault();
@@ -387,12 +390,14 @@ export function wireReviewerPortal() {
         invitations.replaceChildren();
         for (const invitation of rows) {
             const item = document.createElement('li');
+            const name = `${invitation.name} (${invitation.year}), ${trackNames[invitation.track] ?? ''}`;
             item.append(`${invitation.name} (${invitation.year}) · ${trackNames[invitation.track] ?? ''} · ${invitation.status} `);
             for (const action of invitation.status === 'pending' ? ['accept', 'decline'] : []) {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'btn btn-sm';
                 button.textContent = action === 'accept' ? 'Accept invitation' : 'Decline invitation';
+                button.ariaLabel = `${button.textContent} to ${name}`;
                 button.addEventListener('click', () => void run(async () => {
                     button.disabled = true;
                     try {
@@ -411,11 +416,13 @@ export function wireReviewerPortal() {
                 show.type = 'button';
                 show.className = 'btn btn-sm';
                 show.textContent = 'Show assigned papers';
+                show.ariaLabel = `Show assigned papers of ${name}`;
                 show.addEventListener('click', () => void run(() => loadAssignments(invitation.draft_id)));
                 item.append(show);
                 if (invitation.bidding_open) {
                     const bid = document.createElement('button');
                     bid.type = 'button'; bid.className = 'btn btn-sm'; bid.textContent = 'Bid on papers';
+                    bid.ariaLabel = `Bid on papers of ${name}`;
                     bid.addEventListener('click', () => void run(() => loadBids(invitation)));
                     item.append(bid);
                 }

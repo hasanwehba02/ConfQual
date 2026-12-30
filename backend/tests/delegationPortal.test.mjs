@@ -36,6 +36,7 @@ async function openPaper(contribution) {
 
 test('copying a contribution never replaces what the reviewer wrote', async () => {
     const { field, copy } = await openPaper('Helper text.');
+    assert.equal(copy.ariaLabel, 'Copy into my draft: contribution by helper@example.test');
     copy.onClick();
     assert.equal(field.value, 'Helper text.');
     field.value = 'My own text.';

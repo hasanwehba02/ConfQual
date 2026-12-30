@@ -128,3 +128,23 @@ test('a failed shared import reports its error inside the open drawer', async ()
     assert.equal(elements.get('upload-result').textContent, 'Synthetic failure');
     assert.deepEqual(elements.get('upload-form').placedBefore, [elements.get('upload-result')]);
 });
+
+test('the drawer warns about missing author details and reports contradicting member names', async () => {
+    const run = { status: 'done', reconciliation: {
+        totals: { papers: 5, participants: 7, reviews: 9, comments: 1 },
+        sheets: { reviews: { rows: 9, stored: 9, skipped: 0, nameMismatches: 2 }, comments: { rows: 1, stored: 1, skipped: 0 } }
+    } };
+    const { elements, window } = setup(async url => {
+        if (url.endsWith('/preview-import')) return response({ canImport: true, authorWarning: 'This import has no author list.', sheets: [], mapping: {}, savedMappings: [] });
+        if (url.endsWith('/process-conference')) return response({ importId: '1', pollUrl: '/poll' });
+        return response(url === '/poll' ? run : { runs: [] });
+    });
+    window.Option = Element;
+    window['open-conference-upload']({ detail: { id: '7', name: 'Selected conference' } });
+    elements.get('excelFile').files = [{ name: 'synthetic.xlsx' }];
+    const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
+    await submit();
+    assert.match(elements.get('import-preview-summary').children.map(line => line.textContent).join(' '), /^Warning: This import has no author list\./);
+    await submit();
+    assert.match(elements.get('upload-result').textContent, /member name differs from the committee list .*: reviews \(2\)\./);
+});

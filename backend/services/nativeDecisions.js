@@ -1,16 +1,17 @@
 const { createHash } = require('node:crypto');
 const { AppError, NotFoundError } = require('../utils/appError');
-const { uuid, conflictSql, confirmedConflictSql } = require('./nativeAccess');
+const { uuid, conflictSql, personalConflictSql, confirmedConflictSql } = require('./nativeAccess');
 const { renderNotification } = require('./notificationTemplates');
 
 const appointChair = 'If there is no other eligible chair, the lead chair can invite an assisting chair in Conference setup.';
 const unavailable = `Paper unavailable. If you have a conflict, leave the decision to another eligible chair. ${appointChair}`;
 
 // A chair who also reviews the paper must not read the other reviews before submitting their own.
-const ownReviewPendingSql = `EXISTS (SELECT 1 FROM native_review_assignment oa
+const ownReviewPending = account => `EXISTS (SELECT 1 FROM native_review_assignment oa
     JOIN native_reviewer_appointment op ON op.id = oa.appointment_id
-    WHERE oa.submission_id = s.id AND op.reviewer_id = $2 AND oa.revoked_at IS NULL AND op.revoked_at IS NULL
+    WHERE oa.submission_id = s.id AND op.reviewer_id = ${account} AND oa.revoked_at IS NULL AND op.revoked_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM native_submitted_review v WHERE v.assignment_id = oa.id))`;
+const ownReviewPendingSql = ownReviewPending('$2');
 
 // True when the reviewer could read someone else's submitted review of the paper as a chair. Reads
 // are not recorded, so having had access counts. A removed chair counts if the review came first.
@@ -23,14 +24,36 @@ const couldReadReviewsSql = (submission, reviewer) => `EXISTS (SELECT 1 FROM nat
         SELECT 1 FROM native_chair_invitation role WHERE role.draft_id = held.id AND role.accepted_by = ${reviewer}
             AND (role.status = 'accepted' OR role.resolved_at > arrived.submitted_at))))`;
 
-// Settings of a whole track also affect the paper a chair has a conflict with.
-async function refuseTrackConflict(client, req, draftId, track, change) {
+async function hasTrackConflict(client, draftId, track, account, email) {
     const { rowCount } = await client.query(`SELECT 1 FROM native_submission s
         JOIN LATERAL (SELECT status FROM native_submission_revision
             WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true
         WHERE s.draft_id = $1 AND s.track = $4 AND r.status = 'submitted' AND ${confirmedConflictSql('s')}
-        LIMIT 1`, [draftId, req.user.sub, req.verifiedEmail, track]);
-    if (rowCount) throw new AppError(`You have a conflict of interest on this track. Ask another chair to ${change}. ${appointChair}`, 403);
+        LIMIT 1`, [draftId, account, email, track]);
+    return rowCount > 0;
+}
+
+async function reviewsOnTrack(client, draftId, track, account) {
+    const { rowCount } = await client.query(`SELECT 1 FROM native_review_assignment a
+        JOIN native_reviewer_appointment p ON p.id = a.appointment_id
+        WHERE p.draft_id = $1 AND p.track = $2 AND p.reviewer_id = $3 AND a.revoked_at IS NULL AND p.revoked_at IS NULL
+        LIMIT 1`, [draftId, track, account]);
+    return rowCount > 0;
+}
+
+// Settings of a whole track also affect the paper a chair has a conflict with. With
+// `leadIfAlone`, returns true instead when the caller is the lead chair and every other chair has
+// a conflict on the track as well.
+async function refuseTrackConflict(client, req, draftId, track, change, { leadIfAlone = false } = {}) {
+    if (!await hasTrackConflict(client, draftId, track, req.user.sub, req.verifiedEmail)) return false;
+    if (leadIfAlone) {
+        const { rows: chairs } = await client.query(`SELECT d.lead_user_id AS lead, i.accepted_by AS other FROM conference_draft d
+            LEFT JOIN native_chair_invitation i ON i.draft_id = d.id AND i.status = 'accepted' WHERE d.id = $1`, [draftId]);
+        let alone = chairs[0].lead === req.user.sub;
+        for (const { other } of chairs) alone &&= !other || await hasTrackConflict(client, draftId, track, other, null);
+        if (alone) return true;
+    }
+    throw new AppError(`You have a conflict of interest on this track. Ask another chair to ${change}. ${appointChair}`, 403);
 }
 
 // Locks the paper and returns its state. Throws unless the calling chair may handle it.
@@ -62,7 +85,7 @@ async function openChairPaper(client, req) {
 async function readReviews(client, submissionId) {
     const { rows } = await client.query(`SELECT v.review_id, v.version, v.submission_version, v.recommendation,
             v.confidence, v.comments_to_authors, v.comments_to_chairs, v.submitted_at, i.email AS reviewer_email,
-            a.revoked_at IS NULL AND p.revoked_at IS NULL AND NOT ${conflictSql('s', 'p.reviewer_id', 'i.email')} AS counted
+            a.revoked_at IS NULL AND p.revoked_at IS NULL AND NOT ${personalConflictSql('s', 'p.reviewer_id', 'i.email')} AS counted
         FROM native_submitted_review v
         JOIN native_submission s ON s.id = v.submission_id
         JOIN native_review_assignment a ON a.id = v.assignment_id
@@ -83,11 +106,11 @@ function authorContent({ outcome, message_to_authors: message }, reviews, update
 
 // The stage's current window. `open` is false when it is off, scheduled, or over.
 async function stageWindow(client, draftId, track, stage) {
-    const { rows: [row] } = await client.query(`SELECT version, opens_at, closes_at,
+    const { rows: [row] } = await client.query(`SELECT version, opens_at, closes_at, COALESCE(clock_timestamp() >= opens_at, false) AS started,
             COALESCE(clock_timestamp() >= opens_at AND clock_timestamp() < closes_at, false) AS open
         FROM native_stage_window WHERE draft_id = $1 AND track = $2 AND stage = $3
         ORDER BY version DESC LIMIT 1`, [draftId, track, stage]);
-    return row ?? { version: 0, opens_at: null, closes_at: null, open: false };
+    return row ?? { version: 0, opens_at: null, closes_at: null, started: false, open: false };
 }
 
 // The latest decision on a paper as its author would receive it, or the reason it cannot be released.
@@ -137,5 +160,5 @@ async function queueNotifications(client, submissionId, version, { template, var
 }
 
 module.exports = {
-    ownReviewPendingSql, couldReadReviewsSql, refuseTrackConflict, lockChairPaper, openChairPaper, readReviews, authorReviews, stageWindow, prepareRelease, queueNotifications
+    ownReviewPending, ownReviewPendingSql, couldReadReviewsSql, refuseTrackConflict, reviewsOnTrack, appointChair, lockChairPaper, openChairPaper, readReviews, authorReviews, stageWindow, prepareRelease, queueNotifications
 };

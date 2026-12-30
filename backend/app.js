@@ -1,3 +1,4 @@
+const net = require('node:net');
 const express = require('express');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
@@ -8,9 +9,20 @@ const authRoutes = require('./routes/authRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const { createActivationRouter } = require('./routes/activationRoutes');
 const { createConferenceAccessRouter } = require('./routes/conferenceAccessRoutes');
+const { createHealthCheck } = require('./routes/healthRoutes');
 const { requireAuth, createPrivilegedMfaMiddleware } = require('./middleware/auth');
 const { requireWorkspace } = require('./middleware/workspace');
 const { createSupportWorkspaceMiddleware } = require('./middleware/supportWorkspace');
+
+// One proxy address or subnet. A very wide subnet would trust forwarding headers from anyone, and
+// IPv6 ranges that start with zeros include every IPv4 address.
+function isProxyAddress(value) {
+    const [address, prefix, ...rest] = value.split('/');
+    const family = /^[0-9a-f:.]+$/i.test(address) ? net.isIP(address) : 0;
+    if (!family || rest.length) return false;
+    if (family === 6 && /^(::|0+:)/.test(address)) return false;
+    return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) >= (family === 4 ? 8 : 16) && Number(prefix) <= (family === 4 ? 32 : 128));
+}
 
 function createApp({
     authMiddleware = requireAuth,
@@ -28,7 +40,11 @@ function createApp({
 
     let trustProxy = false;
     if (process.env.DYNO) trustProxy = 1;
-    else if (process.env.CONFQUAL_TRUST_PROXY === 'loopback') trustProxy = 'loopback';
+    else if (process.env.CONFQUAL_TRUST_PROXY) {
+        const proxy = process.env.CONFQUAL_TRUST_PROXY.trim();
+        if (proxy === 'loopback' || isProxyAddress(proxy)) trustProxy = proxy;
+        else console.warn('CONFQUAL_TRUST_PROXY is ignored: use loopback, or one proxy address or subnet.');
+    }
     app.set('trust proxy', trustProxy);
     app.use(helmet({
         frameguard: { action: 'deny' },
@@ -47,6 +63,7 @@ function createApp({
             }
         }
     }));
+    app.get('/health', createHealthCheck());
     app.use('/api', rateLimit({
         windowMs: 15 * 60 * 1000,
         limit: 500,

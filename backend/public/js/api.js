@@ -29,6 +29,17 @@ export async function logError(errorData) {
     });
 }
 
+// Returns false when the note was not stored, so the caller can keep what was typed.
+export async function saveNote(note) {
+    const res = await fetch('/api/analytics/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(note)
+    }).catch(() => null);
+    if (!res?.ok) window.alert('The note could not be saved. Your text is still here.');
+    return Boolean(res?.ok);
+}
+
 export async function importData(formData) {
     const res = await fetch('/api/analytics/import', {
         method: 'POST',
@@ -96,4 +107,13 @@ export async function uploadConference(formData) {
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || 'Upload failed');
     return result;
+}
+
+// Notes are private to chairs. `emptyText` says so to everyone else.
+export async function fetchNotes(query) {
+    const res = await fetch(`/api/analytics/notes?${query}`);
+    return {
+        notes: res.ok ? await res.json() : [],
+        emptyText: res.status === 403 ? 'Only chairs can see notes.' : 'No notes yet.'
+    };
 }

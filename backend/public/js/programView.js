@@ -215,7 +215,12 @@ export function wireProgramView() {
                 chairName: row.chair_name, startsAt: row.starts_local, endsAt: row.ends_local })), ' ', remove('sessions', row, row.title));
             const list = document.createElement('ul');
             for (const slot of row.slots) {
-                const entry = element('li', `${when(slot)} · ${slot.title} · Presenter: ${slot.presenter_name} `);
+                const entry = element('li', `${when(slot)} · ${slot.title}${slot.withheld ? '' : ` · Presenter: ${slot.presenter_name}`} `);
+                list.append(entry);
+                if (slot.withheld) {
+                    entry.append('Hidden until you submit your own review of it, or until your operator checks its imported record. A paper waiting for that check stays in the published program only if it is already there.');
+                    continue;
+                }
                 if (slot.eligible) {
                     entry.append(editAction(slot.title, slotForm, () => {
                         edit(slotForm, slot, { sessionId: row.id, startsAt: slot.starts_local, endsAt: slot.ends_local, authorName: slot.author_name });
@@ -225,13 +230,12 @@ export function wireProgramView() {
                     entry.append(element('strong', 'No longer eligible, left out of the published program. ', 'text-danger'));
                 }
                 entry.append(remove('slots', slot, slot.title));
-                list.append(entry);
             }
             item.append(list);
             schedule.append(item);
         }
         if (!state.sessions.length) schedule.textContent = 'No sessions yet.';
-        const flagged = slots.filter(slot => !slot.eligible).length;
+        const flagged = slots.filter(slot => !slot.eligible && !slot.withheld).length;
         get('program-state').textContent = [
             state.published ? `Version ${state.published.version} is published. ${state.published.current ? 'It matches this draft.' : 'This draft has unpublished changes.'}` : 'Not published yet.',
             flagged && `${flagged} scheduled ${flagged === 1 ? 'paper is' : 'papers are'} no longer eligible.`].filter(Boolean).join(' ');

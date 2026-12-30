@@ -6,7 +6,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { reviewForm, readAnswers, reviewProgressJoin } = require('../services/nativeReview');
 const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
-const { refuseTrackConflict } = require('../services/nativeDecisions');
+const { refuseTrackConflict, stageWindow } = require('../services/nativeDecisions');
 
 const unavailable = 'Review assignment unavailable.';
 const answerNames = reviewForm.fields.map(field => field.name);
@@ -24,6 +24,13 @@ async function readDeadline(client, assignmentId) {
     const { rows: [row] } = await client.query(`SELECT due.deadline, COALESCE(clock_timestamp() < due.deadline, true) AS open
         FROM native_review_assignment a ${reviewProgressJoin} WHERE a.id = $1`, [assignmentId]);
     return row;
+}
+
+// A submitted review can change only while the discussion of its track is open. This is the same for
+// everyone, so a chair who reviews gains nothing from having read the other reviews.
+async function awaitingDiscussion(client, assignment) {
+    const { rowCount: submitted } = await client.query('SELECT 1 FROM native_submitted_review WHERE assignment_id = $1', [assignment.id]);
+    return submitted > 0 && !(await stageWindow(client, assignment.draft_id, assignment.track, 'discussion')).open;
 }
 
 // Runs a write with the paper, assignment, and review locked, in that order. Locking the
@@ -65,7 +72,7 @@ function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
                     ${own} JOIN native_review_revision r ON r.review_id = v.id
                     WHERE a.submission_id = $1 AND p.reviewer_id = $2 ORDER BY r.submitted_at DESC`, scope);
                 return { form: reviewForm, submission_version: assignment.submission_version,
-                    ...await readDeadline(client, assignment.id),
+                    ...await readDeadline(client, assignment.id), awaiting_discussion: await awaitingDiscussion(client, assignment),
                     draft: saved?.draft ?? null, draft_version: saved?.draft_version ?? 0,
                     draft_saved_at: saved?.draft_saved_at ?? null, history };
             }));
@@ -112,6 +119,9 @@ function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
                 }
                 if (!(await readDeadline(client, assignment.id)).open) {
                     throw new AppError('The review deadline has passed. Your draft is kept. Ask a chair for more time.', 403);
+                }
+                if (await awaitingDiscussion(client, assignment)) {
+                    throw new AppError('You already submitted this review. You can change it only while the discussion of this track is open. Your draft is kept.', 409);
                 }
                 const { rows: [submitted] } = await client.query(`INSERT INTO native_review_revision
                     (review_id, version, request_id, form_version, submission_version, ${answerNames.join(', ')})
@@ -203,12 +213,16 @@ function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
         const until = readInstant(req.body?.until);
         res.json(await withNativeChair(req, async (client, draftId) => {
             const { rows: [assignment] } = await client.query(`SELECT track_deadline.deadline,
-                    $5::timestamptz > GREATEST(track_deadline.deadline, clock_timestamp()) AS later
+                    $5::timestamptz > GREATEST(track_deadline.deadline, clock_timestamp()) AS later,
+                    p.reviewer_id = $2 AND submitted.version IS NOT NULL AS own_submitted
                 FROM native_review_assignment a JOIN native_reviewer_appointment p ON p.id = a.appointment_id
                 JOIN native_submission s ON s.id = a.submission_id ${reviewProgressJoin}
                 WHERE a.draft_id = $1 AND a.id = $4 AND a.revoked_at IS NULL AND p.revoked_at IS NULL AND NOT ${conflictSql('s')}
                 FOR UPDATE OF a`, [draftId, req.user.sub, req.verifiedEmail, assignmentId, until]);
             if (!assignment) throw new NotFoundError(unavailable);
+            if (assignment.own_submitted) {
+                throw new AppError('You cannot give yourself more time to change your own review. Ask another chair, or move the deadline of the whole track.', 403);
+            }
             if (!assignment.deadline) throw new AppError('Set a review deadline for this track first.', 409);
             if (!assignment.later) throw new ValidationError('The extension must be later than now and the track deadline.');
             await client.query('UPDATE native_review_assignment SET extended_until = $2 WHERE id = $1', [assignmentId, until]);

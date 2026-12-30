@@ -2,12 +2,13 @@ const express = require('express');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
-const { ownAddresses } = require('../services/nativeAccess');
-const { importedConflict, importedAccountConflict, importedSourceMissing } = require('../services/importedConflict');
+const { ownAddresses, importBlocked } = require('../services/nativeAccess');
+const { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified } = require('../services/importedConflict');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const unavailable = 'Import continuation unavailable. An eligible lead chair and verified corresponding author are required.';
+const unidentified = 'This imported paper cannot be nominated yet, because an imported conflict of interest does not say who it belongs to. Ask your operator to correct the record.';
 const chairPath = '/drafts/:draftId/import-continuations';
 const authorPath = '/native-author/import-continuations';
 
@@ -38,10 +39,12 @@ function project(row, chair = false) {
         submissionId: !chair || row.status === 'linked' ? row.submission_id : null
     };
     if (chair) {
+        // Nobody may look at the paper yet, and that includes its title and what it still lacks.
+        const hidden = row.unidentified && row.status !== 'nominated';
         return {
-            ...result, editionId: row.edition_id, paperId: row.paper_id, sourceSubmissionId: row.source_submission_id,
-            missingAbstract: !row.abstract, missingPdf: row.track === 'research' && !row.file_id,
-            verifiedAuthorClaim: ['claimed', 'linked'].includes(row.status), nativeStatus: row.native_status ?? null
+            ...result, ...(row.unidentified ? { title: null, submissionId: null } : {}), unidentifiedConflict: row.unidentified, editionId: row.edition_id, paperId: row.paper_id, sourceSubmissionId: row.source_submission_id,
+            missingAbstract: hidden ? null : !row.abstract, missingPdf: hidden ? null : row.track === 'research' && !row.file_id,
+            verifiedAuthorClaim: ['claimed', 'linked'].includes(row.status), nativeStatus: hidden ? null : row.native_status ?? null
         };
     }
     return result;
@@ -50,7 +53,7 @@ function project(row, chair = false) {
 async function chairRecords(client, req, id = null) {
     const { rows } = await client.query(`SELECT c.id, c.draft_id, c.title, c.track, c.expires_at,
         CASE WHEN c.status = 'nominated' AND c.expires_at <= clock_timestamp() THEN 'expired' ELSE c.status END AS status,
-        c.submission_id, c.edition_id, c.paper_id, c.source_submission_id,
+        c.submission_id, c.edition_id, c.paper_id, c.source_submission_id, ${importedUnidentified('c')} AS unidentified,
         latest.status AS native_status, latest.abstract, latest.file_id
         FROM native_import_continuation c ${currentRevision}
         WHERE c.draft_id = $1 AND ($4::uuid IS NULL OR c.id = $4) AND
@@ -127,18 +130,19 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
         const result = await publishedDraft(req, async (client, draftId) => {
             const { rows } = await client.query(`WITH source AS (
                 SELECT p.id AS paper_id, p.workspace_id, p.edition_id, e.year, p.external_submission_id,
-                    person.id AS participant_id, p.title
+                    person.id AS participant_id, p.title, NULL::text[] AS source_conflicts
                 ${matchingAuthor}
                 JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id
                 JOIN conference_publication pub ON pub.workspace_id = e.workspace_id AND pub.year = e.year
                 WHERE pub.draft_id = $1 AND p.edition_id = $2 AND p.id = $3 AND NOT COALESCE(p.is_deleted, false)
                     AND lower(trim(r.email)) = $4
                 FOR SHARE OF p, e, a, person, r
-            ) SELECT * FROM source WHERE NOT ${importedAccountConflict('source', '$6')}
+            ) SELECT *, ${importedUnidentified('source')} AS unidentified FROM source WHERE NOT ${importedAccountConflict('source', '$6')}
                 AND NOT EXISTS (SELECT 1 FROM ${ownAddresses('$1', '$6', '$5')} own WHERE ${importedConflict('source', 'own.address')})`,
             [draftId, editionId, paperId, email, req.verifiedEmail, req.user.sub]);
             if (rows.length !== 1) throw new NotFoundError(unavailable);
             const source = rows[0];
+            if (source.unidentified) throw new AppError(unidentified, 409);
             await client.query(`UPDATE native_import_continuation SET status = 'expired'
                 WHERE workspace_id = $1 AND paper_id = $2 AND status = 'nominated' AND expires_at <= clock_timestamp()`,
             [source.workspace_id, paperId]);
@@ -203,6 +207,7 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
             if (record.draft_id !== draftId.toLowerCase()) throw new NotFoundError(unavailable);
             const current = await chairRecord(client, req, record.id);
             if (record.status === 'linked') return current;
+            if (current.unidentifiedConflict) throw new AppError(importBlocked, 409);
             if (record.status !== 'claimed' || !await validNomination(client, record)) {
                 throw new AppError('A current verified author claim is required.', 409);
             }
@@ -220,8 +225,10 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
         await publishedDraft(req, async (client, draftId) => {
             const record = await lockRecord(client, req);
             if (record.draft_id !== draftId.toLowerCase()) throw new NotFoundError(unavailable);
-            await chairRecord(client, req, record.id);
+            const current = await chairRecord(client, req, record.id);
             if (record.status === 'linked') throw new AppError('A confirmed continuation cannot be revoked.', 409);
+            // Ending the claim would reopen the paper with the question still unanswered.
+            if (record.status === 'claimed' && current.unidentifiedConflict) throw new AppError(importBlocked, 409);
             await client.query(`UPDATE native_import_continuation SET status = 'revoked'
                 WHERE id = $1 AND status IN ('nominated','claimed')`, [record.id]);
         });

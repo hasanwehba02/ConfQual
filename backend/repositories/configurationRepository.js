@@ -1,24 +1,17 @@
 const db = require('../config/database');
-
-async function getEditionId(editionId) {
-    if (!editionId) return null;
-    const byEdition = await db.query('SELECT id FROM edition WHERE id=$1', [editionId]);
-    if (byEdition.rows.length) return editionId;
-    // fallback: most recent edition
-    const fallback = await db.query('SELECT id FROM edition ORDER BY id DESC LIMIT 1');
-    return fallback.rows[0]?.id || null;
-}
+const { NotFoundError } = require('../utils/appError');
+const { resolveEditionId } = require('./analytics/helpers');
 
 async function getConfig(editionId) {
-    const eid = await getEditionId(editionId);
+    const eid = await resolveEditionId(editionId);
     if (!eid) return null;
     const r = await db.query('SELECT * FROM configuration_information WHERE edition_id=$1', [eid]);
     return r.rows[0] || null;
 }
 
 async function upsertConfig(editionId, data) {
-    const eid = await getEditionId(editionId);
-    if (!eid) throw new Error('Edition not found');
+    const eid = await resolveEditionId(editionId);
+    if (!eid) throw new NotFoundError('Edition not found');
     const fields = ['review_deadline','min_score','max_score','min_expertise','max_expertise','nb_reviewers','possible_cois_authors','possible_cois_papers','paper_types','metareviewer_recommendations','bidding_types','other_events'];
     const cols = ['edition_id'];
     const vals = [eid];
@@ -36,4 +29,4 @@ async function upsertConfig(editionId, data) {
     return r.rows[0];
 }
 
-module.exports = { getConfig, upsertConfig, getEditionId };
+module.exports = { getConfig, upsertConfig };

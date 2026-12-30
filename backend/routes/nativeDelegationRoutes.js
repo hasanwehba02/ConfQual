@@ -5,7 +5,7 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
-const { ownReviewPendingSql } = require('../services/nativeDecisions');
+const { ownReviewPendingSql, refuseTrackConflict } = require('../services/nativeDecisions');
 const {
     delegations, usable, ineligible, helpsAnother, subreviewerAccess, delegationStatus, holdForNewReader
 } = require('../services/nativeDelegation');
@@ -138,6 +138,7 @@ function createNativeDelegationRouter({ verifiedEmail, requireCreatorMfa }) {
                 throw new ValidationError('Each limit must be a whole number from 1 to 20.');
             }
             res.json(await withNativeChair(req, async (client, draftId) => {
+                await refuseTrackConflict(client, req, draftId, req.params.track, 'change its subreviewer limits');
                 const { rows: [saved] } = await client.query(`INSERT INTO native_delegation_policy (draft_id, track, per_reviewer, per_paper, set_by)
                     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (draft_id, track) DO UPDATE SET per_reviewer = EXCLUDED.per_reviewer,
                         per_paper = EXCLUDED.per_paper, set_by = EXCLUDED.set_by, set_at = clock_timestamp()
@@ -147,8 +148,10 @@ function createNativeDelegationRouter({ verifiedEmail, requireCreatorMfa }) {
         }))
         .delete(...protectedRoute, asyncHandler(async (req, res) => {
             if (!Object.hasOwn(trackTemplates, req.params.track)) throw new NotFoundError('Track not found');
-            await withNativeChair(req, (client, draftId) => client.query(
-                'DELETE FROM native_delegation_policy WHERE draft_id = $1 AND track = $2', [draftId, req.params.track]));
+            await withNativeChair(req, async (client, draftId) => {
+                await refuseTrackConflict(client, req, draftId, req.params.track, 'turn its subreviewers off');
+                await client.query('DELETE FROM native_delegation_policy WHERE draft_id = $1 AND track = $2', [draftId, req.params.track]);
+            });
             res.status(204).end();
         }));
 

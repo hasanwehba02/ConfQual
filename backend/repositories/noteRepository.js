@@ -1,111 +1,48 @@
 const db = require('../config/database');
+const { NotFoundError, ValidationError } = require('../utils/appError');
 
-async function resolveConferenceSeriesId(id, editionId) {
-    if (!id && editionId) {
-        const ed = await db.query('SELECT conference_id FROM edition WHERE id = $1', [editionId]);
-        if (ed.rows.length > 0) return ed.rows[0].conference_id;
-    }
-    if (!id) return null;
-    const parsed = parseInt(id, 10);
-    if (isNaN(parsed)) return null;
+// What a note can be attached to, first match wins: its link table and column, and how to find
+// the edition the target belongs to. Topics, researchers and conferences belong to no single one.
+const TARGETS = {
+    paperId: ['paper_note', 'paper_id', 'SELECT edition_id FROM paper WHERE id = $1'],
+    participantId: ['participant_note', 'participant_id', 'SELECT edition_id FROM participant WHERE id = $1'],
+    conferenceId: ['conference_note', 'conference_id', 'SELECT NULL AS edition_id FROM conference_series WHERE id = $1'],
+    editionNoteId: ['edition_note', 'edition_id', 'SELECT id AS edition_id FROM edition WHERE id = $1'],
+    topicId: ['topic_note', 'topic_id', 'SELECT NULL AS edition_id FROM topic WHERE id = $1'],
+    targetAuthorId: ['author_note', 'author_participant_id', 'SELECT edition_id FROM participant WHERE id = $1'],
+    researcherId: ['researcher_note', 'researcher_id', 'SELECT NULL AS edition_id FROM researcher WHERE id = $1'],
+    assignmentId: ['assignment_note', 'assignment_id', 'SELECT p.edition_id FROM assignment a JOIN paper p ON p.id = a.paper_id WHERE a.id = $1'],
+    reviewId: ['review_note', 'review_id', 'SELECT p.edition_id FROM review r JOIN paper p ON p.id = r.paper_id WHERE r.id = $1'],
+    commentId: ['comment_note', 'comment_id', 'SELECT p.edition_id FROM comment c JOIN paper p ON p.id = c.paper_id WHERE c.id = $1'],
+    decisionPaperId: ['decision_note', 'paper_id', 'SELECT edition_id FROM paper WHERE id = $1']
+};
 
-    const cs = await db.query('SELECT id FROM conference_series WHERE id = $1', [parsed]);
-    if (cs.rows.length > 0) return cs.rows[0].id;
-
-    const ed = await db.query('SELECT conference_id FROM edition WHERE id = $1', [parsed]);
-    if (ed.rows.length > 0) return ed.rows[0].conference_id;
-
-    return parsed;
-}
-
-async function createNote({
-    text,
-    authorParticipantId,
-    editionId,
-    paperId,
-    participantId,
-    conferenceId,
-    editionNoteId,
-    topicId,
-    targetAuthorId,
-    researcherId,
-    assignmentId,
-    reviewId,
-    commentId,
-    decisionPaperId
-}) {
-    let resolvedEditionId = editionId;
-    if (!resolvedEditionId && editionNoteId) {
-        resolvedEditionId = editionNoteId;
-    }
-    if (!resolvedEditionId && paperId) {
-        const p = await db.query('SELECT edition_id FROM paper WHERE id = $1', [paperId]);
-        if (p.rows.length > 0 && p.rows[0].edition_id) resolvedEditionId = p.rows[0].edition_id;
-    }
-    if (!resolvedEditionId && reviewId) {
-        const r = await db.query('SELECT p.edition_id FROM review rv JOIN paper p ON p.id = rv.paper_id WHERE rv.id = $1', [reviewId]);
-        if (r.rows.length > 0 && r.rows[0].edition_id) resolvedEditionId = r.rows[0].edition_id;
-    }
-    if (!resolvedEditionId && commentId) {
-        const c = await db.query('SELECT p.edition_id FROM comment cm JOIN paper p ON p.id = cm.paper_id WHERE cm.id = $1', [commentId]);
-        if (c.rows.length > 0 && c.rows[0].edition_id) resolvedEditionId = c.rows[0].edition_id;
-    }
-    if (!resolvedEditionId && participantId) {
-        const pn = await db.query('SELECT edition_id FROM participant WHERE id = $1', [participantId]);
-        if (pn.rows.length > 0 && pn.rows[0].edition_id) resolvedEditionId = pn.rows[0].edition_id;
-    }
-    if (!resolvedEditionId && conferenceId) {
-        const ed = await db.query('SELECT id FROM edition WHERE conference_id = $1 ORDER BY year DESC LIMIT 1', [conferenceId]);
-        if (ed.rows.length > 0) resolvedEditionId = ed.rows[0].id;
-    }
-    if (!resolvedEditionId) {
-        const ed = await db.query('SELECT id FROM edition ORDER BY year DESC LIMIT 1');
-        resolvedEditionId = ed.rows[0]?.id || 1;
-    }
-
-    let resolvedAuthorId = authorParticipantId;
-    if (!resolvedAuthorId) {
-        const p = await db.query('SELECT id FROM participant WHERE edition_id = $1 LIMIT 1', [resolvedEditionId]);
-        if (p.rows.length > 0) {
-            resolvedAuthorId = p.rows[0].id;
-        } else {
-            const pAny = await db.query('SELECT id FROM participant LIMIT 1');
-            resolvedAuthorId = pAny.rows[0]?.id || 1;
+// `conferenceId` is a conference series here, never an edition.
+async function createNote({ text, authorParticipantId, editionId, ...targets }) {
+    return db.withTransaction(async client => {
+        const kind = Object.keys(TARGETS).find(key => targets[key]);
+        const [table, column, findEdition] = TARGETS[kind] ?? [];
+        let targetEdition = null;
+        if (kind) {
+            const { rows: [target] } = await client.query(findEdition, [targets[kind]]);
+            if (!target) throw new NotFoundError('The item this note is about was not found');
+            targetEdition = target.edition_id;
         }
-    }
-
-    const noteRes = await db.query(
-        'INSERT INTO note (text, author_participant_id, edition_id) VALUES ($1,$2,$3) RETURNING *',
-        [text, resolvedAuthorId, resolvedEditionId]
-    );
-    const note = noteRes.rows[0];
-
-    if (paperId) {
-        await db.query('INSERT INTO paper_note (note_id, paper_id) VALUES ($1,$2)', [note.id, paperId]);
-    } else if (participantId) {
-        await db.query('INSERT INTO participant_note (note_id, participant_id) VALUES ($1,$2)', [note.id, participantId]);
-    } else if (conferenceId) {
-        const seriesId = await resolveConferenceSeriesId(conferenceId, editionId);
-        await db.query('INSERT INTO conference_note (note_id, conference_id) VALUES ($1,$2)', [note.id, seriesId]);
-    } else if (editionNoteId) {
-        await db.query('INSERT INTO edition_note (note_id, edition_id) VALUES ($1,$2)', [note.id, editionNoteId]);
-    } else if (topicId) {
-        await db.query('INSERT INTO topic_note (note_id, topic_id) VALUES ($1,$2)', [note.id, topicId]);
-    } else if (targetAuthorId) {
-        await db.query('INSERT INTO author_note (note_id, author_participant_id) VALUES ($1,$2)', [note.id, targetAuthorId]);
-    } else if (researcherId) {
-        await db.query('INSERT INTO researcher_note (note_id, researcher_id) VALUES ($1,$2)', [note.id, researcherId]);
-    } else if (assignmentId) {
-        await db.query('INSERT INTO assignment_note (note_id, assignment_id) VALUES ($1,$2)', [note.id, assignmentId]);
-    } else if (reviewId) {
-        await db.query('INSERT INTO review_note (note_id, review_id) VALUES ($1,$2)', [note.id, reviewId]);
-    } else if (commentId) {
-        await db.query('INSERT INTO comment_note (note_id, comment_id) VALUES ($1,$2)', [note.id, commentId]);
-    } else if (decisionPaperId) {
-        await db.query('INSERT INTO decision_note (note_id, paper_id) VALUES ($1,$2)', [note.id, decisionPaperId]);
-    }
-
-    return note;
+        const noteEdition = editionId || targetEdition;
+        if (!noteEdition) throw new ValidationError('editionId required');
+        const { rows: [edition] } = await client.query('SELECT id, conference_id FROM edition WHERE id = $1', [noteEdition]);
+        if (!edition) throw new NotFoundError('Edition not found');
+        if ((targetEdition && targetEdition !== edition.id) ||
+            (kind === 'conferenceId' && targets.conferenceId !== edition.conference_id)) {
+            throw new ValidationError('The note and the item it is about belong to different editions');
+        }
+        const { rows: [note] } = await client.query(
+            'INSERT INTO note (text, author_participant_id, edition_id) VALUES ($1,$2,$3) RETURNING *',
+            [text, authorParticipantId || null, edition.id]
+        );
+        if (kind) await client.query(`INSERT INTO ${table} (note_id, ${column}) VALUES ($1,$2)`, [note.id, targets[kind]]);
+        return note;
+    });
 }
 
 async function listNotes({
@@ -175,8 +112,7 @@ async function listNotes({
         q += ` AND n.edition_id = $${vals.length}`;
     }
     if (conferenceId) {
-        const seriesId = await resolveConferenceSeriesId(conferenceId);
-        vals.push(seriesId);
+        vals.push(conferenceId);
         q += ` AND EXISTS (
             SELECT 1 FROM conference_note cn2
             WHERE cn2.note_id = n.id AND cn2.conference_id = $${vals.length}
@@ -228,8 +164,15 @@ async function deleteNote(id) {
     return res.rows[0] || null;
 }
 
+// Conference-wide notes also carry the edition they were written in. They are not that edition's.
 async function deleteNotesByEdition(editionId) {
-    const res = await db.query('DELETE FROM note WHERE edition_id = $1 RETURNING *', [editionId]);
+    const res = await db.query(`DELETE FROM note n WHERE n.edition_id = $1
+        AND NOT EXISTS (SELECT 1 FROM conference_note c WHERE c.note_id = n.id) RETURNING *`, [editionId]);
+    return res.rows;
+}
+
+async function deleteNotesByConferenceSeries(conferenceId) {
+    const res = await db.query('DELETE FROM note WHERE id IN (SELECT note_id FROM conference_note WHERE conference_id = $1) RETURNING *', [conferenceId]);
     return res.rows;
 }
 
@@ -238,5 +181,6 @@ module.exports = {
     listNotes,
     updateNote,
     deleteNote,
-    deleteNotesByEdition
+    deleteNotesByEdition,
+    deleteNotesByConferenceSeries
 };

@@ -138,6 +138,36 @@ test('chair revokes a pending reviewer invitation and refreshes the list', async
     assert.equal(requests.filter(request => request.url.endsWith('/reviewer-invitations') && request.init.method === 'GET').length, 2);
 });
 
+test('chair resends a pending invitation and sees the new code', async () => {
+    const elements = new Map(); const requests = []; let current = 'invite-1';
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
+        requests.push({ url, init });
+        if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
+        if (url.endsWith('/conferences')) return { ok: true, json: async () => [{ draft_id: 'draft-1', name: 'Conf', year: 2028, role: 'lead_chair' }] };
+        if (url.endsWith('/submissions?page=1')) return { ok: true, json: async () => [{ id: 'paper-1', title: 'Paper' }] };
+        if (url.endsWith('/submissions/paper-1')) return { ok: true, json: async () => ({ id: 'paper-1', track: 'research', title: 'Paper', abstract: 'Abstract', version: 1 }) };
+        if (url.endsWith('/reviewers/research/assignments')) return { ok: true, json: async () => [] };
+        if (url.endsWith('/reviewer-invitations/invite-1/resend')) {
+            current = 'invite-2';
+            return { ok: true, status: 201, json: async () => ({ id: current, activationProof: { proof: 'NEW-CODE', expiresAt: '2028-01-01T00:00:00Z' } }) };
+        }
+        if (url.endsWith('/reviewer-invitations')) return { ok: true, json: async () => [{ id: current, track: 'research', email: 'r@example.test', status: 'pending' }] };
+        return { ok: true, status: 204, json: async () => null };
+    } };
+    vm.runInNewContext(`${source}\nglobalThis.wireChairPortal = wireChairPortal;`, context); context.wireChairPortal();
+    elements.get('chair-portal-btn').handlers.click(); await new Promise(resolve => setImmediate(resolve));
+    const resend = elements.get('chair-reviewer-invitations').children[0].children[1];
+    assert.equal(resend.textContent, 'Resend invitation');
+    await resend.handlers.click();
+    await new Promise(resolve => setImmediate(resolve));
+    const posts = requests.filter(request => request.init.method === 'POST');
+    assert.deepEqual(posts.map(request => request.url), ['/api/conference-access/drafts/draft-1/reviewer-invitations/invite-1/resend']);
+    assert.equal(requests.filter(request => request.url.endsWith('/reviewer-invitations')).length, 2);
+    assert.match(elements.get('chair-portal-status').textContent, /NEW-CODE.*earlier invitation and code no longer work/);
+});
+
 test('chair confirms before revoking reviewer access, and sees why a revocation was refused', async () => {
     const elements = new Map(); const requests = []; const prompts = []; let active = true; let confirmed = false; let refuse = true; let denied = null;
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
@@ -246,4 +276,26 @@ test('chair invitations name the conference and role, and reload after an accept
     assert.equal(elements.get('chair-portal-status').textContent, 'You are now an assisting chair of Second (2027).');
     elements.get('chair-portal-btn').handlers.click(); await settle();
     assert.equal(elements.get('chair-conference').value, 'draft-2', 'and stays selected on reopening');
+});
+
+test('a chair extends the submission deadline from the chair page', async () => {
+    const elements = new Map(); const requests = [];
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const window = { confirm: () => true, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
+        requests.push({ url, init });
+        if (url.endsWith('/conferences')) return { ok: true, json: async () => [{ draft_id: 'draft-1', name: 'Conf', year: 2028, role: 'chair' }] };
+        if (url.endsWith('/drafts/draft-1/deadlines')) return { ok: true, json: async () => [{ track: 'research', deadline: '2028-01-01T00:00:00.000Z', extensions: [{ despite_conflict: true }] }] };
+        if (init.method === 'POST') return { ok: true, json: async () => ({}) };
+        return { ok: true, json: async () => [] };
+    } };
+    vm.runInNewContext(`${source}\nglobalThis.wireChairPortal = wireChairPortal;`, context); context.wireChairPortal();
+    elements.get('chair-portal-btn').handlers.click(); await new Promise(resolve => setImmediate(resolve));
+    assert.match(elements.get('chair-submission-deadlines').textContent, /Research Papers: submissions close .*despite a conflict/);
+    const form = elements.get('chair-submission-deadline-form');
+    Object.assign(form, { elements: { track: { value: 'research' }, deadline: { value: '2028-02-01T12:00' } }, reset() {} });
+    form.handlers.submit({ preventDefault() {} }); await new Promise(resolve => setImmediate(resolve));
+    const { url, init } = requests.find(request => request.init.method === 'POST');
+    assert.equal(url, '/api/conference-access/drafts/draft-1/tracks/research/deadline-extension');
+    assert.deepEqual(JSON.parse(init.body), { currentDeadline: '2028-01-01T00:00:00.000Z', deadline: '2028-02-01T12:00:00.000Z' });
 });

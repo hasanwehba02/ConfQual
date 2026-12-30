@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -34,7 +38,7 @@ test('the image contains every file the server loads and nothing private', () =>
     visit('backend/server.js');
     assert.ok(seen.size > 50);
     for (const file of readdirSync(path.join(root, 'backend/public'), { recursive: true })) {
-        if (!/(^|\/)\.| [23]\./.test(file)) visit(path.join('backend/public', file));
+        if (!/(^|\/)\.| [23]\./.test(file) && statSync(path.join(root, 'backend/public', file)).isFile()) visit(path.join('backend/public', file));
     }
     for (const file of ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx']) {
         visit(`backend/models/philschmid/MiniLM-L6-H384-uncased-sst2/${file}`);
@@ -44,7 +48,8 @@ test('the image contains every file the server loads and nothing private', () =>
     for (const file of ['backend/.env', 'backend/.env.local', 'backend/config/.env', '.git/config', 'operator',
         'backend/scripts/manageTrustedAuth.js', 'backend/tests/analytics-fixture.sql', 'backend/node_modules/express/index.js',
         // A workbook or dump left beside the code must not end up in an image.
-        'backend/export.xlsx', 'backend/uploads/export.xlsx', 'backend/confqual.dump']) {
+        'backend/export.xlsx', 'backend/uploads/export.xlsx', 'backend/confqual.dump', 'backend/public/export.xlsx',
+        'backend/services/export.xlsx', 'backend/config/confqual.dump', 'backend/config/server.pem', 'backend/services/backup.sql']) {
         assert.equal(included(file), false, file);
     }
 });
@@ -57,4 +62,32 @@ test('the image runs a supported Node.js version as an unprivileged user', () =>
     for (const [, source] of dockerfile.matchAll(/^COPY (?!--)(.+) \S+$/gm)) {
         for (const file of source.split(' ')) assert.ok(existsSync(path.join(root, file)), file);
     }
+});
+
+test('SIGTERM lets an accepted request finish, then exits and removes private uploads', { timeout: 30000 }, async t => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'confqual-stop-'));
+    const probe = net.createServer().listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const { port } = probe.address();
+    probe.close();
+    // The preload stands in for Puppeteer, whose own SIGTERM listener turns off Node's default exit.
+    const server = spawn(process.execPath, ['--import', 'data:text/javascript,process.on("SIGTERM",()=>{});setInterval(()=>{},1e4)', 'server.js'], {
+        cwd: path.join(root, 'backend'), stdio: ['ignore', 'pipe', 'inherit'],
+        env: { PATH: process.env.PATH, TMPDIR: tmp, PORT: port, SENTIMENT_ANALYSIS_MODE: 'rules', DATABASE_URL: 'postgresql://127.0.0.1:1/none' }
+    });
+    t.after(() => { server.kill('SIGKILL'); rmSync(tmp, { recursive: true, force: true }); });
+    for await (const chunk of server.stdout) if (String(chunk).includes('listening')) break;
+    assert.equal(readdirSync(tmp).length, 1);
+
+    const request = net.connect(port, '127.0.0.1');
+    request.write('POST /api/none HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    server.kill('SIGTERM');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    request.write('}');
+    const [reply] = await once(request, 'data');
+    assert.match(String(reply), /^HTTP\/1\.1 404 /);
+    const [code] = await once(server, 'exit');
+    assert.equal(code, 0);
+    assert.deepEqual(readdirSync(tmp), []);
 });

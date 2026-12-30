@@ -1,4 +1,5 @@
 import { authMessage, getSupabase } from './auth.js';
+import { markInvalid } from './a11y.js';
 
 export function wireLogin(openSession) {
     const form = document.getElementById('login-form');
@@ -38,6 +39,7 @@ export function wireLogin(openSession) {
         const password = signupForm.elements.password.value;
         if (password !== signupForm.elements.confirmPassword.value) {
             signupMessage.textContent = 'Passwords do not match.';
+            markInvalid(signupForm.elements.confirmPassword, signupMessage);
             return;
         }
 

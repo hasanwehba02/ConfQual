@@ -71,10 +71,11 @@ test('reviewer drawer escapes imported bid values', async () => {
     const document = { getElementById(id) { return { 'detail-drawer': drawer, 'detail-drawer-title': { textContent: '' }, 'detail-drawer-body': drawerBody }[id] || null; } };
     const context = {
         document, window: {}, state: { activeConferenceId: null, isCurrentAnonymized: true }, console,
-        fetch: async url => ({ ok: true, json: async () => url.includes('/notes') ? [] : {
+        fetchNotes: async () => ({ notes: [], emptyText: '' }),
+        fetch: async () => ({ ok: true, json: async () => ({
             role: 'reviewer', email: '', assignments: [{ external_submission_id: 1, title: 'Paper', bid_status: payload }],
             bids: [{ external_submission_id: 1, title: 'Paper', bid: payload }]
-        } })
+        }) })
     };
     vm.createContext(context);
     const source = fs.readFileSync(new URL('../public/js/drawers.js', import.meta.url), 'utf8')
