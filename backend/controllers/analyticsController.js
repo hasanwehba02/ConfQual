@@ -175,6 +175,7 @@ const updatePaperDecision = asyncHandler(async (req, res) => {
 
 const runImporter = require("../importer/runImporter");
 const { readWorkbook, runWithFileContext } = require('../importer/workbookReader');
+const { BUNDLE } = require('../importer/csvWorkbook');
 const { inspectWorkbook, parseMapping, workbookSignature } = require('../importer/workbookMapping');
 const { ImportStatusStore } = require('../services/importStatusStore');
 const importStatus = new ImportStatusStore();
@@ -309,6 +310,7 @@ const processUpload = asyncHandler(async (req, res) => {
             targetKey,
             sourceSha256,
             sourceName,
+            sourceFormat: filePath.endsWith(BUNDLE) ? 'csv' : 'easychair-xlsx',
             actorUserId: req.user?.sub || null,
             requestedMetadata: meta,
             mappingSignature

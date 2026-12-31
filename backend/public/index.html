@@ -659,11 +659,11 @@
         </div>
         <div class="drawer-body">
             <form id="upload-form" novalidate>
-                <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">EasyChair workbook format</a> · <a href="/import-template.xlsx" download>Empty template to fill in</a></p>
+                <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">Import formats</a> · <a href="/import-template.xlsx" download>Empty template to fill in</a></p>
                 <div class="drop-zone" id="drop-zone">
-                    <p id="drop-zone-file" role="status">DRAG & DROP .XLSX HERE</p>
-                    <input type="file" id="excelFile" accept=".xlsx" required hidden>
-                    <button type="button" class="btn btn-outline mt-4" id="browse-btn" aria-label="Browse for an .xlsx workbook" aria-describedby="drop-zone-file">BROWSE</button>
+                    <p id="drop-zone-file" role="status">DRAG & DROP .XLSX OR .CSV FILES HERE</p>
+                    <input type="file" id="excelFile" accept=".xlsx,.csv" multiple required hidden>
+                    <button type="button" class="btn btn-outline mt-4" id="browse-btn" aria-label="Browse for an .xlsx workbook or .csv files" aria-describedby="drop-zone-file">BROWSE</button>
                 </div>
 
                 <div style="margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">

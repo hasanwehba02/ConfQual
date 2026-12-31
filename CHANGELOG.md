@@ -13,6 +13,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 - Reviewers can tell the chairs which AI tools they used for a review.
 - Chairs can resolve imported conflicts of interest that name nobody: they name the person, or a second chair confirms that nobody is meant. Answers are logged and can be undone.
 - An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
+- Import from CSV files, one for each sheet, with the same preview and report as an Excel workbook.
 - An empty Excel template for conferences without an EasyChair export.
 - A sample conference with made-up data, to try ConfQual without an export. It is separate from real data and can be reset.
 - A warning when imported papers have no author data, because author conflicts cannot then be checked.

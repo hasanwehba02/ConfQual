@@ -277,6 +277,7 @@ Uploaded PDFs are stored in the database.
 | 041 | Marker for sample workspaces |
 | 042 | Accepted versions of the AI-use policy |
 | 043 | Unmatched import rows and the chairs' answers to them |
+| 044 | Import runs from CSV files |
 | 046 | AI tools reported with a review; limits for review hints |
 
 Numbers 025, 031, 038 and 039 are not used.
@@ -289,11 +290,12 @@ Numbers 025, 031, 038 and 039 are not used.
 
 The [import format](../IMPORT_FORMATS.md) is the full contract.
 
-1. **Preview** (`preview-import`) checks the `.xlsx` file and shows the column mapping, samples and excluded rows without writing anything. A mapping can be saved and reused. Up to 16 extra submission columns can be imported as custom fields.
+1. **Preview** (`preview-import`) checks the `.xlsx` file or the `.csv` files and shows the column mapping, samples and excluded rows without writing anything. A mapping can be saved and reused. Up to 16 extra submission columns can be imported as custom fields.
 2. **Process** (`process-conference`) checks the mapping again, requires an acknowledgement if rows will be excluded, and returns `202` with an import ID and a status URL.
 3. The importer streams the sheets and writes everything in **one transaction**. A failure or cancellation leaves no partial edition.
 4. Sentiment scoring starts after the commit.
 
+- **CSV files.** `middleware/workbookUpload.js` combines the CSV files of one upload into a single temporary file, one named sheet per CSV, in a fixed order. `importer/csvWorkbook.js` turns it into an in-memory workbook under the same limits, so mapping, importers, repeat detection and the report are shared with `.xlsx`. Text that is not UTF-8, unknown file names and dates with an unclear day and month are refused. The import run records the format as `csv`.
 - **Member numbers.** `Program committee` has two number columns. EasyChair's `Member #` in other sheets means the committee's `#` column, and `Person #` means the `Person #` column. They can hold the same values for different people.
 - **Deleted papers** are recognised by the optional `Deleted` column and reported separately from current data.
 - **Skipped rows.** The report shows stored totals and, for every sheet, the populated rows that were not imported and repeated rows that were ignored. Author rows are counted by skip reason. Rows naming a member whose name does not match the committee sheet are counted for checking.

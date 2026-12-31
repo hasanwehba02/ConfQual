@@ -10,8 +10,14 @@ export function showUploadError(element, error) {
 function updateDropZoneText() {
     const fileInput = document.getElementById('excelFile');
     const dropZone = document.getElementById('drop-zone');
-    const file = fileInput.files[0];
-    dropZone.querySelector('p').textContent = file ? `SELECTED: ${file.name}` : 'DRAG & DROP .XLSX HERE';
+    const names = [...fileInput.files].map(file => file.name).join(', ');
+    dropZone.querySelector('p').textContent = names ? `SELECTED: ${names}` : 'DRAG & DROP .XLSX OR .CSV FILES HERE';
+}
+
+function uploadData(files) {
+    const formData = new FormData();
+    for (const file of files) formData.append('excelFile', file);
+    return formData;
 }
 
 export function wireUploadView({ sharedOnly = false } = {}) {
@@ -43,7 +49,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
     const importHistory = document.getElementById('import-history');
     let customFields = [];
     let previewData = null;
-    let previewFile = null;
+    let previewFiles = null;
     let previewValidatedMapping = null;
     let previewRequest = null;
     let requestGeneration = 0;
@@ -126,7 +132,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         previewRequest = null;
         customFields = [];
         previewData = null;
-        previewFile = null;
+        previewFiles = null;
         previewValidatedMapping = null;
         preview.classList.add('hidden');
         previewContent.replaceChildren();
@@ -365,12 +371,11 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         }
     });
 
-    const requestPreview = async (selectedFile, savedMappingName) => {
+    const requestPreview = async (selectedFiles, savedMappingName) => {
         const generation = ++requestGeneration;
         previewRequest?.abort();
         previewRequest = new AbortController();
-        const formData = new FormData();
-        formData.append('excelFile', selectedFile);
+        const formData = uploadData(selectedFiles);
         if (savedMappingName) formData.append('savedMappingName', savedMappingName);
         else if (previewData) formData.append('mapping', JSON.stringify(currentMapping()));
         updateConfirmState();
@@ -379,10 +384,10 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         try {
             const response = await fetch(`${importBase()}/preview-import`, { method: 'POST', body: formData, signal: previewRequest.signal });
             const data = await response.json();
-            if (generation !== requestGeneration || fileInput.files[0] !== selectedFile) return;
+            if (generation !== requestGeneration || fileInput.files[0] !== selectedFiles[0]) return;
             if (!response.ok) throw new Error(data.error || 'Could not preview this workbook.');
             previewData = data;
-            previewFile = selectedFile;
+            previewFiles = selectedFiles;
             previewValidatedMapping = data.mapping || {};
             excludedCheckbox.checked = false;
             renderSavedMappings(data.savedMappings, savedMappingName);
@@ -399,27 +404,26 @@ export function wireUploadView({ sharedOnly = false } = {}) {
     };
 
     applyMappingButton.addEventListener('click', () => {
-        if (!finalImporting && previewFile && savedMappingSelect.value) {
-            requestPreview(previewFile, savedMappingSelect.value);
+        if (!finalImporting && previewFiles && savedMappingSelect.value) {
+            requestPreview(previewFiles, savedMappingSelect.value);
         }
     });
 
     saveMappingButton.addEventListener('click', async () => {
         if (finalImporting || savingMapping || previewRequest || !previewData?.canImport || !mappingMatchesValidated()) return;
-        const file = previewFile;
+        const files = previewFiles;
         const name = mappingName.value.trim();
-        if (target || !file || !name) return;
+        if (target || !files || !name) return;
         savingMapping = true;
         updateConfirmState();
         mappingStatus.textContent = 'Saving mapping…';
-        const formData = new FormData();
-        formData.append('excelFile', file);
+        const formData = uploadData(files);
         formData.append('mapping', JSON.stringify(previewValidatedMapping));
         formData.append('name', name);
         try {
             const response = await fetch('/api/analytics/import-mappings', { method: 'POST', body: formData });
             const data = await response.json();
-            if (previewFile !== file) return;
+            if (previewFiles !== files) return;
             if (!response.ok) throw new Error(data.error || 'Could not save this mapping.');
             const names = new Set([...previewData.savedMappings, data.name]);
             previewData.savedMappings = [...names].sort();
@@ -427,7 +431,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             if (mappingName.value.trim() === name) mappingName.value = '';
             mappingStatus.textContent = 'Mapping saved.';
         } catch (error) {
-            if (previewFile === file) mappingStatus.textContent = error.message;
+            if (previewFiles === files) mappingStatus.textContent = error.message;
         } finally {
             savingMapping = false;
             updateConfirmState();
@@ -440,10 +444,10 @@ export function wireUploadView({ sharedOnly = false } = {}) {
 
         if (finalImporting || previewRequest || savingMapping || fileInput.files.length === 0) return;
 
-        const selectedFile = fileInput.files[0];
+        const selectedFiles = [...fileInput.files];
         const hasExcludedRows = (previewData?.sheets || []).some((sheet) => (sheet.rows?.excluded || 0) > 0);
         const isConfirming = previewData?.canImport
-            && previewFile === selectedFile
+            && previewFiles?.[0] === selectedFiles[0]
             && mappingMatchesValidated()
             && (!hasExcludedRows || excludedCheckbox.checked);
         const confName = conferenceName.value.trim();
@@ -456,11 +460,10 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             return;
         }
 
-        const formData = new FormData();
-        formData.append('excelFile', selectedFile);
+        const formData = uploadData(selectedFiles);
 
         if (!isConfirming) {
-            await requestPreview(selectedFile);
+            await requestPreview(selectedFiles);
             return;
         }
 
@@ -531,7 +534,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             setImportBusy(false);
             if (uploadDrawer.classList.contains('closed')) {
                 uploadForm.reset();
-                dropZone.querySelector('p').textContent = 'DRAG & DROP .XLSX HERE';
+                updateDropZoneText();
                 clearPreview();
             }
         }

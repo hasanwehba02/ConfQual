@@ -113,6 +113,28 @@ for (const [outcome, run] of [
     });
 }
 
+test('all chosen files are named in the drop zone and sent for the preview and the import', async () => {
+    const sent = [];
+    const { elements, window } = setup(async (url, options) => {
+        if (options?.body) sent.push(options.body.getAll('excelFile').map(file => file.name));
+        if (url.endsWith('/preview-import')) return response({ canImport: true, sheets: [], mapping: {}, savedMappings: [] });
+        if (url.endsWith('/process-conference')) return response({});
+        return response({ runs: [] });
+    });
+    window.Option = Element;
+    window['open-conference-upload']({ detail: { id: '7', name: 'Selected conference' } });
+    const label = new Element();
+    elements.get('drop-zone').querySelector = () => label;
+    const names = ['Submissions.csv', 'Authors.csv'];
+    elements.get('excelFile').files = names.map(name => new File(['#'], name));
+    elements.get('excelFile').handlers.change();
+    assert.equal(label.textContent, 'SELECTED: Submissions.csv, Authors.csv');
+    const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
+    await submit();
+    await submit();
+    assert.deepEqual(sent, [names, names]);
+});
+
 test('a failed shared import reports its error inside the open drawer', async () => {
     const { elements, window } = setup(async url => {
         if (url.endsWith('/preview-import')) return response({ canImport: true, sheets: [], mapping: {}, savedMappings: [] });

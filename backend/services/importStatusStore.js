@@ -76,10 +76,11 @@ class ImportStatusStore {
             } else {
                 const result = await this.db.query(
                     `INSERT INTO import_run (workspace_id, target_key, source_sha256, source_name,
-                        actor_user_id, requested_metadata, mapping_signature, worker_id, status, stage)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', 'Queued') RETURNING *`,
+                        actor_user_id, requested_metadata, mapping_signature, worker_id, source_format, status, stage)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'queued', 'Queued') RETURNING *`,
                     [workspaceId, details.targetKey, details.sourceSha256, details.sourceName,
-                        details.actorUserId, details.requestedMetadata, details.mappingSignature, this.workerId]
+                        details.actorUserId, details.requestedMetadata, details.mappingSignature, this.workerId,
+                        details.sourceFormat ?? 'easychair-xlsx']
                 );
                 row = result.rows[0];
             }

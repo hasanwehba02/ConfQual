@@ -1,10 +1,10 @@
-# EasyChair XLSX import format
+# Import formats
 
-ConfQual supports the EasyChair XLSX layout described here. Verification covers generated fixtures, a mock workbook, and an anonymized EasyChair export. Compatibility is recorded by layout, not by EasyChair release.
+ConfQual reads the EasyChair XLSX layout described here, and the same sheets as [CSV files](#csv-files). Verification covers generated fixtures, a mock workbook, and an anonymized EasyChair export. Compatibility is recorded by layout, not by EasyChair release.
 
 ## Upload constraints and processing
 
-- Admins and chairs can send one `.xlsx` file of up to 25 MiB as `excelFile` to `POST /api/analytics/process-conference`. The route also checks for one of two MIME types, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` or `application/vnd.ms-excel`.
+- Admins and chairs can send one `.xlsx` file of up to 25 MiB, or up to 12 `.csv` files, as `excelFile` to `POST /api/analytics/process-conference`. For `.xlsx` the route also checks for one of two MIME types, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` or `application/vnd.ms-excel`.
 - XLSX validation allows up to 256 ZIP entries, 32 MiB of expanded data in total, and 8 MiB per entry. A workbook can contain up to 48 worksheets, 20,000 rows per worksheet, 40,000 rows total, and 120,000 cells. Cell references can reach column 512. The guided mapping preview supports up to 128 columns on each mapped sheet. XML and expanded spreadsheet ranges also have complexity limits.
 - Each app process handles one workbook operation at a time through preview, mapping save, or import. If the app is busy, wait for the current operation and retry. The app removes temporary uploads after each completed operation, including failures.
 - The upload drawer previews Submissions and Authors before saving. It suggests mappings for recognized headers and opens the column controls when the workbook needs changes. Preview allows up to 128 columns per inspected sheet and shows up to three samples for each chosen column and five excluded-row examples per sheet. Author rows can pass workbook checks and still fail matching during import. The final summary reports those skips and counts duplicate links.
@@ -17,6 +17,27 @@ ConfQual supports the EasyChair XLSX layout described here. Verification covers 
 ## Without an EasyChair export
 
 Download the empty template from the upload panel (`/import-template.xlsx`), fill it in and import it like an export. Only `Submissions` with a number and a title for each paper is required; leave the sheets you do not need empty. Use the same member number for a person in every sheet. Scores are numbers, and a conflict is one row with a member number and a submission number.
+
+## CSV files
+
+Use CSV files when you have no Excel export. Each file holds one sheet, and you select or drop all of them together. The preview, column mapping, checks and final report are the same as for a workbook.
+
+1. Name each file after its sheet: `Submissions.csv`, `Program committee.csv`, `Authors.csv`, `Submission assignment.csv`, `Bids.csv`, `Conflicts of interest.csv`, `Reviews.csv`, `Superseded reviews.csv`, `Comments.csv`, `Metareviews.csv`, `PC topics.csv` or `Submission topics.csv`. Only `Submissions.csv` is required. Capital letters do not matter, and names such as `My conference - Reviews.csv` or `Reviews (1).csv` also work. A file with another name is refused.
+2. Keep the headings and columns of the sheet as described below. The empty template has them: fill it in with any spreadsheet app and save each sheet as CSV.
+3. Save as UTF-8 (in Excel, "CSV UTF-8"). Files in another encoding are refused, so that names are never stored garbled. Commas, semicolons and tabs are recognized as separators. Put text that contains the separator, a quotation mark or a line break in quotation marks, as spreadsheet apps do.
+4. Write dates as `2026-04-30` in the `Submitted`, `Last updated` and `Date` columns. A date such as `03/04/2026` is refused because the day and month are unclear. A `Total score` can use a decimal point or comma.
+
+Cells that look like formulas are stored as text. Each file can have up to 8 MiB and all files together 25 MiB. The row, column and cell limits of a workbook apply to all files together. To combine a workbook with CSV files, add the data to the workbook instead.
+
+Exports that other systems document:
+
+| Source | Documented exports |
+| --- | --- |
+| [Microsoft CMT](https://cmt3.research.microsoft.com/docs/help/chair/export-files.html) | Submissions, reviews, meta-reviews and bids for Excel; submissions and reviewer conflicts as tab-delimited text |
+| [HotCRP](https://help.hotcrp.com/help/search) | Text files of the selected papers from the search page, including authors, conflicts and review scores |
+| [OpenReview](https://docs.openreview.net/how-to-guides/data-retrieval-and-modification/how-to-export-all-reviews-into-a-csv) | A guide to writing all reviews to a CSV file with its Python client |
+
+These files have their own columns. Copy the data into the template columns before importing. Which exports an EasyChair account offers has not been checked here. ConfQual has not been tested with files from these systems.
 
 ## Repeat, failure, and cancellation policy
 
