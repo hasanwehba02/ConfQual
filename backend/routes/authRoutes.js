@@ -1,5 +1,6 @@
 const workspaceService = require('../services/workspaceService');
 const db = require('../config/database');
+const aiUsePolicy = require('../services/aiUsePolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 
 const activationProofService = createActivationProofService({ database: db });
@@ -60,7 +61,8 @@ async function getAuthContext(req, res, next) {
             mfaSetupAuthorized: !factorConflict && (
                 req.authUser?.app_metadata?.confqual_mfa_setup_authorized === true || pendingActivation.length > 0
             ),
-            approvedTotpFactorId: approvedFactorId || null
+            approvedTotpFactorId: approvedFactorId || null,
+            aiUsePolicyAccepted: await aiUsePolicy.hasAccepted(req.user.sub, req.authUser?.user_metadata?.ai_use_policy_version)
         });
     } catch (error) {
         next(error);
@@ -80,4 +82,21 @@ function getCurrentUser(req, res) {
     });
 }
 
-module.exports = { getAuthContext, getConfig, getCurrentUser };
+function getAiUsePolicy(_req, res) {
+    res.json(aiUsePolicy.AI_USE_POLICY);
+}
+
+async function acceptAiUsePolicy(req, res, next) {
+    try {
+        // The text may have changed while the page was open.
+        if (req.body?.version !== aiUsePolicy.AI_USE_POLICY.version) {
+            return res.status(409).json({ error: 'The policy has changed. Reload the page and read it again.' });
+        }
+        await aiUsePolicy.accept(req.user.sub);
+        res.status(204).end();
+    } catch (error) {
+        next(error);
+    }
+}
+
+module.exports = { acceptAiUsePolicy, getAiUsePolicy, getAuthContext, getConfig, getCurrentUser };

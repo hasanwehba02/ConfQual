@@ -1,5 +1,6 @@
 import { authMessage, getSupabase } from './auth.js';
 import { markInvalid } from './a11y.js';
+import { loadAiUsePolicy } from './aiUsePolicy.js';
 
 export function wireLogin(openSession) {
     const form = document.getElementById('login-form');
@@ -7,6 +8,11 @@ export function wireLogin(openSession) {
     const submit = form.querySelector('button[type="submit"]');
     const signupForm = document.getElementById('signup-form');
     const signupMessage = document.getElementById('signup-message');
+
+    const policyDetails = signupForm.querySelector('details');
+    policyDetails.addEventListener('toggle', () => {
+        if (policyDetails.open) loadAiUsePolicy().catch(error => { signupMessage.textContent = error.message; });
+    });
 
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -49,7 +55,10 @@ export function wireLogin(openSession) {
             const { data, error } = await supabase.auth.signUp({
                 email,
                 password,
-                options: { emailRedirectTo: `${window.location.origin}/login.html` }
+                options: {
+                    emailRedirectTo: `${window.location.origin}/login.html`,
+                    data: { ai_use_policy_version: await loadAiUsePolicy() }
+                }
             });
             if (error) throw error;
             signupForm.reset();

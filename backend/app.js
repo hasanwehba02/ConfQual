@@ -129,6 +129,8 @@ function createApp({
     });
 
     app.get('/api/auth/config', authRoutes.getConfig);
+    app.get('/api/auth/ai-use-policy', authRoutes.getAiUsePolicy);
+    app.post('/api/auth/ai-use-policy', authMiddleware, authRoutes.acceptAiUsePolicy);
     app.get('/api/auth/context', authMiddleware, authRoutes.getAuthContext);
     app.get('/api/auth/me', authMiddleware, workspaceMiddleware, authRoutes.getCurrentUser);
     app.use('/api/auth/activation', authMiddleware, createActivationRouter());

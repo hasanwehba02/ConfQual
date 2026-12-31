@@ -52,6 +52,8 @@
             <label>Confirm password
                 <input type="password" name="confirmPassword" autocomplete="new-password" required>
             </label>
+            <details class="policy-text"><summary>Read the AI-use policy</summary><ul data-ai-policy></ul></details>
+            <label class="checkbox-label"><input type="checkbox" name="aiPolicy" required> I have read and accept the AI-use policy</label>
             <p id="signup-message" class="text-muted" role="status" aria-live="polite"></p>
             <button type="submit" class="btn btn-outline w-full">Create account</button>
         </form>
@@ -89,6 +91,16 @@
         <p id="mfa-message" class="auth-error mt-4" role="alert"></p>
         <button id="mfa-skip" class="btn btn-outline mt-4" type="button" hidden>Continue without chair or reviewer access</button>
         <button id="mfa-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
+    </main>
+
+    <main id="policy-view" class="auth-card" hidden>
+        <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
+        <h1>AI-use policy</h1>
+        <p class="text-muted">Please read and accept this once. You are asked again only if the text changes.</p>
+        <ul class="policy-text" data-ai-policy></ul>
+        <p id="policy-message" class="auth-error" role="alert"></p>
+        <button id="policy-accept" class="btn btn-primary w-full" type="button">Accept and continue</button>
+        <button id="policy-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
     </main>
 
     <main id="support-view" class="auth-card" hidden>

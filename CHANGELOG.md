@@ -8,6 +8,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
 - An empty Excel template for conferences without an EasyChair export.
 - A sample conference with made-up data, to try ConfQual without an export. It is separate from real data and can be reset.
 - A warning when imported papers have no author data, because author conflicts cannot then be checked.

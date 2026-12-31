@@ -33,9 +33,10 @@ test('the shared sign-in document starts on the session check, so a reload never
     assert.match(index, /<form id="signup-form" class="auth-form" method="post">/);
     assert.match(index, /A chair must still invite you to a conference/);
     assert.match(index, /<main id="mfa-view" class="auth-card" hidden>[\s\S]*?<h1>Verify sign-in<\/h1>/);
+    assert.match(index, /<main id="policy-view" class="auth-card" hidden>[\s\S]*?<h1>AI-use policy<\/h1>/);
     assert.match(index, /<main id="support-view" class="auth-card" hidden>[\s\S]*?<h1>Customer-authorized support<\/h1>/);
     assert.match(index, /<div id="workspace-view" hidden>[\s\S]*?<h1>ConfQual<\/h1>/);
-    assert.equal((index.match(/<h1\b/g) || []).length, 4);
+    assert.equal((index.match(/<h1\b/g) || []).length, 5);
 });
 
 test('static image elements always have alt text', () => {

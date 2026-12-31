@@ -58,11 +58,12 @@ async function load({ path = '/', session = null, context = async () => viewer, 
         ...wires, window, URL, URLSearchParams, Headers, JSON,
         document: { title: 'ConfQual | Analytics', body: element(), getElementById: get },
         fetch: (...args) => window.fetch(...args),
+        askForAiUsePolicy: async accepted => { seen.accept = accepted; },
         initializeMfa: async () => { seen.mfa += 1; }
     });
     vm.runInContext(`${authSource}\n{ ${loginSource}\nglobalThis.wireLogin = wireLogin; globalThis.consumeAuthCallback = consumeAuthCallback; }\n${mainSource}`, sandbox);
     for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
-    const visible = () => ['restore-view', 'login-view', 'mfa-view', 'workspace-view'].filter(id => !get(id).hidden);
+    const visible = () => ['restore-view', 'login-view', 'mfa-view', 'policy-view', 'workspace-view'].filter(id => !get(id).hidden);
     return { get, seen, saved, visible, location };
 }
 
@@ -83,6 +84,15 @@ test('a verified account still waiting for operator approval does not reach the 
     const page = await load({ session: { access_token: 'aal2', user: {} },
         context: async () => ({ role: 'admin', mfaRequired: true, mfaSetupAuthorized: true, trustedSetupApproved: false, approvedFactorVerified: false, aal: 'aal2', totpVerified: true }) });
     assert.deepEqual(page.visible(), ['mfa-view']);
+});
+
+test('an account that has not accepted the current AI-use policy is asked before anything opens', async () => {
+    let aiUsePolicyAccepted = false;
+    const page = await load({ session: { access_token: 'a', user: {} }, context: async () => ({ ...viewer, aiUsePolicyAccepted }) });
+    assert.deepEqual(page.visible(), ['policy-view']);
+    aiUsePolicyAccepted = true;
+    await page.seen.accept();
+    assert.deepEqual(page.visible(), ['workspace-view']);
 });
 
 test('no stored session shows sign-in without calling the context endpoint', async () => {

@@ -154,7 +154,7 @@ Chairs cannot see a paper they have a conflict with, whatever their role.
 
 ### 4.3 Sign-in, MFA and Activation
 
-Anyone can create a sign-in identity; that grants no role. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
+Anyone can create a sign-in identity; that grants no role. Every account accepts the **AI-use policy** once: at registration, or at the next sign-in if it is older. The text and its version are in `backend/services/aiUsePolicy.js`, acceptances in `ai_use_policy_acceptance`. Raising the version asks everyone again. The page asks before it opens anything; the API itself does not refuse an account that has not accepted. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
 
 A second factor (TOTP) is required for workspace administrators and chairs, conference chairs, reviewers and subreviewers working on papers, and support operators. Authors, attendees and viewers do not need it. The server checks that the current session was verified with the exact factor approved for the account.
 
@@ -275,6 +275,7 @@ Uploaded PDFs are stored in the database.
 | 036 | Notes no longer require an edition or author link |
 | 040 | Chair address history and the discussion stage |
 | 041 | Marker for sample workspaces |
+| 042 | Accepted versions of the AI-use policy |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -383,7 +384,7 @@ All routes are under `/api` and require a bearer token, except `/api/auth/config
 
 | Router (mount) | Purpose |
 | :--- | :--- |
-| `authRoutes` (`/auth`) | Public client configuration, the signed-in user's context and workspace |
+| `authRoutes` (`/auth`) | Public client configuration, the AI-use policy and its acceptance, the signed-in user's context and workspace |
 | `activationRoutes` (`/auth/activation`) | Claim an activation code and complete factor approval |
 | `supportRoutes` (`/support`) | Create, list and revoke support grants; read the audit log |
 | `analyticsRoutes` (`/analytics`) | Dashboard, papers, reviewers, comparison, quality profile, alerts and rules, action queue, notes, configuration, conferences, PDF reviewer report, decision override (when enabled), import preview, processing, status and cancellation, purge |
