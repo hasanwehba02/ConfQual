@@ -41,6 +41,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Fixed
 
+- PDF reports work again in the read-only container with current Chromium versions.
 - The warning about missing authors says that an imported edition must be deleted before importing again.
 - Opening an alert lists every paper it names, including papers with fewer than two reviews.
 - Fewer interrupted requests when the application runs behind a reverse proxy.

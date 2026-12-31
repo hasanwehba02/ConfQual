@@ -18,6 +18,8 @@ docker run -d --restart unless-stopped --stop-timeout 15 --memory 1g --shm-size 
 ```
 
 Without the profile, or with every capability dropped, PDF reports fail with HTTP 500.
+Chromium writes its settings to `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`, which the image points at `/tmp`,
+because it does not start when they are read-only.
 `SYS_CHROOT` only lets the profile allow the sandbox: the app itself holds no capability.
 
 ## Settings
