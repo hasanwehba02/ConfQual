@@ -5,6 +5,7 @@ const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates, evaluateTrackPolicy } = require('../services/trackPolicy');
+const { pdfNamesAuthor } = require('../utils/pdfAuthor');
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -198,7 +199,8 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
             const submission = await lockSubmission(client, req);
             if (submission.author_id !== req.user.sub) throw new NotFoundError('Submission not found');
             const existing = await retryRevision(client, submission, request);
-            if (existing) return { receipt: existing, created: false };
+            const pdfNamesYou = Boolean(policy.template.anonymous && request.file && pdfNamesAuthor(request.file.buffer));
+            if (existing) return { receipt: existing, created: false, pdfNamesYou };
             const [current] = await readRevisions(client, submission.id);
             if ((!created && operation === 'create') || current?.status === 'withdrawn' ||
                 (current?.version ?? 0) !== request.version || policy.version !== submission.policy_version) {
@@ -231,9 +233,9 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
                 AND ($2 = 'withdrawn' OR email <> ALL($3::text[]))`,
             [submission.id, status, metadata.coauthors.map(coauthor => coauthor.email)]);
             const [receipt] = await readRevisions(client, submission.id);
-            return { receipt, created };
+            return { receipt, created, pdfNamesYou };
         });
-        res.status(result.created ? 201 : 200).json({ ...result.receipt, access: 'owner' });
+        res.status(result.created ? 201 : 200).json({ ...result.receipt, access: 'owner', pdf_names_author: result.pdfNamesYou });
     }
 
     router.post(submissionPath, upload, asyncHandler((req, res) => mutate(req, res, 'create')));

@@ -290,10 +290,11 @@ export function wireAuthorPortal() {
                 body.append('submission', JSON.stringify(submission));
                 if (form.elements.file.files[0]) body.append('file', form.elements.file.files[0]);
             }
-            await send(selected ? `${path()}/${selected.id}` : path(), selected ? 'PUT' : 'POST', body);
+            const saved = await send(selected ? `${path()}/${selected.id}` : path(), selected ? 'PUT' : 'POST', body);
             await loadSubmissions(draftId);
             await loadInvitations();
-            status.textContent = 'Submission saved. Your receipt is below.';
+            status.textContent = `Submission saved. Your receipt is below.${saved?.pdf_names_author
+                ? ' Warning: the file properties of your PDF seem to name an author, and reviewers can see them. Remove the name and upload the PDF again before the deadline.' : ''}`;
         });
     });
     withdraw.addEventListener('click', () => {

@@ -205,6 +205,15 @@ test('native reviews: drafts, submission, deadlines, conflicts, and chair access
         assert.equal((await submit('reviewer', main, 4, { recommendation: 3 })).data.version, 2);
         const { data } = await call('reviewer', 'GET', reviewPath(main));
         assert.deepEqual(data.history.map(row => [row.version, row.recommendation, row.form_version, row.submission_version]), [[2, 3, 2, 1], [1, 2, 2, 1]]);
+
+        // A draft and a review written on the form before the last question was added keep their answers.
+        const old = { recommendation: 1, confidence: 3, comments_to_authors: 'OLD-FORM', comments_to_chairs: '' };
+        await db.query("UPDATE native_review_revision SET form_version = 1 WHERE version = 1 AND review_id IN (SELECT review_id FROM native_submitted_review WHERE submission_id = $1)", [main]);
+        const { rows: [review] } = await db.query(`UPDATE native_review SET draft = $2, draft_saved_at = now()
+            WHERE id IN (SELECT review_id FROM native_submitted_review WHERE submission_id = $1) RETURNING id`, [main, old]);
+        const kept = (await call('reviewer', 'GET', reviewPath(main))).data;
+        assert.deepEqual([kept.draft, kept.history[1].form_version, kept.history[1].comments_to_authors, kept.history[1].ai_use], [old, 1, answers.comments_to_authors, '']);
+        await db.query('UPDATE native_review SET draft = NULL, draft_saved_at = NULL WHERE id = $1', [review.id]);
     });
 
     await t.test('chairs read submitted reviews and reviewers never read each other\'s', async () => {

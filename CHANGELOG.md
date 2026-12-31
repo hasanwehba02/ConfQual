@@ -8,6 +8,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- A warning to the author when the file properties of a PDF on a blind track seem to name someone.
 - Hints before a review is submitted, for example when it is very short. Chairs set the limits and see the same hints. They never block a review.
 - Reviewers can tell the chairs which AI tools they used for a review.
 - Chairs can resolve imported conflicts of interest that name nobody: they name the person, or a second chair confirms that nobody is meant. Answers are logged and can be undone.

@@ -105,6 +105,14 @@ test('native submission revisions, receipts, private files, and verified coautho
     assert.equal(created.policy_version, 1);
     assert.equal(created.status, 'submitted');
     assert.ok(created.file_id);
+    assert.equal(created.pdf_names_author, false);
+    // A name in the file properties is a warning to its author, not a refusal.
+    const namedContent = pdfContent.replace('/Count 0', '/Count 0 /Author (Synthetic Person)');
+    const named = await post(path(), multipart({ ...payload, submissionId: randomUUID() }, pdf.replace(pdfContent, namedContent).replace(`startxref\n${pdfContent.length}`, `startxref\n${namedContent.length}`)));
+    assert.equal(named.status, 201);
+    const namedPaper = await named.json();
+    assert.equal(namedPaper.pdf_names_author, true);
+    await db.query('DELETE FROM native_submission WHERE id = $1', [namedPaper.id]);
     assert.equal(created.receipt_id, repeated.receipt_id);
     assert.equal(created.accepted_at, repeated.accepted_at);
     assert.equal((await post(path(), multipart({ ...payload, title: 'Changed' }))).status, 409);
