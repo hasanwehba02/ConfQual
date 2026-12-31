@@ -382,6 +382,8 @@ Alert thresholds (score spread, borderline range, review length, calibration dev
 
 ---
 
+The averages are named sub-queries marked `MATERIALIZED`. Right after an import PostgreSQL has no statistics about the new edition, and without the mark it can recompute them for every row.
+
 ## 10. API Reference
 
 All routes are under `/api` and require a bearer token, except `/api/auth/config`. Errors are JSON with an `error` message.

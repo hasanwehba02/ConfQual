@@ -3,18 +3,18 @@ const { resolveEditionId, getAnonymizationSettings, maskNames } = require("./hel
 
 function buildNormalizationCTEs() {
     return `
-        ReviewerStats AS (
+        ReviewerStats AS MATERIALIZED (
             SELECT r.participant_id, AVG(r.total_score) as rev_mean, STDDEV_SAMP(r.total_score) as rev_std, COUNT(r.total_score) as rev_count
             FROM review r JOIN paper p ON r.paper_id = p.id
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
             GROUP BY r.participant_id HAVING COUNT(r.total_score) >= 3 AND STDDEV_SAMP(r.total_score) > 0
         ),
-        ConfStats AS (
+        ConfStats AS MATERIALIZED (
             SELECT AVG(r.total_score) as conf_mean, STDDEV_SAMP(r.total_score) as conf_std
             FROM review r JOIN paper p ON r.paper_id = p.id
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
         ),
-        NormalizedReviews AS (
+        NormalizedReviews AS MATERIALIZED (
             SELECT r.id as review_id, r.paper_id, r.total_score as raw_score,
                 CASE WHEN rs.rev_count >= 3 AND rs.rev_std > 0 AND cs.conf_std > 0
                 THEN ROUND(CAST(cs.conf_mean + ((r.total_score - rs.rev_mean) / rs.rev_std) * cs.conf_std AS numeric), 2)
