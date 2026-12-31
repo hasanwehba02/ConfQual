@@ -60,14 +60,31 @@ Conflicts from an imported paper still count after the import is deleted.
 ### "An imported conflict of interest does not say who it belongs to"
 
 An author or conflict in an imported paper could not be matched to a person, so
-the app cannot tell whether it concerns someone who handles the paper. Until your
-operator corrects the record:
+the app cannot tell whether it concerns someone who handles the paper.
+
+A chair resolves this in **Chair submissions**, under **Unnamed imported conflicts**.
+The list shows the submission number, sheet, row and member number, never the paper
+or its reviews. Look the row up in the original workbook, then:
+
+- **Save these people**: enter the addresses of everyone the row stands for. They
+  stay excluded and everyone else gets access back.
+- **Nobody is meant**: give a reason. A second chair has to confirm it before the
+  paper opens.
+
+Every answer is kept with the chair and the time, and can be undone, which closes
+the paper again. A chair does not see entries about a paper they have a conflict
+with, so another chair answers those. The operator is still needed if no other chair
+can answer, if the import was deleted before the answer, or if the paper was imported
+before the app recorded such rows. For the last case, importing the workbook again
+into a new edition is better than a correction. A paper without any author list stays closed.
+
+Until it is resolved:
 
 - No chair or reviewer can open or change that paper, and no reviewer can be
   assigned to it. Other papers stay available. **Chair submissions** shows how many
   papers are closed, but not which ones.
 - Nobody can revoke reviewers on that track, or end an assignment on that paper.
-  Only the correction lifts this. Another chair cannot help.
+  Only an answer or a correction lifts this.
 - The author keeps the paper, its reviews and any decision already released. A
   decision that was recorded but not released waits. A chair cannot release an
   update either.
@@ -76,8 +93,8 @@ operator corrects the record:
   Otherwise it is left out until the record is corrected.
 - An imported paper in this state cannot be nominated, and setup only counts it.
 
-Give your operator the original workbook. Importing it again does not correct
-people already imported.
+If you need your operator, give them the original workbook. Importing it again
+into the same edition does not correct people already imported.
 
 The same papers close again for everyone if the import is deleted after the link.
 Restoring a paper marked as deleted reopens it. There is no correction for a paper

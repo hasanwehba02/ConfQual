@@ -8,7 +8,7 @@ const { importedConflict, importedAccountConflict, importedSourceMissing, import
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const unavailable = 'Import continuation unavailable. An eligible lead chair and verified corresponding author are required.';
-const unidentified = 'This imported paper cannot be nominated yet, because an imported conflict of interest does not say who it belongs to. Ask your operator to correct the record.';
+const unidentified = 'This imported paper cannot be nominated yet, because an imported conflict of interest does not say who it belongs to. Resolve it under Unnamed imported conflicts in Chair submissions, or ask your operator.';
 const chairPath = '/drafts/:draftId/import-continuations';
 const authorPath = '/native-author/import-continuations';
 

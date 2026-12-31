@@ -1171,6 +1171,29 @@
             <button id="program-publish" class="btn btn-primary" type="button" hidden>Publish this program</button>
         </section>
     </dialog>
+    <dialog id="import-conflicts-dialog" aria-labelledby="import-conflicts-title">
+        <h2 id="import-conflicts-title">Unnamed imported conflicts</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="import-conflicts-status" role="status"></p>
+        <label>Conference <select id="import-conflicts-conference"></select></label>
+        <p class="text-muted">These rows of the imported file name an author or a conflict of interest, but no person the app knows. Until each is answered, nobody can open the paper. Look the row up in the original file.</p>
+        <form id="import-conflicts-form" class="auth-form" hidden>
+            <fieldset><legend>Waiting for an answer</legend><ul id="import-conflicts-open"></ul></fieldset>
+            <label>Email addresses of the people meant
+                <textarea name="emails" rows="2" autocomplete="off"></textarea>
+            </label>
+            <p class="text-muted">Enter every address each of these people uses. If the file lists several people under one entry, name them all. They cannot open the paper as a chair or reviewer.</p>
+            <label>Reason, required if nobody is meant
+                <textarea name="reason" rows="2" maxlength="1000"></textarea>
+            </label>
+            <div class="portal-links">
+                <button class="btn btn-primary" type="submit" value="named">Save these people</button>
+                <button class="btn btn-outline" type="submit" value="nobody">Nobody is meant</button>
+            </div>
+        </form>
+        <h3>Answers</h3>
+        <ul id="import-conflicts-answered"></ul>
+    </dialog>
     <dialog id="records-dialog" aria-labelledby="records-title">
         <h2 id="records-title">Archive and export</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>

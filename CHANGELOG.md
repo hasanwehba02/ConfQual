@@ -8,6 +8,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- Chairs can resolve imported conflicts of interest that name nobody: they name the person, or a second chair confirms that nobody is meant. Answers are logged and can be undone.
 - An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
 - An empty Excel template for conferences without an EasyChair export.
 - A sample conference with made-up data, to try ConfQual without an export. It is separate from real data and can be reset.

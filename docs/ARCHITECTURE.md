@@ -276,6 +276,7 @@ Uploaded PDFs are stored in the database.
 | 040 | Chair address history and the discussion stage |
 | 041 | Marker for sample workspaces |
 | 042 | Accepted versions of the AI-use policy |
+| 043 | Unmatched import rows and the chairs' answers to them |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -339,7 +340,7 @@ These are enforced on the server.
 
 - **Conflicts.** An account has a conflict with a paper if it submitted it, is listed on any revision as author or coauthor, has a recorded conflict, or matches a conflict of the imported paper behind it. A conflicted chair or reviewer cannot open the paper. Settings that affect a whole track are refused to a chair with a conflict on that track (the lead chair may still extend a deadline if every other chair is conflicted too).
 - **Proved addresses.** Conflict checks use every address the account has proved in the conference (accepted invitations, submissions, coauthor claims, subreviewing, registration, chair activity) as well as the current one, so changing the account email does not remove a conflict.
-- **Imported conflicts that name nobody.** If an imported conflict, or a paper without authors, cannot be tied to a person, or the imported record was deleted, the continued paper is closed to every chair and reviewer until an operator corrects the record. Chairs are told how many papers are affected, not which conflicts.
+- **Imported conflicts that name nobody.** If an imported conflict, or a paper without authors, cannot be tied to a person, or the imported record was deleted, the continued paper is closed to every chair and reviewer. The import keeps the sheet, row and member number of each such row (`import_unmatched_row`). A chair without a known conflict with that paper sees these places and the submission number, never the paper, and answers who is meant (`import_conflict_answer`). "Nobody" counts only after a second chair confirms it. The paper opens when every gap has an answer, the people named stay excluded, and undoing an answer closes it again. An assisting chair sees an import only once it is tied to their conference by a nomination or an answer of the lead chair. An operator corrects what this cannot: deleted imports, and papers imported before rows were recorded.
 - **Pending author claims.** A paper that may continue an imported one cannot receive new assignments until the claim is confirmed or the nomination revoked.
 - **Possible conflicts.** A reviewer who reports a certain conflict loses access at once. An uncertain report waits for a chair to confirm or dismiss it, and until then the reviewer cannot be assigned to that paper.
 - **Anonymity.** On the research track, reviewers and subreviewers receive no author names or addresses. The PDF is served as the author uploaded it.

@@ -9,7 +9,7 @@ async function importPaperParticipantRows(sheet, editionId, context, mapRow, ins
     if (!context.members) context = { ...context, participantMap: await participantRepository.getParticipantIdMap(editionId) };
     const members = memberLookup(sheet, context, memberPosition, memberLabels);
     const rows = [];
-    const unmatchedPaperIds = new Set(); // rows naming a known paper but no known person
+    const unmatchedRows = []; // rows naming a known paper but no known person
     let populated = 0;
     let skipped = 0;
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
@@ -21,9 +21,8 @@ async function importPaperParticipantRows(sheet, editionId, context, mapRow, ins
         const participantId = dto?.externalPersonId && members.participantFor(dto.externalPersonId, row);
         if (!paperId || !participantId) {
             skipped++;
-            if (paperId) unmatchedPaperIds.add(paperId);
             // Without a valid submission number the row could concern any paper.
-            else if (dto?.externalPersonId && !externalId(dto.externalSubmissionId)) Object.values(paperMap).forEach(id => unmatchedPaperIds.add(id));
+            if (paperId || (dto?.externalPersonId && !externalId(dto.externalSubmissionId))) unmatchedRows.push({ paperId, rowNumber, member: dto?.externalPersonId });
             continue;
         }
         rows.push({ ...dto, paperId, participantId });
@@ -34,7 +33,7 @@ async function importPaperParticipantRows(sheet, editionId, context, mapRow, ins
     for (let offset = 0; offset < rows.length; offset += chunkSize) {
         stored += await insertRows(rows.slice(offset, offset + chunkSize));
     }
-    return { counts: { rows: populated, stored, skipped, ...members.mismatches() }, unmatchedPaperIds: [...unmatchedPaperIds] };
+    return { counts: { rows: populated, stored, skipped, ...members.mismatches() }, unmatchedRows };
 }
 
 module.exports = importPaperParticipantRows;

@@ -162,7 +162,7 @@ export function wireChairPortal() {
         await loadReviewDeadlines();
         const papers = (count, track) => `${count} ${track === 'research' ? 'Research' : 'Demos'} ${count === 1 ? 'paper' : 'papers'}`;
         importNotice.textContent = (await send(`/${conference.value}/import-notices`)).flatMap(row => [
-            row.blocked && `${papers(row.blocked, row.track)} closed to every chair and reviewer: an imported conflict of interest does not say who it belongs to, the import has no author list, or the imported record was deleted. Ask your operator to check the record.`,
+            row.blocked && `${papers(row.blocked, row.track)} closed to every chair and reviewer: an imported conflict of interest does not say who it belongs to, the import has no author list, or the imported record was deleted. Resolve it under Unnamed imported conflicts in Chair submissions, or ask your operator.`,
             row.without_authors && `Warning: ${papers(row.without_authors, row.track)} without an author list in the import, so author conflicts could not be checked.`,
             row.on_hold && `${papers(row.on_hold, row.track)} cannot get new reviewers until an imported-paper claim is confirmed, or its nomination is revoked or expires.`
         ]).filter(Boolean).join(' ');

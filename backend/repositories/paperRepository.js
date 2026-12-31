@@ -56,9 +56,16 @@ async function getIdMap(editionId) {
     return map;
 }
 
-async function markConflictsIncomplete(paperIds) {
-    if (!paperIds.length) return;
-    await client.query('UPDATE paper SET conflicts_complete = false WHERE id = ANY($1::int[])', [paperIds]);
+// Closes the papers whose rows matched no person, and keeps where each row is for the chair who
+// resolves it. A row without a paper may concern any paper of the edition.
+async function markConflictsIncomplete(editionId, sheet, rows) {
+    if (!rows.length) return;
+    await client.query('UPDATE paper SET conflicts_complete = false WHERE edition_id = $1 AND ($2 OR id = ANY($3::int[]))',
+        [editionId, rows.some(row => !row.paperId), rows.map(row => row.paperId).filter(Boolean)]);
+    await client.query(`INSERT INTO import_unmatched_row (edition_id, paper_id, sheet, row_number, member_number)
+        SELECT $1, x.* FROM unnest($2::int[], $3::text[], $4::int[], $5::text[]) x`,
+    [editionId, rows.map(row => row.paperId ?? null), rows.map(() => sheet), rows.map(row => row.rowNumber),
+        rows.map(row => String(row.member ?? '').trim().slice(0, 100) || null)]);
 }
 
 module.exports = {

@@ -35,8 +35,11 @@ async function importAuthors(edition, layout) {
     const corrCol = optionalHeaders['corresponding?'] || optionalHeaders['corresponding'] || (layout ? null : 8);
 
     const dtos = [];
-    const unmatchedSubmissions = new Set(); // submissions with an author row we cannot attribute
-    let unattributedRow = false; // an author row that could concern any submission
+    const unmatched = new Map(); // author rows we cannot attribute, by row number
+    // Without a submission number the row could concern any submission.
+    const cannotAttribute = (rowNumber, submissionId, member) => {
+        if (!unmatched.has(rowNumber)) unmatched.set(rowNumber, { rowNumber, submissionId, member });
+    };
     for (let i = 2; i <= authorsSheet.rowCount; i++) {
         const row = authorsSheet.getRow(i);
         if (!row.hasValues) {
@@ -47,27 +50,27 @@ async function importAuthors(edition, layout) {
         const submissionId = layout ? mappedIds.submissionId : externalId(row.getCell(subCol).value) ?? row.getCell(subCol).value;
         if (layout?.conflictingAuthorRows.has(i)) {
             skipped.conflictingPersonNumber++;
-            unmatchedSubmissions.add(submissionId);
+            cannotAttribute(i, submissionId, mappedIds.personId);
             continue;
         }
 
         if (!submissionId) {
             skipped.missingSubmissionId++;
-            unattributedRow = true;
+            cannotAttribute(i, null, mappedIds?.personId);
             continue;
         }
 
-        if (!externalId(submissionId)) unattributedRow = true;
         if (submissionId !== previousSubmissionId) {
             authorOrder = 1;
             previousSubmissionId = submissionId;
         }
 
         const author = mapAuthor(row, optionalHeaders, !layout);
+        if (!externalId(submissionId)) cannotAttribute(i, null, author.externalPersonId);
         if (layout) {
             if (!mappedIds.personId) {
                 skipped.missingPersonId++;
-                unmatchedSubmissions.add(submissionId);
+                cannotAttribute(i, submissionId);
                 continue;
             }
             if (!layout.papers.has(submissionId)) {
@@ -77,6 +80,7 @@ async function importAuthors(edition, layout) {
             author.externalPersonId = mappedIds.personId;
         }
         author.externalSubmissionId = submissionId;
+        author.rowNumber = i;
         author.authorOrder = authorOrder;
         const corrVal = corrCol ? row.getCell(corrCol).value : null;
         author.corresponding = corrVal === "✔" || corrVal === "yes" || corrVal === true;
@@ -146,7 +150,7 @@ async function importAuthors(edition, layout) {
         const { name, last, email } = personIdentity(dto);
         const samePerson = email && kept.email ? email === kept.email : email === kept.email && name === kept.name && last === kept.last;
         if (!samePerson || participantByExtId.get(dto.externalPersonId)?.researcher_id !== kept.researcherId) {
-            unmatchedSubmissions.add(dto.externalSubmissionId);
+            cannotAttribute(dto.rowNumber, dto.externalSubmissionId, dto.externalPersonId);
         }
     }
 
@@ -155,7 +159,7 @@ async function importAuthors(edition, layout) {
     for (const dto of dtos) {
         if (!dto.externalPersonId) {
             skipped.missingPersonId++;
-            unmatchedSubmissions.add(dto.externalSubmissionId);
+            cannotAttribute(dto.rowNumber, dto.externalSubmissionId, dto.externalPersonId);
             continue;
         }
         if (!Object.hasOwn(paperMap, dto.externalSubmissionId)) {
@@ -165,7 +169,7 @@ async function importAuthors(edition, layout) {
         const participantId = participantMap[dto.externalPersonId];
         if (!participantId) {
             skipped.unresolvedParticipant++;
-            unmatchedSubmissions.add(dto.externalSubmissionId);
+            cannotAttribute(dto.rowNumber, dto.externalSubmissionId, dto.externalPersonId);
             continue;
         }
 
@@ -177,8 +181,8 @@ async function importAuthors(edition, layout) {
         });
     }
 
-    await paperRepository.markConflictsIncomplete(unattributedRow ? Object.values(paperMap)
-        : [...unmatchedSubmissions].map(number => paperMap[number]).filter(Boolean));
+    await paperRepository.markConflictsIncomplete(edition.id, sheetName, [...unmatched.values()]
+        .map(row => ({ ...row, paperId: paperMap[row.submissionId] })).filter(row => row.paperId || !row.submissionId));
 
     let linksAdded = 0;
     for (let i = 0; i < relations.length; i += chunkSize) {

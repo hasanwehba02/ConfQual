@@ -27,6 +27,7 @@ import { wireDelegationPortal } from './delegationPortal.js';
 import { wireAuthorPortal } from './authorPortal.js';
 import { wireProgramView } from './programView.js';
 import { wireRecordsView } from './recordsView.js';
+import { wireImportConflictsView } from './importConflictsView.js';
 import { wireOperationsView, wireSuggestionsView } from './operationsView.js';
 import { wireConferenceSetup } from './conferenceSetup.js';
 import { wireMembersView } from './membersView.js';
@@ -200,6 +201,7 @@ function showWorkspace(session, account) {
     wireProgramView();
     wireDiscussionPortal();
     wireDelegationPortal();
+    wireImportConflictsView();
     wireRecordsView();
     wireOperationsView();
     wireSuggestionsView();

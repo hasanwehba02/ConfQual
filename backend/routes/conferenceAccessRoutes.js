@@ -10,6 +10,7 @@ const { trackTemplates, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, 
 const imports = require('../controllers/analyticsController');
 const { createImportReadinessRouter } = require('./importReadinessRoutes');
 const { createImportContinuationRouter } = require('./importContinuationRoutes');
+const { createImportConflictRouter } = require('./importConflictRoutes');
 const { createNativeSubmissionRouter } = require('./nativeSubmissionRoutes');
 const { createNativeDeadlineRouter } = require('./nativeDeadlineRoutes');
 const { createNativeChairRouter } = require('./nativeChairRoutes');
@@ -328,6 +329,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     }));
 
     router.use('/native-author', createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }));
+    router.use(createImportConflictRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeDeadlineRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
     router.use(createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }));
