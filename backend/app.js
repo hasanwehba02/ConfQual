@@ -1,8 +1,9 @@
 const net = require('node:net');
+const { createHash } = require('node:crypto');
 const express = require('express');
 const compression = require('compression');
 const helmet = require('helmet');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator, MemoryStore } = require('express-rate-limit');
 const path = require('path');
 const analyticsRoutes = require('./routes/analyticsRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
@@ -26,6 +27,25 @@ function isProxyAddress(value) {
     if (!family || rest.length) return false;
     if (family === 6 && /^(::|0+:)/.test(address)) return false;
     return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) >= (family === 4 ? 8 : 16) && Number(prefix) <= (family === 4 ? 32 : 128));
+}
+
+const REQUEST_LIMIT = { windowMs: 15 * 60 * 1000, limit: 500 };
+
+// A whole university can share one address, so requests are counted for each session. The address
+// itself is stopped only after many refused sign-ins, which is what guessing tokens looks like.
+function limitRefusedSignIns() {
+    const refused = new MemoryStore();
+    refused.init(REQUEST_LIMIT);
+    return async function refusedSignInLimit(req, res, next) {
+        const address = ipKeyGenerator(req.ip ?? '');
+        const seen = await refused.get(address);
+        if (seen?.totalHits >= REQUEST_LIMIT.limit) {
+            res.set('Retry-After', String(Math.max(1, Math.ceil((seen.resetTime - Date.now()) / 1000))));
+            return res.status(429).send('Too many requests, please try again later.');
+        }
+        res.once('finish', () => { if (res.statusCode === 401) void refused.increment(address); });
+        next();
+    };
 }
 
 function createApp({
@@ -73,11 +93,12 @@ function createApp({
     app.use(compression({
         filter: (req, res) => (!req.path.startsWith('/api/') || req.originalUrl.startsWith('/api/analytics/')) && compression.filter(req, res)
     }));
-    app.use('/api', rateLimit({
-        windowMs: 15 * 60 * 1000,
-        limit: 500,
+    app.use('/api', limitRefusedSignIns(), rateLimit({
+        ...REQUEST_LIMIT,
         standardHeaders: 'draft-8',
-        legacyHeaders: false
+        legacyHeaders: false,
+        skip: req => !req.get('authorization'),
+        keyGenerator: req => createHash('sha256').update(req.get('authorization')).digest('base64')
     }));
     app.use('/api', (_req, res, next) => {
         res.set('Cache-Control', 'no-store');

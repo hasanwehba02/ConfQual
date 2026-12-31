@@ -79,7 +79,7 @@ C4Container
 `backend/server.js` starts the application built in `backend/app.js`. Requests pass through:
 
 1. **Security headers** (Helmet): a content security policy that allows scripts only from the application itself, connections only to the application and the Supabase origin, and no framing.
-2. **Limits**: 500 API requests per client per 15 minutes, 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
+2. **Limits**: 500 API requests per session per 15 minutes, so that people who share a university's address do not use up each other's limit. An address is stopped only after 500 refused sign-ins in that time. Also 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
 3. **Authentication**: the bearer token is verified, then Supabase's user endpoint confirms that the session is still active. A provider outage gives 503, not 401, so browsers keep their session.
 4. **Scope**: workspace routes resolve the user's workspace; conference routes check the user's grant for that conference.
 5. **MFA** where the role requires it (section 4.3).

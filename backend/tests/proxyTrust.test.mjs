@@ -32,22 +32,18 @@ test('proxy headers are trusted only for loopback or one explicit address or sub
     }
 });
 
-test('clients behind a trusted proxy subnet have separate rate limits, and others cannot forge an address', async t => {
+test('refused sign-ins are counted for each client behind a trusted proxy, and others cannot forge an address', async t => {
     const original = process.env.CONFQUAL_TRUST_PROXY;
     t.after(() => { if (original === undefined) delete process.env.CONFQUAL_TRUST_PROXY; else process.env.CONFQUAL_TRUST_PROXY = original; });
-    const remaining = async (proxy, clients) => {
+    const afterManyRefusals = async proxy => {
         process.env.CONFQUAL_TRUST_PROXY = proxy;
-        const server = appModule.createApp().listen(0, '127.0.0.1');
+        const server = appModule.createApp({ authMiddleware: (_req, res) => res.status(401).end() }).listen(0, '127.0.0.1');
+        t.after(() => server.close());
         await new Promise(resolve => server.once('listening', resolve));
-        const seen = [];
-        for (const client of clients) {
-            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/auth/config`, { headers: { 'X-Forwarded-For': client } });
-            seen.push(Number(response.headers.get('ratelimit').match(/r=(\d+)/)[1]));
-        }
-        await new Promise(resolve => server.close(resolve));
-        return seen;
+        const send = client => fetch(`http://127.0.0.1:${server.address().port}/api/auth/context`, { headers: { 'X-Forwarded-For': client } }).then(response => response.status);
+        for (let n = 0; n < 500; n++) await send('203.0.113.1');
+        return [await send('203.0.113.1'), await send('203.0.113.2')];
     };
-    const clients = ['203.0.113.1', '203.0.113.2', '203.0.113.1'];
-    assert.deepEqual(await remaining('127.0.0.0/8', clients), [499, 499, 498]);
-    assert.deepEqual(await remaining('10.0.0.0/8', clients), [499, 498, 497]);
+    assert.deepEqual(await afterManyRefusals('127.0.0.0/8'), [429, 401]);
+    assert.deepEqual(await afterManyRefusals('10.0.0.0/8'), [429, 429]);
 });

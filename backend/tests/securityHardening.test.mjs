@@ -36,7 +36,7 @@ test.after(async () => {
 });
 
 test('responses include baseline browser security headers', async () => {
-    const response = await fetch(`${baseUrl}/api/auth/config`);
+    const response = await fetch(`${baseUrl}/api/auth/config`, { headers: { authorization: 'Bearer any' } });
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('x-frame-options'), 'DENY');
     assert.ok(response.headers.get('strict-transport-security'));

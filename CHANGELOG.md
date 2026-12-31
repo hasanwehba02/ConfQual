@@ -21,6 +21,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- The request limit now counts each session instead of each network address, so many people at one university can work at the same time.
 - The dashboard, alerts and other analytics load several times faster when the database is on another server, and pages are about seven times smaller to download.
 - During discussion, reviewers can read the other reviewers' scores and comments, once their own review is submitted.
 - A chair who reviews on a track can no longer open its discussion; another chair does.
