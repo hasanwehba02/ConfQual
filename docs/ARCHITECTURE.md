@@ -2,7 +2,7 @@
 
 ConfQual is a private web application for academic conference chairs, reviewers and authors. It does two related jobs:
 
-- **Analytics** on peer-review data imported from EasyChair workbooks: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
+- **Analytics** on peer-review data, imported from EasyChair workbooks or written in the application: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
 - **Running a conference** in the application: tracks, submissions, reviewing, decisions, the program, camera-ready files, registration, archive and export.
 
 It has been tested only with synthetic and anonymized data. It is not yet in production use.
@@ -123,7 +123,7 @@ The extractor takes the evaluation section of a review where it can find one. Th
 ### 4.1 Structure
 
 - A **workspace** isolates one organisation's imported data, notes and settings.
-- A **conference series** groups annual **editions**. Imported data belongs to an edition.
+- A **conference series** groups annual **editions**. Imported data belongs to an edition. A conference run in the application gets an edition when its lead chair shows it in the analytics (section 7.1).
 - A **conference setup** (a draft) is how a workspace administrator creates a conference in the application. Publishing it fixes two **tracks**:
 
 | Track | Admission | What is submitted | Reviewers see authors |
@@ -247,6 +247,7 @@ Uploaded PDFs are stored in the database.
 ### 5.4 Isolation, Row-Level Security and the Archive Trigger
 
 - **Workspace isolation.** Workspace requests run as the restricted role `confqual_app` with the workspace ID set for the transaction. Row-level security policies on the workspace tables limit every read and write to that workspace. Support requests also run in a read-only transaction.
+- **Hidden editions.** An edition made from a conference run in the application is readable only by the chairs of that conference. Before an analytics request reads anything, the backend works out which editions this person may not read and passes them to the transaction. A restrictive policy on every table with an edition column leaves them out of all reads, so every chart, list, export and report follows the same rule.
 - **Private tables.** Tables added for conference access and native conferences use forced row-level security without policies, so `confqual_app` cannot read them. The backend reaches them with the base database role, which must be able to bypass row-level security, and checks the user's grant in each query. Supabase Data API roles have no access.
 - **Archive.** While a conference is archived, the trigger `refuse_archived_write` rejects inserts, updates and deletes on its native rows. The one exception keeps the conflict record of an imported paper whose source is being deleted. Reopening removes the restriction and keeps the archive history.
 
@@ -278,6 +279,7 @@ Uploaded PDFs are stored in the database.
 | 042 | Accepted versions of the AI-use policy |
 | 043 | Unmatched import rows and the chairs' answers to them |
 | 044 | Import runs from CSV files |
+| 045 | Editions made from conferences run in the application, and the rule that hides them |
 | 046 | AI tools reported with a review; limits for review hints |
 
 Numbers 025, 031, 038 and 039 are not used.
@@ -333,7 +335,30 @@ A nomination can be revoked until it is confirmed. Imported conflicts carry over
 | Program | Chairs manage rooms, sessions and presentation slots of released acceptances, with clash checks, then publish a previewed version that people in the conference can read. |
 | Camera-ready | Authors of accepted papers upload versioned PDFs. |
 | Registration | Chairs open registration and set a capacity; people who already belong to the conference (chairs, reviewers, authors, coauthors, invited authors) register or cancel. |
+| Analytics | The lead chair can show the reviews in the analytics and update them later (section 7.1). |
 | Archive and export | The lead chair can make a conference read-only, reopen it, and download a tar [export](NATIVE_EXPORT.md). |
+
+### 7.1 Conferences Run Here in the Analytics
+
+The lead chair opens **Analytics, archive and export** and chooses **Show in analytics**. `services/nativeAnalytics.js` writes the conference as the sheets of an export, in memory, and passes them to the normal importer in one transaction. Every indicator is therefore calculated by the same code as for an import.
+
+| In the conference | In the analytics |
+| :--- | :--- |
+| Latest version of a paper, in order of first submission | Paper number and title |
+| Recommendation, confidence, comments to authors | Total score, scores, review text |
+| Released decision | Decision |
+| Bid `want`, `can`, `avoid` | `yes`, `maybe`, `no` |
+| Active assignments; known conflicts between reviewers and papers | Assignments, conflicts |
+| Discussion messages, latest meta-review | Comments, metareview |
+| Approved subreviewer who sent a contribution | Subreviewer of that review |
+| Active reviewers and chairs of both tracks | Program committee |
+
+- **What is left out.** A paper is included only if its latest decision is released, it is not withdrawn, and no chair of the conference has or may have a conflict with it or still has to review it. The lead chair is told how many papers were left out, not why. Review drafts, comments to chairs, decision reasons, author responses and subreviewer texts are never copied.
+- **Who can read it.** Only the lead chair and the current assisting chairs, and only if they also have access to the workspace. Other administrators, chairs and viewers of the workspace, members of the conference series and support operators do not see that the edition exists. Every request checks this again: a chair who gains a conflict with an included paper loses the whole edition until the lead chair updates it, which leaves that paper out.
+- **Authors.** Chairs do not see the authors of the anonymous track, so those appear as "Hidden author" with a number that differs for each paper. Someone who wrote two such papers, or also reviews, is counted more than once in the number of people.
+- **Not recorded here.** The application has no paper topics, countries or affiliations, so those indicators stay empty. People without a known name are shown by address.
+- **Updating** replaces the records, with their action items, changed decisions, and notes about single papers or people. Thresholds, configuration and general notes stay. It never changes the conference itself, so it also works while the conference is archived.
+- **Existing editions.** An imported edition with the same name and year is never replaced; the action is refused. Deleting the edition leaves the conference untouched.
 
 ---
 
@@ -415,7 +440,7 @@ Everything below is under `/conference-access`, in `backend/routes/`:
 | `nativeDecisionRoutes` | Decisions, preview, release, the author's view |
 | `nativeProgramRoutes` | Rooms, sessions, slots, publication, published program |
 | `nativeOperationsRoutes` | Camera-ready files and registration |
-| `nativeRecordsRoutes` | Archive, reopen, export |
+| `nativeRecordsRoutes` | Show in analytics, archive, reopen, export |
 
 Outside `/api`: `GET /health` and `GET /import-formats`.
 

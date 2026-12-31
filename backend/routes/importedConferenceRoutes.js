@@ -43,6 +43,8 @@ function createImportedConferenceRouter({ requirePrivilegedMfa }) {
     router.get('/:conferenceId/import-status/:id', imports.getImportStatus);
     router.delete('/:conferenceId/import-status/:id', imports.cancelImport);
 
+    // Members share the imported editions. One made from a conference run here is for its chairs only.
+    const sharedEdition = '(e.workspace_id, e.conference_id) = (m.workspace_id, m.conference_id) AND e.native_draft_id IS NULL';
     const actionCenter = '/:conferenceId/editions/:editionId/action-center';
 
     function scopedAction(handler) {
@@ -54,7 +56,7 @@ function createImportedConferenceRouter({ requirePrivilegedMfa }) {
                 const { rowCount } = await client.query(`
                     SELECT 1
                     FROM conference_member m
-                    JOIN edition e ON (e.workspace_id, e.conference_id) = (m.workspace_id, m.conference_id)
+                    JOIN edition e ON ${sharedEdition}
                     WHERE m.user_id = $1 AND m.conference_id = $2 AND m.role = $3 AND e.id = $4 AND m.workspace_id = $5
                     FOR SHARE OF m`, [req.user.sub, conferenceId, role, editionId, workspaceId]);
                 if (!rowCount) throw new NotFoundError('Conference edition not found');
@@ -103,7 +105,7 @@ function createImportedConferenceRouter({ requirePrivilegedMfa }) {
             SELECT COALESCE(json_agg(json_build_object('id', e.id, 'year', e.year)
                 ORDER BY e.year DESC, e.id DESC) FILTER (WHERE e.id IS NOT NULL), '[]'::json) AS editions
             FROM conference_member m
-            LEFT JOIN edition e ON (e.workspace_id, e.conference_id) = (m.workspace_id, m.conference_id)
+            LEFT JOIN edition e ON ${sharedEdition}
             WHERE m.user_id = $1 AND m.conference_id = $2 AND m.role = $3
             GROUP BY m.workspace_id, m.conference_id`, [req.user.sub, conferenceId, role]);
         if (!conference) throw new NotFoundError('Conference not found');
@@ -118,8 +120,7 @@ function createImportedConferenceRouter({ requirePrivilegedMfa }) {
             const { rows: [data] } = await db.query(`
                 WITH allowed AS (
                     SELECT e.workspace_id, e.id
-                    FROM conference_member m JOIN edition e
-                        ON (e.workspace_id, e.conference_id) = (m.workspace_id, m.conference_id)
+                    FROM conference_member m JOIN edition e ON ${sharedEdition}
                     WHERE m.user_id = $1 AND m.conference_id = $2 AND e.id = $3 AND m.role = $4
                 ), fields AS (
                     SELECT f.name, f.paper_values
@@ -158,7 +159,7 @@ function createImportedConferenceRouter({ requirePrivilegedMfa }) {
                  WHERE p.workspace_id = e.workspace_id AND p.edition_id = e.id
                    AND NOT p.is_deleted AND NOT r.is_superseded) AS total_reviews
             FROM conference_member m
-            JOIN edition e ON (e.workspace_id, e.conference_id) = (m.workspace_id, m.conference_id)
+            JOIN edition e ON ${sharedEdition}
             WHERE m.user_id = $1 AND m.conference_id = $2 AND e.id = $3 AND m.role = $4`,
         [req.user.sub, conferenceId, editionId, role]);
         if (!edition) throw new NotFoundError('Conference edition not found');

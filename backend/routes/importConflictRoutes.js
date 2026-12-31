@@ -13,7 +13,7 @@ const LIST_LIMIT = 200;
 // An assisting chair sees one only after it was tied to this conference by a nomination or by an
 // answer of the lead, because the same workspace may hold another conference of that year.
 // "own" marks what concerns a paper this chair has a conflict with, and any answer that names them.
-const entriesSql = `WITH ed AS (SELECT e.id FROM conference_draft d JOIN edition e ON (e.workspace_id, e.year) = (d.workspace_id, d.year)
+const entriesSql = `WITH ed AS (SELECT e.id FROM conference_draft d JOIN edition e ON (e.workspace_id, e.year) = (d.workspace_id, d.year) AND e.native_draft_id IS NULL
         WHERE d.id = $1 AND (d.lead_user_id = $2
             OR EXISTS (SELECT 1 FROM native_import_continuation c WHERE (c.draft_id, c.edition_id) = (d.id, e.id))
             OR EXISTS (SELECT 1 FROM import_conflict_answer a WHERE (a.draft_id, a.edition_id) = (d.id, e.id)))),

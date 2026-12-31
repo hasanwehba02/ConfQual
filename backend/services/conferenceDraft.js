@@ -7,14 +7,14 @@ const { uuid } = require('../utils/patterns');
 async function withOwnedDraft(req, callback) {
     const { draftId } = req.params;
     if (!uuid.test(draftId)) throw new NotFoundError('Conference draft not found');
-    return db.withTransaction(async client => {
+    return db.withTransaction(async (client, enterWorkspace) => {
         const { rowCount } = await client.query(`
             SELECT 1 FROM conference_draft d
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id
             WHERE d.id = $1 AND d.lead_user_id = $2 AND m.role = 'admin'
             FOR UPDATE OF d FOR SHARE OF m`, [draftId, req.user.sub]);
         if (!rowCount) throw new NotFoundError('Conference draft not found');
-        return callback(client, draftId);
+        return callback(client, draftId, enterWorkspace);
     });
 }
 

@@ -24,7 +24,7 @@ function createImportReadinessRouter({ requireCreatorMfa }) {
         const { rows } = await db.query(`
             SELECT e.id, c.name, e.year FROM conference_draft d
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
-            LEFT JOIN edition e ON e.workspace_id = d.workspace_id AND e.year = d.year
+            LEFT JOIN edition e ON e.workspace_id = d.workspace_id AND e.year = d.year AND e.native_draft_id IS NULL
             LEFT JOIN conference_series c ON c.workspace_id = e.workspace_id AND c.id = e.conference_id
             WHERE d.id = $1 AND d.lead_user_id = $2 ORDER BY e.id LIMIT 101`, [req.params.draftId, req.user.sub]);
         if (!rows.length) throw new NotFoundError('Conference draft not found');
@@ -41,7 +41,7 @@ function createImportReadinessRouter({ requireCreatorMfa }) {
             FROM conference_draft d
             JOIN workspace_member m ON m.workspace_id = d.workspace_id
                 AND m.user_id = d.lead_user_id AND m.role = 'admin'
-            JOIN edition e ON e.workspace_id = d.workspace_id AND e.year = d.year AND e.id = $3
+            JOIN edition e ON e.workspace_id = d.workspace_id AND e.year = d.year AND e.id = $3 AND e.native_draft_id IS NULL
             LEFT JOIN ${importedPapers} p ON p.workspace_id = e.workspace_id AND NOT ${leadConflict} AND NOT ${importedUnidentified('p')}
             WHERE d.id = $1 AND d.lead_user_id = $2
             ORDER BY p.paper_id LIMIT 101`, params);

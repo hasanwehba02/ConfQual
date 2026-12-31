@@ -12,6 +12,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 - Hints before a review is submitted, for example when it is very short. Chairs set the limits and see the same hints. They never block a review.
 - Reviewers can tell the chairs which AI tools they used for a review.
 - Chairs can resolve imported conflicts of interest that name nobody: one chair names the person or says that nobody is meant, and a second chair confirms it. Answers are logged and can be undone.
+- Conferences run in ConfQual can be shown in the analytics, with the same charts as imported ones. Only their chairs can see them.
 - An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
 - Import from CSV files, one for each sheet, with the same preview and report as an Excel workbook.
 - An empty Excel template for conferences without an EasyChair export.

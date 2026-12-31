@@ -103,6 +103,7 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
                 WHERE d.id = $1 AND NOT EXISTS (
                     SELECT 1 FROM conference_series c
                     WHERE c.workspace_id = d.workspace_id AND lower(c.name) = lower(d.name)
+                        AND NOT EXISTS (SELECT 1 FROM edition e WHERE e.conference_id = c.id AND e.native_draft_id IS NOT NULL)
                 )
                 ON CONFLICT DO NOTHING
                 RETURNING draft_id, published_at, research_version, demos_version`, [draftId, researchVersion, demosVersion]);

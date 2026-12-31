@@ -1209,11 +1209,15 @@
         <ul id="import-conflicts-answered"></ul>
     </dialog>
     <dialog id="records-dialog" aria-labelledby="records-title">
-        <h2 id="records-title">Archive and export</h2>
+        <h2 id="records-title">Analytics, archive and export</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="records-status" role="status"></p>
         <label>Conference <select id="records-conference"></select></label>
         <section id="records-actions" aria-label="Conference records" hidden>
+            <h3>Analytics</h3>
+            <p id="records-analytics-state"></p>
+            <p class="text-muted">Shows the reviews written here with the same charts as imported conferences. Only the chairs of this conference can see them. A paper is included once its latest decision is released, unless a chair has or may have a conflict of interest with it or still has to review it.</p>
+            <button id="records-analytics" class="btn btn-outline" type="button"></button>
             <h3>Archive</h3>
             <p id="records-state"></p>
             <p class="text-muted">Archiving makes the conference read-only for everyone. Only the lead chair can archive or reopen it.</p>

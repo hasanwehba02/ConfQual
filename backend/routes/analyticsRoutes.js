@@ -6,13 +6,22 @@ const importController = require("../controllers/importController");
 const noteController = require("../controllers/noteController");
 const { requireRole } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
+const { hideNativeEditions } = require('../services/nativeAnalytics');
 const { createSample, removeSample } = require('../services/sampleConference');
 
 const router = express.Router();
 
 const uploadWorkbook = require('../middleware/workbookUpload');
 
-router.use(db.withRememberedReads);
+router.post("/preview-import", requireRole('admin', 'chair'), uploadWorkbook, importController.previewUpload);
+router.post("/import-mappings", requireRole('admin', 'chair'), uploadWorkbook, importController.saveImportMapping);
+router.post("/process-conference", requireRole('admin', 'chair'), uploadWorkbook, importController.processUpload);
+
+// Browser errors may contain credentials or conference data, so they are acknowledged, never kept.
+router.post("/log", (_req, res) => res.sendStatus(200));
+
+// Everything below can read an edition.
+router.use(hideNativeEditions, db.withRememberedReads);
 
 // Creates or resets the caller's own sample conference, in a workspace of its own.
 router.post('/sample-conference', requireRole('admin', 'chair'), asyncHandler(async (req, res) => {
@@ -48,9 +57,6 @@ router.get("/reviewers/:id", analyticsController.getReviewerDetails);
 router.get("/reviewers/:id/report", analyticsController.getReviewerReport);
 router.post("/reset", requireRole('admin'), analyticsController.resetDb);
 
-router.post("/preview-import", requireRole('admin', 'chair'), uploadWorkbook, importController.previewUpload);
-router.post("/import-mappings", requireRole('admin', 'chair'), uploadWorkbook, importController.saveImportMapping);
-router.post("/process-conference", requireRole('admin', 'chair'), uploadWorkbook, importController.processUpload);
 router.get("/import-status", requireRole('admin', 'chair'), importController.listImportRuns);
 router.get("/import-status/:id", requireRole('admin', 'chair'), importController.getImportStatus);
 router.delete("/import-status/:id", requireRole('admin', 'chair'), importController.cancelImport);
@@ -80,8 +86,5 @@ router.delete("/notes", requireRole('admin', 'chair'), noteController.deleteNote
 
 router.get("/configuration", analyticsController.getConfiguration);
 router.put("/configuration", requireRole('admin', 'chair'), analyticsController.updateConfiguration);
-
-// Browser errors may contain credentials or conference data, so they are acknowledged, never kept.
-router.post("/log", (_req, res) => res.sendStatus(200));
 
 module.exports = router;

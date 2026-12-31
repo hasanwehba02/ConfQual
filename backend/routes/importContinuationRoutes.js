@@ -128,7 +128,7 @@ function createImportContinuationRouter({ requireCreatorMfa }) {
                 SELECT p.id AS paper_id, p.workspace_id, p.edition_id, e.year, p.external_submission_id,
                     person.id AS participant_id, p.title, NULL::text[] AS source_conflicts
                 ${matchingAuthor}
-                JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id
+                JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id AND e.native_draft_id IS NULL
                 JOIN conference_publication pub ON pub.workspace_id = e.workspace_id AND pub.year = e.year
                 WHERE pub.draft_id = $1 AND p.edition_id = $2 AND p.id = $3 AND NOT COALESCE(p.is_deleted, false)
                     AND lower(trim(r.email)) = $4
