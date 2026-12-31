@@ -277,6 +277,7 @@ Uploaded PDFs are stored in the database.
 | 041 | Marker for sample workspaces |
 | 042 | Accepted versions of the AI-use policy |
 | 043 | Unmatched import rows and the chairs' answers to them |
+| 046 | AI tools reported with a review; limits for review hints |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -322,7 +323,7 @@ A nomination can be revoked until it is confirmed. Imported conflicts carry over
 | Reviewer invitations | A chair invites an email address for one track; the person accepts or declines. Revoking a reviewer is refused while a conflict on the track would make it reveal something. |
 | Bidding | A chair opens bidding per track. Reviewers see titles and abstracts and answer `want`, `can` or `avoid`. They also set availability, capacity and expertise. |
 | Assignment | Chairs assign one at a time, or preview **suggestions** and apply them. Suggestions exclude known conflicts, fill the papers with the fewest possible reviewers first and give each the least loaded reviewer, within limits the chair sets. Bid and expertise are shown but do not affect the ranking. Applying rechecks every pair and is all or nothing. |
-| Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
+| Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs, and optionally which AI tools were used, which only chairs see. Before submitting, the reviewer sees **hints** worked out in the browser (`reviewHints.js`): too few words, a strong score with little explanation, a low confidence the chairs are not told about. Chairs set the limits per track and see the same hints. Hints never block a review and never judge who wrote it. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
 | Subreviewers | Off unless a chair turns them on for a track, with limits per reviewer and per paper. A reviewer proposes a person, a chair approves (seven days to accept), and the subreviewer has thirty days to read the paper and submit a contribution. The reviewer remains responsible for the review. |
 | Discussion | Chairs open time windows per track for **author responses**, **discussion** and **meta-review**. Reviewers who submitted a review can read the discussion once it opens, with the other reviewers' scores and comments to authors, and post while it is open. They appear to each other by number and never see comments to chairs. A chair who reviews on a track cannot open its discussion; another chair does. |
 | Decisions | Chairs record `accept` or `reject` with a message; every change is a new version. |
@@ -404,7 +405,7 @@ Everything below is under `/conference-access`, in `backend/routes/`:
 | `nativeReviewerRoutes` | Reviewer invitations and appointments, manual assignment, import notices, assigned papers |
 | `nativeReviewerPoolRoutes` | Profiles, bidding, reviewer options, possible conflicts |
 | `nativeSuggestionRoutes` | Preview and apply assignment suggestions |
-| `nativeReviewRoutes` | Review drafts and submission, review deadlines, extensions, reminders |
+| `nativeReviewRoutes` | Review drafts and submission, review deadlines, hint limits, extensions, reminders |
 | `nativeDelegationRoutes` | Subreviewer requests, approval, policy, contributions |
 | `nativeDiscussionRoutes` | Stage windows, discussion, meta-reviews, author responses |
 | `nativeDecisionRoutes` | Decisions, preview, release, the author's view |

@@ -933,6 +933,16 @@
                     <button type="submit" class="btn btn-outline">Extend submission deadline</button>
                 </form>
             </details>
+            <details class="settings-card">
+                <summary class="settings-card-header">Review hints <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <p class="text-muted">Reviewers see these hints before they submit, and you see the same ones next to each review. They never block a review. Enter 0 to turn one off.</p>
+                <form id="chair-review-hint-form" class="auth-form">
+                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label>Fewest words in the comments to authors <input name="minWords" type="number" min="0" max="2000" step="1" required></label>
+                    <label>Fewest words to explain a strong accept or strong reject <input name="strongWords" type="number" min="0" max="2000" step="1" required></label>
+                    <button type="submit" class="btn btn-outline">Save review hints</button>
+                </form>
+            </details>
             <details id="chair-invitations-section" class="settings-card">
                 <summary class="settings-card-header">Your chair invitations <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
                 <ul id="chair-invitations"></ul>
@@ -1028,6 +1038,10 @@
                 <p id="reviewer-review-deadline"></p>
                 <form id="reviewer-review-form" class="auth-form" data-saves-itself>
                     <div id="reviewer-review-fields" class="auth-form"></div>
+                    <div id="reviewer-review-hints-section" hidden>
+                        <p>Before you submit, you may want to check:</p>
+                        <ul id="reviewer-review-hints"></ul>
+                    </div>
                     <p id="reviewer-review-status" role="status" aria-live="polite"></p>
                     <div id="reviewer-review-conflict" role="group" aria-label="Choose which text to keep" hidden>
                         <p>This review was changed in another window. Nothing has been overwritten. The other version is:</p>

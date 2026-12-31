@@ -84,7 +84,7 @@ async function openChairPaper(client, req) {
 // the review, marked; authors do not receive it.
 async function readReviews(client, submissionId) {
     const { rows } = await client.query(`SELECT v.review_id, v.version, v.submission_version, v.recommendation,
-            v.confidence, v.comments_to_authors, v.comments_to_chairs, v.submitted_at, i.email AS reviewer_email,
+            v.confidence, v.comments_to_authors, v.comments_to_chairs, v.ai_use, v.submitted_at, i.email AS reviewer_email,
             a.revoked_at IS NULL AND p.revoked_at IS NULL AND NOT ${personalConflictSql('s', 'p.reviewer_id', 'i.email')} AS counted
         FROM native_submitted_review v
         JOIN native_submission s ON s.id = v.submission_id

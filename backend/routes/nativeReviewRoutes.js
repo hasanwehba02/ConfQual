@@ -4,7 +4,7 @@ const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
-const { reviewForm, readAnswers, reviewProgressJoin } = require('../services/nativeReview');
+const { reviewForm, readAnswers, readHintRules, reviewProgressJoin } = require('../services/nativeReview');
 const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
 const { refuseTrackConflict, stageWindow } = require('../services/nativeDecisions');
 
@@ -71,7 +71,7 @@ function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
                         ${answerNames.map(name => `r.${name}`).join(', ')}, r.submitted_at, a.id = $3 AS current_assignment
                     ${own} JOIN native_review_revision r ON r.review_id = v.id
                     WHERE a.submission_id = $1 AND p.reviewer_id = $2 ORDER BY r.submitted_at DESC`, scope);
-                return { form: reviewForm, submission_version: assignment.submission_version,
+                return { form: reviewForm, hint_rules: (await readHintRules(client, assignment.draft_id))[assignment.track], submission_version: assignment.submission_version,
                     ...await readDeadline(client, assignment.id), awaiting_discussion: await awaitingDiscussion(client, assignment),
                     draft: saved?.draft ?? null, draft_version: saved?.draft_version ?? 0,
                     draft_saved_at: saved?.draft_saved_at ?? null, history };
@@ -204,6 +204,23 @@ function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
                 RETURNING track, deadline`, [draftId, track, deadline, req.user.sub]);
             if (!saved) throw new ValidationError('The review deadline must be in the future.');
             return saved;
+        }));
+    }));
+
+    router.get('/native-chair/:draftId/review-hints', ...protectedRoute, asyncHandler(async (req, res) => {
+        res.json(await withNativeChair(req, readHintRules));
+    }));
+
+    router.put('/native-chair/:draftId/review-hints/:track', ...protectedRoute, asyncHandler(async (req, res) => {
+        const { track } = req.params;
+        if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Track not found');
+        const { min_words: least, strong_score_words: strong } = req.body ?? {};
+        if (![least, strong].every(value => isCount(value) && value <= 2000)) throw new ValidationError('Enter whole numbers of words from 0 to 2000.');
+        res.json(await withNativeChair(req, async (client, draftId) => {
+            await client.query(`INSERT INTO native_review_hint_rule (draft_id, track, min_words, strong_score_words, set_by) VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (draft_id, track) DO UPDATE SET min_words = EXCLUDED.min_words, strong_score_words = EXCLUDED.strong_score_words,
+                    set_by = EXCLUDED.set_by, set_at = clock_timestamp()`, [draftId, track, least, strong, req.user.sub]);
+            return readHintRules(client, draftId);
         }));
     }));
 

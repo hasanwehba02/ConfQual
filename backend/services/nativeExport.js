@@ -36,7 +36,7 @@ const tables = [
         references: [reference('submission_id', 'native_submission'), reference('appointment_id', 'native_reviewer_appointment')] },
     { name: 'native_submitted_review', key: ['review_id'], where: visible('t.submission_id'),
         columns: 'review_id, assignment_id, submission_id, version, form_version, submission_version, recommendation, confidence, ' +
-            'comments_to_authors, comments_to_chairs, submitted_at',
+            'comments_to_authors, comments_to_chairs, ai_use, submitted_at',
         references: [reference('assignment_id', 'native_review_assignment'), reference('submission_id', 'native_submission')] },
     { name: 'native_delegation_policy', columns: 'track, per_reviewer, per_paper, set_by, set_at', key: ['track'], where: 't.draft_id = $1' },
     { name: 'native_review_delegation', key: ['id'], references: [reference('assignment_id', 'native_review_assignment')],

@@ -305,7 +305,7 @@ test('revoked chair access returns only through a new invitation', {
         const kept = await appoint(colleague);
 
         const values = { draftId: draft, submissionId: paper, version: '1', track: 'research', ...kept, invitationId: randomUUID(),
-            itemId: randomUUID(), conflictId: randomUUID(), id: randomUUID(), delegationId: randomUUID(), editionId: imported.edition };
+            itemId: randomUUID(), conflictId: randomUUID(), id: randomUUID(), delegationId: randomUUID(), answerId: randomUUID(), editionId: imported.edition };
         // Valid input, so the access check decides and not the validation before it.
         const [soon, later] = [30, 60].map(days => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString());
         const written = { requestId: randomUUID(), version: 0 };
@@ -323,6 +323,8 @@ test('revoked chair access returns only through a new invitation', {
             'POST /native-chair/:draftId/decisions/:submissionId': { ...written, outcome: 'accept', rationale: 'Synthetic', message: 'Synthetic' },
             'POST /native-chair/:draftId/decisions/:submissionId/discussion': { ...written, body: 'Synthetic' },
             'POST /native-chair/:draftId/decisions/:submissionId/meta-review': { ...written, body: 'Synthetic' },
+            'POST /native-chair/:draftId/import-conflicts/answers': { entries: ['row-1'], emails: [email] },
+            'PUT /native-chair/:draftId/review-hints/:track': { min_words: 1, strong_score_words: 1 },
             'POST /native-chair/:draftId/possible-conflicts/:conflictId/resolve': { resolution: 'dismissed' },
             'POST /native-chair/:draftId/reviewers/:track/assignments': { submissionId: paper, appointmentId: kept.appointmentId },
             'POST /native-chair/:draftId/reviewers/:track/suggestions': { reviewersPerPaper: 1, maxPerReviewer: 1 },

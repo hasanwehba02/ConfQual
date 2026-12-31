@@ -1,3 +1,5 @@
+import { reviewHints } from './reviewHints.js';
+
 const base = '/api/conference-access/native-chair';
 
 function invitationStatus(result) {
@@ -41,6 +43,7 @@ export function wireChairPortal() {
     const assignReviewer = document.getElementById('chair-assign-reviewer');
     const reviewerAssignments = document.getElementById('chair-reviewer-assignments');
     const deadlineForm = document.getElementById('chair-review-deadline-form');
+    const hintForm = document.getElementById('chair-review-hint-form');
     const deadlines = document.getElementById('chair-review-deadlines');
     const submissionDeadlineForm = document.getElementById('chair-submission-deadline-form');
     const submissionDeadlines = document.getElementById('chair-submission-deadlines');
@@ -160,6 +163,7 @@ export function wireChairPortal() {
         else status.textContent = 'No accessible submissions. A conflicted chair must leave the paper to another eligible chair.';
         await loadReviewerInvitations();
         await loadReviewDeadlines();
+        await loadHintRules();
         const papers = (count, track) => `${count} ${track === 'research' ? 'Research' : 'Demos'} ${count === 1 ? 'paper' : 'papers'}`;
         importNotice.textContent = (await send(`/${conference.value}/import-notices`)).flatMap(row => [
             row.blocked && `${papers(row.blocked, row.track)} closed to every chair and reviewer: an imported conflict of interest does not say who it belongs to, the import has no author list, or the imported record was deleted. Resolve it under Unnamed imported conflicts in Chair submissions, or ask your operator.`,
@@ -176,6 +180,14 @@ export function wireChairPortal() {
         submissionRows = await send(`/drafts/${encodeURIComponent(conference.value)}/deadlines`) ?? [];
         submissionDeadlines.textContent = submissionRows.map(row => `${trackNames[row.track]}: submissions close ${when(row.deadline)}${
             row.extensions?.at(-1)?.despite_conflict ? ' (last extended by the lead chair despite a conflict of interest, because no other chair could)' : ''}.`).join(' ');
+    }
+
+    async function loadHintRules() {
+        const rules = await send(`/native-chair/${encodeURIComponent(conference.value)}/review-hints`);
+        const { track, minWords, strongWords } = hintForm.elements;
+        if (!rules?.[track.value]) return;
+        minWords.value = rules[track.value].min_words;
+        strongWords.value = rules[track.value].strong_score_words;
     }
 
     async function loadReviewerInvitations() {
@@ -323,6 +335,7 @@ export function wireChairPortal() {
             return;
         }
         const rows = await send(itemPath() + '/reviews');
+        const rules = (await send(`/native-chair/${encodeURIComponent(conference.value)}/review-hints`))?.[selected.track];
         for (const review of rows) {
             const item = document.createElement('li');
             const heading = document.createElement('strong');
@@ -330,7 +343,9 @@ export function wireChairPortal() {
                 (review.assignment_ended ? ' (no longer assigned)' : '');
             item.append(heading, ...[`Recommendation (-3 to 3): ${review.recommendation}`, `Confidence (1 to 5): ${review.confidence}`,
                 `Comments to authors: ${review.comments_to_authors}`,
-                `Confidential comments to chairs: ${review.comments_to_chairs || 'None'}`].map(text => {
+                `Confidential comments to chairs: ${review.comments_to_chairs || 'None'}`,
+                `AI tools used, as the reviewer reports: ${review.ai_use || 'None'}`,
+                ...reviewHints(review, rules).map(text => `Hint: ${text}`)].map(text => {
                 const line = document.createElement('p');
                 line.textContent = text;
                 return line;
@@ -429,6 +444,16 @@ export function wireChairPortal() {
             await loadReviewDeadlines();
             await loadReviewerAssignments();
             status.textContent = 'Review deadline set.';
+        });
+    });
+    hintForm.addEventListener('change', event => { if (event.target === hintForm.elements.track) void run(loadHintRules); });
+    hintForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const { track, minWords, strongWords } = hintForm.elements;
+        void run(async () => {
+            await send(`/native-chair/${encodeURIComponent(conference.value)}/review-hints/${track.value}`, 'PUT',
+                { min_words: Number(minWords.value), strong_score_words: Number(strongWords.value) });
+            status.textContent = 'Review hints saved.';
         });
     });
     submissionDeadlineForm.addEventListener('submit', event => {

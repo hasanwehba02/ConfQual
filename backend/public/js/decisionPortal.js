@@ -151,6 +151,7 @@ export function wireDecisionPortal() {
             if (!review.counted) item.append(el('p', 'This reviewer no longer has access or has a conflict. Authors will not receive this review.'));
             item.append(el('h5', 'Comments to authors'), prose(review.comments_to_authors));
             if (review.comments_to_chairs) item.append(el('h5', 'Comments to chairs only'), prose(review.comments_to_chairs));
+            if (review.ai_use) item.append(el('h5', 'AI tools used, as the reviewer reports'), prose(review.ai_use));
             return item;
         }));
         if (!current.reviews.length) reviews.textContent = 'No submitted reviews.';

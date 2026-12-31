@@ -140,11 +140,11 @@ test('native reviews: drafts, submission, deadlines, conflicts, and chair access
         const empty = await call('reviewer', 'GET', reviewPath(main));
         assert.deepEqual([empty.status, empty.data.draft, empty.data.draft_version, empty.data.history, empty.data.open, empty.data.deadline],
             [200, null, 0, [], true, null]);
-        assert.equal(empty.data.form.version, 1);
+        assert.equal(empty.data.form.version, 2);
         const saved = await call('reviewer', 'PUT', reviewPath(main), { draftVersion: 0, answers: { comments_to_authors: 'DRAFT-TEXT' } });
         assert.deepEqual([saved.status, saved.data.draft_version], [200, 1]);
         const reloaded = await call('reviewer', 'GET', reviewPath(main));
-        assert.deepEqual(reloaded.data.draft, { recommendation: null, confidence: null, comments_to_authors: 'DRAFT-TEXT', comments_to_chairs: '' });
+        assert.deepEqual(reloaded.data.draft, { recommendation: null, confidence: null, comments_to_authors: 'DRAFT-TEXT', comments_to_chairs: '', ai_use: '' });
 
         const others = [await call('second', 'GET', reviewPath(main)), await chairReviews(main),
             await call('chair', 'GET', `/native-chair/${draft}/reviewers/research/assignments`),
@@ -204,7 +204,7 @@ test('native reviews: drafts, submission, deadlines, conflicts, and chair access
         assert.equal((await save('reviewer', main, 3, { recommendation: 3 })).status, 200);
         assert.equal((await submit('reviewer', main, 4, { recommendation: 3 })).data.version, 2);
         const { data } = await call('reviewer', 'GET', reviewPath(main));
-        assert.deepEqual(data.history.map(row => [row.version, row.recommendation, row.form_version, row.submission_version]), [[2, 3, 1, 1], [1, 2, 1, 1]]);
+        assert.deepEqual(data.history.map(row => [row.version, row.recommendation, row.form_version, row.submission_version]), [[2, 3, 2, 1], [1, 2, 2, 1]]);
     });
 
     await t.test('chairs read submitted reviews and reviewers never read each other\'s', async () => {
