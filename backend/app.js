@@ -30,8 +30,10 @@ function isProxyAddress(value) {
 }
 
 const REQUEST_LIMIT = { windowMs: 15 * 60 * 1000, limit: 500 };
+// Enough for a whole university at work. It bounds what one address can make the server remember.
+const ADDRESS_LIMIT = { ...REQUEST_LIMIT, limit: 100000 };
 
-// A whole university can share one address, so requests are counted for each session. The address
+// A whole university can share one address, so requests are counted for each sign-in token. The address
 // itself is stopped only after many refused sign-ins, which is what guessing tokens looks like.
 function limitRefusedSignIns() {
     const refused = new MemoryStore();
@@ -93,7 +95,7 @@ function createApp({
     app.use(compression({
         filter: (req, res) => (!req.path.startsWith('/api/') || req.originalUrl.startsWith('/api/analytics/')) && compression.filter(req, res)
     }));
-    app.use('/api', limitRefusedSignIns(), rateLimit({
+    app.use('/api', rateLimit({ ...ADDRESS_LIMIT, standardHeaders: false, legacyHeaders: false }), limitRefusedSignIns(), rateLimit({
         ...REQUEST_LIMIT,
         standardHeaders: 'draft-8',
         legacyHeaders: false,

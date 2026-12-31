@@ -19,3 +19,12 @@ test('compressed properties are read, and a huge or broken stream is not a probl
     assert.equal(pdf.pdfNamesAuthor(packed('x'.repeat(50 * 1024 * 1024))), false);
     assert.equal(named('/Type /ObjStm >>\nstream\nnot compressed'), false);
 });
+
+test('a hostile file is given up on quickly', () => {
+    const size = 10 * 1024 * 1024;
+    for (const piece of ['<dc:creator>', '/Author(', '/Author (a', '/Type /ObjStm ', `/Type /ObjStm\nstream\n${packed('').toString('latin1')}`]) {
+        const started = performance.now();
+        named(piece.repeat(Math.ceil(size / piece.length)));
+        assert.ok(performance.now() - started < 500, piece.slice(0, 20));
+    }
+});

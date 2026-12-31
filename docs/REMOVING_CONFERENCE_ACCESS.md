@@ -68,8 +68,11 @@ or its reviews. Look the row up in the original workbook, then:
 
 - **Save these people**: enter the addresses of everyone the row stands for. They
   stay excluded and everyone else gets access back.
-- **Nobody is meant**: give a reason. A second chair has to confirm it before the
-  paper opens.
+- **Nobody is meant**: give a reason.
+
+A second chair has to confirm either answer before the paper opens, so nobody can
+open a paper alone by naming someone else. A chair who is named can no longer see or
+change the answer. If that leaves no second chair, the lead chair can invite one.
 
 Every answer is kept with the chair and the time, and can be undone, which closes
 the paper again. A chair does not see entries about a paper they have a conflict

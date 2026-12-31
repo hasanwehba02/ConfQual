@@ -63,7 +63,9 @@ async function markConflictsIncomplete(editionId, sheet, rows) {
     await client.query('UPDATE paper SET conflicts_complete = false WHERE edition_id = $1 AND ($2 OR id = ANY($3::int[]))',
         [editionId, rows.some(row => !row.paperId), rows.map(row => row.paperId).filter(Boolean)]);
     await client.query(`INSERT INTO import_unmatched_row (edition_id, paper_id, sheet, row_number, member_number)
-        SELECT $1, x.* FROM unnest($2::int[], $3::text[], $4::int[], $5::text[]) x`,
+        SELECT $1, x.* FROM unnest($2::int[], $3::text[], $4::int[], $5::text[]) x(paper_id, sheet, row_number, member_number)
+        WHERE NOT EXISTS (SELECT 1 FROM import_unmatched_row known WHERE known.edition_id = $1
+            AND (known.paper_id, known.sheet, known.row_number, known.member_number) IS NOT DISTINCT FROM (x.paper_id, x.sheet, x.row_number, x.member_number))`,
     [editionId, rows.map(row => row.paperId ?? null), rows.map(() => sheet), rows.map(row => row.rowNumber),
         rows.map(row => String(row.member ?? '').trim().slice(0, 100) || null)]);
 }

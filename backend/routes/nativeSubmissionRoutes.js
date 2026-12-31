@@ -6,9 +6,9 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates, evaluateTrackPolicy } = require('../services/trackPolicy');
 const { pdfNamesAuthor } = require('../utils/pdfAuthor');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { emailPattern, uuid } = require('../utils/patterns');
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const upload = multer({
     storage: multer.memoryStorage(),
     preservePath: true,
@@ -133,13 +133,9 @@ async function retryRevision(client, submission, request) {
     return receipt;
 }
 
-function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
+function createNativeSubmissionRouter({ readPublishedTrack }) {
     const router = express.Router();
-    router.use((req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    });
+    router.use(requireVerifiedEmail);
 
     router.get('/tracks', asyncHandler(async (req, res) => {
         const { rows } = await db.query(`SELECT p.draft_id, p.name, p.year, t.track, t.version,
@@ -199,8 +195,7 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
             const submission = await lockSubmission(client, req);
             if (submission.author_id !== req.user.sub) throw new NotFoundError('Submission not found');
             const existing = await retryRevision(client, submission, request);
-            const pdfNamesYou = Boolean(policy.template.anonymous && request.file && pdfNamesAuthor(request.file.buffer));
-            if (existing) return { receipt: existing, created: false, pdfNamesYou };
+            if (existing) return { receipt: existing, created: false, anonymous: policy.template.anonymous };
             const [current] = await readRevisions(client, submission.id);
             if ((!created && operation === 'create') || current?.status === 'withdrawn' ||
                 (current?.version ?? 0) !== request.version || policy.version !== submission.policy_version) {
@@ -233,9 +228,10 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
                 AND ($2 = 'withdrawn' OR email <> ALL($3::text[]))`,
             [submission.id, status, metadata.coauthors.map(coauthor => coauthor.email)]);
             const [receipt] = await readRevisions(client, submission.id);
-            return { receipt, created, pdfNamesYou };
+            return { receipt, created, anonymous: policy.template.anonymous };
         });
-        res.status(result.created ? 201 : 200).json({ ...result.receipt, access: 'owner', pdf_names_author: result.pdfNamesYou });
+        const pdfNamesYou = Boolean(result.anonymous && request.file && pdfNamesAuthor(request.file.buffer));
+        res.status(result.created ? 201 : 200).json({ ...result.receipt, access: 'owner', pdf_names_author: pdfNamesYou });
     }
 
     router.post(submissionPath, upload, asyncHandler((req, res) => mutate(req, res, 'create')));

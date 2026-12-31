@@ -1,17 +1,18 @@
 const express = require('express');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
-const { uuid, ownAddresses, personalConflictSql, withNativeChair } = require('../services/nativeAccess');
+const { ownAddresses, personalConflictSql, withNativeChair } = require('../services/nativeAccess');
 const { importedConflict, importedAccountConflict, involvedPerson, withoutIdentity } = require('../services/importedConflict');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { emailPattern, uuid } = require('../utils/patterns');
 
 const path = '/native-chair/:draftId/import-conflicts';
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LIST_LIMIT = 200;
 
 // The imports of the conference's year. The lead chair owns the workspace and sees them all.
 // An assisting chair sees one only after it was tied to this conference by a nomination or by an
 // answer of the lead, because the same workspace may hold another conference of that year.
-// "own" marks what concerns a paper this chair has a conflict with. A row without a paper has none.
+// "own" marks what concerns a paper this chair has a conflict with, and any answer that names them.
 const entriesSql = `WITH ed AS (SELECT e.id FROM conference_draft d JOIN edition e ON (e.workspace_id, e.year) = (d.workspace_id, d.year)
         WHERE d.id = $1 AND (d.lead_user_id = $2
             OR EXISTS (SELECT 1 FROM native_import_continuation c WHERE (c.draft_id, c.edition_id) = (d.id, e.id))
@@ -34,7 +35,7 @@ const entriesSql = `WITH ed AS (SELECT e.id FROM conference_draft d JOIN edition
                 imported.paper_id IN (SELECT paper_id FROM own) AS own
             FROM imported CROSS JOIN LATERAL (SELECT person.* FROM ${involvedPerson('imported')} WHERE ${withoutIdentity}) person) found
         GROUP BY found.id, found.edition_id, found.external_person_id)
-    SELECT entry.*, a.id AS answer_id, a.emails, a.reason, a.answered_by, a.answered_at, a.confirmed_at
+    SELECT entry.*, entry.own OR EXISTS (SELECT 1 FROM ${ownAddresses('$1', '$2', '$3')} mine WHERE mine.address = ANY (a.emails)) AS own, a.id AS answer_id, a.emails, a.reason, a.answered_by, a.answered_at, a.confirmed_at
     FROM entry LEFT JOIN import_conflict_answer a ON a.undone_at IS NULL
         AND (a.row_id = entry.row_id OR a.participant_id = entry.participant_id)
     ORDER BY entry.edition_id, entry.sheet NULLS LAST, entry.row_number, entry.entry_id`;
@@ -44,7 +45,7 @@ function project(row, actor) {
         id: row.entry_id, sheet: row.sheet, row: row.row_number, member: row.member_number, submissions: row.submissions,
         answer: row.answer_id && {
             id: row.answer_id, emails: row.emails, reason: row.reason, answeredAt: row.answered_at, mine: row.answered_by === actor,
-            waiting: !row.emails && !row.confirmed_at
+            waiting: !row.confirmed_at
         }
     };
 }
@@ -54,7 +55,7 @@ function readAnswer(body = {}) {
     if (!Array.isArray(entries) || !entries.length || entries.length > LIST_LIMIT || new Set(entries).size !== entries.length ||
         !entries.every(id => typeof id === 'string')) throw new ValidationError('Choose at least one entry.');
     const text = typeof reason === 'string' ? reason.trim() : '';
-    if (text.length > 1000) throw new ValidationError('Keep the reason under 1,000 characters.');
+    if (text.length > 1000 || text.includes('\0')) throw new ValidationError('Keep the reason under 1,000 characters.');
     if (emails === null) {
         if (!text) throw new ValidationError('Give a reason why nobody is meant.');
         return { entries, emails: null, reason: text };
@@ -68,12 +69,9 @@ function readAnswer(body = {}) {
 
 // Imported conflicts that name nobody. A chair sees where the workbook has the gap, never the
 // paper, its title or a name, and never an entry that concerns a paper they have a conflict with.
-function createImportConflictRouter({ verifiedEmail, requireCreatorMfa }) {
+function createImportConflictRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const chairRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    }];
+    const chairRoute = [requireCreatorMfa, requireVerifiedEmail];
     const readEntries = async (client, req) =>
         (await client.query(entriesSql, [req.params.draftId, req.user.sub, req.verifiedEmail])).rows;
 
@@ -92,7 +90,7 @@ function createImportConflictRouter({ verifiedEmail, requireCreatorMfa }) {
             const rows = await readEntries(client, req);
             const visible = rows.filter(row => !row.own);
             // Unanswered first, then what waits for a second chair.
-            const rank = row => (row.answer_id ? (row.emails || row.confirmed_at ? 2 : 1) : 0);
+            const rank = row => (row.answer_id ? (row.confirmed_at ? 2 : 1) : 0);
             visible.sort((a, b) => rank(a) - rank(b));
             return {
                 entries: visible.slice(0, LIST_LIMIT).map(row => project(row, req.user.sub)),
@@ -129,7 +127,7 @@ function createImportConflictRouter({ verifiedEmail, requireCreatorMfa }) {
     answerRoute('post', '/confirmation', async (client, req, row) => {
         if (row.answered_by === req.user.sub) throw new AppError('A second chair has to confirm this answer.', 403);
         const { rowCount } = await client.query(`UPDATE import_conflict_answer SET confirmed_by = $2, confirmed_at = clock_timestamp()
-            WHERE id = $1 AND emails IS NULL AND confirmed_at IS NULL AND undone_at IS NULL`, [row.answer_id, req.user.sub]);
+            WHERE id = $1 AND confirmed_at IS NULL AND undone_at IS NULL`, [row.answer_id, req.user.sub]);
         if (!rowCount) throw new AppError('This answer needs no confirmation. Reopen this list.', 409);
     });
 

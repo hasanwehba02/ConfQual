@@ -18,8 +18,9 @@ INSERT INTO public.import_unmatched_row (workspace_id, edition_id, paper_id)
     SELECT workspace_id, edition_id, id FROM public.paper WHERE conflicts_complete IS FALSE;
 
 -- A chair's answer to who a row, or a person without an email, stands for. Nothing is changed or
--- removed, only undone, so the table is also the log. Without emails it says "nobody here", and
--- counts only once a second chair has confirmed it.
+-- removed, only undone, so the table is also the log. Without emails it says "nobody here". An
+-- answer counts only once a second chair has confirmed it: otherwise a chair who is meant could
+-- open the paper alone by naming somebody else.
 CREATE TABLE public.import_conflict_answer (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     draft_id UUID REFERENCES public.conference_draft(id) ON DELETE SET NULL,
@@ -39,7 +40,7 @@ CREATE TABLE public.import_conflict_answer (
     CHECK (emails IS NOT NULL OR reason IS NOT NULL),
     CHECK ((confirmed_by IS NULL) = (confirmed_at IS NULL)),
     CHECK ((undone_by IS NULL) = (undone_at IS NULL)),
-    CHECK (confirmed_by IS NULL OR (emails IS NULL AND confirmed_by <> answered_by))
+    CHECK (confirmed_by IS NULL OR confirmed_by <> answered_by)
 );
 CREATE UNIQUE INDEX uq_import_conflict_answer_row ON public.import_conflict_answer (row_id) WHERE undone_at IS NULL;
 CREATE UNIQUE INDEX uq_import_conflict_answer_person ON public.import_conflict_answer (participant_id) WHERE undone_at IS NULL;
@@ -49,7 +50,7 @@ CREATE INDEX idx_import_conflict_answer_edition ON public.import_conflict_answer
 -- The answers that count now.
 CREATE VIEW public.import_conflict_settled WITH (security_invoker = true) AS
     SELECT id, edition_id, row_id, participant_id, emails FROM public.import_conflict_answer
-    WHERE undone_at IS NULL AND (emails IS NOT NULL OR confirmed_at IS NOT NULL);
+    WHERE undone_at IS NULL AND confirmed_at IS NOT NULL;
 
 -- True when nothing the import dropped for this paper is still open. A paper imported before
 -- dropped rows were recorded (NULL) has no list to check, so it stays open.

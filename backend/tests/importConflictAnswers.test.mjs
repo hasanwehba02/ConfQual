@@ -12,6 +12,12 @@ test('chairs answer who an imported conflict without a name belongs to', { skip 
     const answer = (actor, entries, emailList, reason = '') => post(`${url}/answers`, actor, { entries, emails: emailList, reason });
     const confirm = (actor, id) => post(`${url}/answers/${id}/confirmation`, actor);
     const undo = (actor, id) => call(`${url}/answers/${id}`, { actor, method: 'DELETE' });
+    // One chair answers and the other confirms, which is what opens a paper.
+    const settle = async (actor, entries, emailList, reason) => {
+        const second = actor === 'lead' ? 'assistant' : 'lead';
+        assert.equal((await answer(actor, entries, emailList, reason)).status, 204);
+        for (const { id, answer: given } of (await list(second)).entries) if (entries.includes(id)) assert.equal((await confirm(second, given.id)).status, 204);
+    };
     const row = async (paperId, rowNumber, member = '99') => {
         if (paperId) await db.query('UPDATE paper SET conflicts_complete = false WHERE id = $1', [paperId]);
         const { rows: [{ id }] } = await db.query(`INSERT INTO import_unmatched_row (workspace_id, edition_id, paper_id, sheet, row_number, member_number)
@@ -49,6 +55,10 @@ test('chairs answer who an imported conflict without a name belongs to', { skip 
         for (const bad of [[], ['not an address'], undefined, 'x@example.test']) assert.equal((await answer('lead', [entry], bad)).status, 400);
         assert.equal((await answer('lead', ['row-0'], ['x@example.test'])).status, 404);
         assert.equal((await answer('assistant', [entry], [` ${emails.reviewer.toUpperCase()} `])).status, 204);
+        await opened(first, shut);
+        const waiting = (await list()).entries[0].answer;
+        assert.equal((await confirm('assistant', waiting.id)).status, 403, 'one chair alone cannot open the paper with any address');
+        assert.equal((await confirm('lead', waiting.id)).status, 204);
         await opened(first, { ...all, reviewer: false });
         assert.equal((await answer('lead', [entry], ['x@example.test'])).status, 409, 'one answer at a time');
         const { answer: given } = (await list()).entries[0];
@@ -75,21 +85,31 @@ test('chairs answer who an imported conflict without a name belongs to', { skip 
         assert.equal(rows[0].n, 2, 'undone answers stay in the log');
     });
 
-    await t.test('a chair who is named loses the paper and the entry', async () => {
-        assert.equal((await answer('lead', [entry], [emails.assistant])).status, 204);
-        await opened(first, { ...all, assistant: false });
-        const { entries: [{ answer: given }] } = await list();
-        assert.deepEqual(await list('assistant'), { entries: [], more: 0, forOtherChairs: 1 });
-        assert.equal((await undo('assistant', given.id)).status, 404);
-        assert.equal((await undo('lead', given.id)).status, 204);
+    await t.test('a chair who is named loses the entry at once, whether or not the row names a paper', async () => {
+        for (const pick of [() => entry, () => row(null, 5)]) {
+            const id = await pick();
+            assert.equal((await answer('lead', [id], [emails.assistant])).status, 204);
+            const given = (await list()).entries.find(item => item.id === id).answer;
+            assert.ok(!(await list('assistant')).entries.some(item => item.id === id));
+            for (const refused of [await undo('assistant', given.id), await confirm('assistant', given.id), await answer('assistant', [id], ['nobody@example.test'])]) {
+                assert.equal(refused.status, 404);
+            }
+            await opened(first, shut);
+            // Another chair confirms. The named chair stays out and everyone else gets in.
+            await db.query('UPDATE import_conflict_answer SET confirmed_by = gen_random_uuid(), confirmed_at = now() WHERE id = $1', [given.id]);
+            if (id === entry) await opened(first, { ...all, assistant: false });
+            assert.equal((await undo('assistant', given.id)).status, 404);
+            assert.equal((await undo('lead', given.id)).status, 204);
+            await db.query('DELETE FROM import_unmatched_row WHERE edition_id = $1 AND paper_id IS NULL', [edition.id]);
+        }
     });
 
     await t.test('every row has to be answered, including one that could concern any paper', async () => {
         const [second, anywhere] = [await row(paper, 8), await row(null, 9)];
-        assert.equal((await answer('lead', [entry, second], ['x@example.test'])).status, 204);
+        await settle('lead', [entry, second], ['x@example.test']);
         await opened(first, shut);
         assert.deepEqual((await list()).entries[0], { id: anywhere, sheet: 'Conflicts', row: 9, member: '99', submissions: null, answer: null });
-        assert.equal((await answer('lead', [anywhere], [emails.reviewer])).status, 204);
+        await settle('lead', [anywhere], [emails.reviewer]);
         await opened(first, { ...all, reviewer: false });
     });
 
@@ -99,7 +119,7 @@ test('chairs answer who an imported conflict without a name belongs to', { skip 
         const other = await importPaper('Another imported', [unnamed]);
         await link(other, id);
         assert.equal((await assign(id, 'reviewer')).status, 409);
-        assert.equal((await answer('lead', [`person-${unnamed.id}`], [emails.outsider])).status, 204);
+        await settle('lead', [`person-${unnamed.id}`], [emails.outsider]);
         // The row that could concern any paper names the reviewer, so only the other two may be assigned.
         assert.deepEqual([(await assign(id, 'reviewer')).status, (await assign(id, 'outsider')).status, (await assign(id, 'coauthor')).status], [409, 409, 201]);
     });

@@ -37,11 +37,11 @@ export function wireImportConflictsView() {
         }
         for (const { answer, ...entry } of entries.filter(row => row.answer)) {
             const item = el('li');
-            const verdict = answer.emails ? `Named: ${answer.emails.join(', ')}`
-                : answer.waiting ? 'Nobody here. A second chair has to confirm this before the paper opens.' : 'Nobody here, confirmed by a second chair';
+            const verdict = `${answer.emails ? `Named: ${answer.emails.join(', ')}` : 'Nobody is meant'}. ${answer.waiting
+                ? 'A second chair has to confirm this before the paper opens' : 'Confirmed by a second chair'}`;
             item.append(el('p', describe(entry)), el('p', `${verdict} (${answer.mine ? 'you' : 'another chair'}, ${new Date(answer.answeredAt).toLocaleString()})`));
             if (answer.reason) item.append(prose(answer.reason));
-            if (answer.waiting && !answer.mine) item.append(actionButton('Confirm nobody', () => void run(async () => {
+            if (answer.waiting && !answer.mine) item.append(actionButton('Confirm', () => void run(async () => {
                 await send(`${base()}/answers/${answer.id}/confirmation`, 'POST');
                 await load('Confirmed.');
             })));
@@ -72,7 +72,7 @@ export function wireImportConflictsView() {
             const entries = [...openList.querySelectorAll('input:checked')].map(box => box.value);
             const emails = nobody ? null : form.elements.emails.value.split(/[\s,;]+/).filter(Boolean);
             await send(`${base()}/answers`, 'POST', { entries, emails, reason: form.elements.reason.value });
-            await load(nobody ? 'Saved. A second chair has to confirm it.' : 'Saved.');
+            await load('Saved. A second chair has to confirm it before the paper opens.');
         });
     });
 }

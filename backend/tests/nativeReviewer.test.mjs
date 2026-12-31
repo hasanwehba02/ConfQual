@@ -481,6 +481,9 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
             JOIN researcher r ON r.id = p.researcher_id WHERE p.edition_id = $1 AND p.external_person_id < 3 ORDER BY 1`, [edition.id]);
         assert.deepEqual(people, [{ number: 1, email: 'sam@example.test' }, { number: 2, email: null }], 'a namesake keeps no borrowed email');
 
+        await db.withWorkspace(workspace, () => workbookReader.runWithFileContext(null, () => importConflicts(edition), workbook));
+        assert.equal((await db.query('SELECT 1 FROM import_unmatched_row WHERE edition_id = $1', [edition.id])).rowCount, 3, 'reading the same rows again adds nothing');
+
         // A row without a valid submission number could concern any paper.
         for (const [sheet, row, run] of [['Conflicts', [1, null], importConflicts], ['Conflicts', [1, '#1'], importConflicts],
             ['Authors', ['#1', 'Sam', 'Same', 'sam@example.test', '', '', 1], importAuthors]]) {
