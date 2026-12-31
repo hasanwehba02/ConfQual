@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { processUpload, previewUpload, saveImportMapping } = require('../controllers/analyticsController');
+const { processUpload, previewUpload, saveImportMapping } = require('../controllers/importController');
 const { errorHandler } = require('../middleware/errorHandler');
 
 async function expectRemoved(filePath) {

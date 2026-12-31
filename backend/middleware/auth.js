@@ -151,22 +151,20 @@ function createPrivilegedMfaMiddleware(
     };
 }
 
-function requireTrustedSetup(req, res, next) {
-    if (req.authUser?.app_metadata?.confqual_access_approved !== true) {
-        return res.status(403).json({
-            error: 'Workspace access is waiting for operator approval',
-            code: 'access_pending'
-        });
-    }
-    next();
+// The signed-in account, for the history of alerts and rules. Null when it has no account ID.
+function auditActorId(req) {
+    const value = req.user?.sub || req.authUser?.id;
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''))
+        ? value
+        : null;
 }
 
 module.exports = {
+    auditActorId,
     createAuthMiddleware,
     getRole,
     hasVerifiedTotp,
     requireAuth,
     requireRole,
-    createPrivilegedMfaMiddleware,
-    requireTrustedSetup
+    createPrivilegedMfaMiddleware
 };

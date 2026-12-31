@@ -1,23 +1,21 @@
 const express = require('express');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
+const { NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
 const { reviewLoad, canTakeMore } = require('../services/nativeReview');
-const { uuid, conflictSql, withNativeChair } = require('../services/nativeAccess');
+const { conflictSql, withNativeChair } = require('../services/nativeAccess');
 const { refuseTrackConflict } = require('../services/nativeDecisions');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const bids = ['want', 'can', 'avoid'];
 const latestStatus = `(SELECT status FROM native_submission_revision WHERE submission_id = s.id ORDER BY version DESC LIMIT 1)`;
 
 // Availability, capacity, expertise, and bids. Only the reviewer and unconflicted chairs see them.
-function createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeReviewerPoolRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const protectedRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    }];
+    const protectedRoute = [requireCreatorMfa, requireVerifiedEmail];
 
     async function withAppointment(req, callback) {
         const { draftId, track } = req.params;

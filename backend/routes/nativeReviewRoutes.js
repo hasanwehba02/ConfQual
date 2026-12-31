@@ -5,8 +5,10 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
 const { reviewForm, readAnswers, readHintRules, reviewProgressJoin } = require('../services/nativeReview');
-const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
+const { conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
 const { refuseTrackConflict, stageWindow } = require('../services/nativeDecisions');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const unavailable = 'Review assignment unavailable.';
 const answerNames = reviewForm.fields.map(field => field.name);
@@ -47,13 +49,9 @@ async function writeReview(req, callback) {
     });
 }
 
-function createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeReviewRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const protectedRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    }];
+    const protectedRoute = [requireCreatorMfa, requireVerifiedEmail];
 
     router.route('/native-reviewers/:draftId/assignments/:submissionId/review')
         .get(...protectedRoute, asyncHandler(async (req, res) => {

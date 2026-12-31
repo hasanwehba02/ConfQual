@@ -4,15 +4,16 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
-const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
+const { conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
 const { ownReviewPendingSql, refuseTrackConflict } = require('../services/nativeDecisions');
 const {
     delegations, usable, ineligible, helpsAnother, subreviewerAccess, delegationStatus, holdForNewReader
 } = require('../services/nativeDelegation');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { emailPattern, uuid } = require('../utils/patterns');
 
 const activationProofService = createActivationProofService();
 const scopeKind = 'native_review_delegation';
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const notFound = 'Delegation not found.';
 const paperUnavailable = 'This paper is not available to you.';
 const maxText = 20000;
@@ -46,12 +47,9 @@ async function requireRoom(client, policy, { assignmentId, delegationId = null, 
     }
 }
 
-function createNativeDelegationRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeDelegationRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const verifiedRoute = [(req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    }];
+    const verifiedRoute = [requireVerifiedEmail];
     const protectedRoute = [requireCreatorMfa, ...verifiedRoute];
     router.param('delegationId', (_req, _res, next, id) => next(uuid.test(id) ? undefined : new NotFoundError(notFound)));
 

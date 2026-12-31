@@ -5,7 +5,9 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { evaluateTrackPolicy } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleChairInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { uuid, conflictSql } = require('../services/nativeAccess');
+const { conflictSql } = require('../services/nativeAccess');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const activationProofService = createActivationProofService();
 const unavailable = 'Submission unavailable. If a chair has a conflict, appoint an eligible chair.';
@@ -19,14 +21,9 @@ const projection = `s.id, s.draft_id, s.track, s.policy_version, r.version, r.st
     CASE WHEN t.template->>'anonymous' = 'false' THEN r.coauthors END AS coauthors,
     ${conflictSql('s')} AS conflicted`;
 
-function createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }) {
+function createNativeChairRouter({ requireCreatorMfa, withOwnedDraft, readPublication }) {
     const router = express.Router();
-    function requireEmail(req, _res, next) {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    }
-    const chairAuth = [requireCreatorMfa, requireEmail];
+    const chairAuth = [requireCreatorMfa, requireVerifiedEmail];
     const invitations = '/drafts/:draftId/chair-invitations';
     const submissions = '/native-chair/:draftId/submissions';
     const item = `${submissions}/:submissionId`;

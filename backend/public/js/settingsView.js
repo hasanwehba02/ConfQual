@@ -2,16 +2,7 @@ import { state } from './state.js';
 import { loadDashboardData } from './dashboardView.js';
 import { saveNote } from './api.js';
 import { announce } from './a11y.js';
-
-function escapeHtml(str) {
-    if (!str) return '';
-    return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
+import { escapeHtml } from './utils.js';
 
 export function wireSettingsView() {
     const settingsBtn = document.getElementById('open-settings-btn') || document.getElementById('settings-btn');

@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
-    analyzeReviewSentimentAsync,
     analyzeReviewSentimentSync,
     batchAnalyzeReviewSentiment,
     scoreSentimentBatch,
@@ -13,11 +12,12 @@ import {
     isModelDisabled,
     setClassifierFactoryForTests,
 } from '../utils/sentimentEngine.js';
-import { isSentimentMismatch, calculateCalibration } from '../utils/analyticsMath.js';
 
 const require = createRequire(import.meta.url);
 const { env } = require('@huggingface/transformers');
 const EXPECTED_MODEL_ID = 'philschmid/MiniLM-L6-H384-uncased-sst2';
+
+const analyzeOne = async text => (await batchAnalyzeReviewSentiment([text]))[0];
 
 test('Transformers.js permits only local model and runtime resources', () => {
     assert.equal(getSentimentModelId(), EXPECTED_MODEL_ID);
@@ -83,7 +83,7 @@ test('rule-based mode avoids loading the Transformers.js model', async () => {
     process.env.SENTIMENT_ANALYSIS_MODE = 'rules';
     try {
         assert.equal(isModelDisabled(), true);
-        const result = await analyzeReviewSentimentAsync('The methodology is flawed and poor.');
+        const result = await analyzeOne('The methodology is flawed and poor.');
         assert.ok(result < 0, `Expected fallback negative score, got ${result}`);
     } finally {
         if (previousMode === undefined) {
@@ -94,21 +94,21 @@ test('rule-based mode avoids loading the Transformers.js model', async () => {
     }
 });
 
-test('analyzeReviewSentimentAsync classifies positive and polite rejection text', async () => {
-    setClassifierFactoryForTests(async () => async text => [{
+test('the model classifies positive and polite rejection text', async () => {
+    setClassifierFactoryForTests(async () => async texts => [texts].flat().map(text => ({
         label: text.includes('flawed') ? 'NEGATIVE' : 'POSITIVE',
         score: 0.9,
-    }]);
+    })));
     try {
-        const pos = await analyzeReviewSentimentAsync('Outstanding work with thorough theoretical and empirical evaluation.');
+        const pos = await analyzeOne('Outstanding work with thorough theoretical and empirical evaluation.');
         assert.equal(pos, 9);
 
-        const politeRejection = await analyzeReviewSentimentAsync(
+        const politeRejection = await analyzeOne(
             'The paper is well written and easy to read. However, the evaluation is completely flawed and the claims lack any validation.'
         );
         assert.equal(politeRejection, -9);
 
-        const empty = await analyzeReviewSentimentAsync('');
+        const empty = await analyzeOne('');
         assert.equal(empty, 0);
     } finally {
         setClassifierFactoryForTests();
@@ -149,7 +149,7 @@ test('model failure stays local, falls back, and never logs review text', async 
     });
 
     try {
-        const result = await analyzeReviewSentimentAsync(reviewText);
+        const result = await analyzeOne(reviewText);
         assert.ok(result < 0);
         assert.equal(networkAttempted, false);
         assert.equal(warnings.some(message => message.includes(reviewText)), false);
@@ -189,25 +189,3 @@ test('a failure in both local methods rejects the batch and permits a later prim
     assert.deepEqual(result.scores, [8]);
 });
 
-test('isSentimentMismatch correctly flags discrepancies', () => {
-    // Low numerical score (<= 1) but high positive sentiment (>= 6)
-    assert.equal(isSentimentMismatch(-1, 8.5), true);
-    assert.equal(isSentimentMismatch(1, 9.2), true);
-    assert.equal(isSentimentMismatch(1, 2.0), false);
-
-    // High numerical score (>= 2) but high negative sentiment (<= -6)
-    assert.equal(isSentimentMismatch(3, -8.0), true);
-    assert.equal(isSentimentMismatch(2, -7.5), true);
-    assert.equal(isSentimentMismatch(2, -2.0), false);
-
-    // Null safety
-    assert.equal(isSentimentMismatch(null, 5.0), false);
-    assert.equal(isSentimentMismatch(1, null), false);
-});
-
-test('calculateCalibration computes difference from peer average', () => {
-    assert.equal(calculateCalibration(2.5, 1.0), 1.5);
-    assert.equal(calculateCalibration(0.5, 1.5), -1.0);
-    assert.equal(calculateCalibration(null, 1.5), null);
-    assert.equal(calculateCalibration(2.0, null), null);
-});

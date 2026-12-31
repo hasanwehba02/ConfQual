@@ -75,8 +75,6 @@ describe('Analytics query layer (schema/wiring smoke)', () => {
     });
 
     test('getPaperDebates returns an array', async (t) => { if (guard(t)) return; assert.ok(Array.isArray(await pq.getPaperDebates(editionId))); });
-    test('getPapersViewList returns an array', async (t) => { if (guard(t)) return; assert.ok(Array.isArray(await pq.getPapersViewList({}, editionId))); });
-    test('getPapersList returns paginated items', async (t) => { if (guard(t)) return; const r = await pq.getPapersList({}, editionId); assert.ok(r && Array.isArray(r.items), 'items array'); assert.equal(typeof r.total, 'number'); });
     test('getTopPapers returns an array', async (t) => { if (guard(t)) return; assert.ok(Array.isArray(await pq.getTopPapers(editionId, 5))); });
     test('getSubmissions returns an array', async (t) => { if (guard(t)) return; assert.ok(Array.isArray(await pq.getSubmissions({ conferenceId: editionId }))); });
 

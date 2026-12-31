@@ -3,9 +3,11 @@ const express = require('express');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError } = require('../utils/appError');
-const { uuid, conflictSql, importBlockSql, withNativeChair } = require('../services/nativeAccess');
+const { conflictSql, importBlockSql, withNativeChair } = require('../services/nativeAccess');
 const { ownReviewPending } = require('../services/nativeDecisions');
 const { eligibleSql, publicView, publishedSql, readPublishedProgram } = require('../services/nativeProgram');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const latest = `JOIN LATERAL (SELECT * FROM native_submission_revision
     WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) r ON true`;
@@ -198,12 +200,9 @@ async function refuseOnHold(client, filter, id, actor) {
     if (rowCount) throw new AppError('This would change the place of a paper on hold. If you still have reviews to submit, submit them first. Otherwise its imported record has to be checked: ask your operator.', 409);
 }
 
-function createNativeProgramRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeProgramRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const verifiedRoute = (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    };
+    const verifiedRoute = requireVerifiedEmail;
     const chairRoute = [requireCreatorMfa, verifiedRoute];
     const program = '/native-chair/:draftId/program';
 

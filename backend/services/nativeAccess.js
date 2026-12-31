@@ -1,8 +1,8 @@
 const db = require('../config/database');
 const { AppError, NotFoundError } = require('../utils/appError');
 const { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified, importedWithoutAuthors, importedIdentities } = require('./importedConflict');
+const { uuid } = require('../utils/patterns');
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Every way an account proves in a conference that it owns an address: accepting an invitation,
 // submitting a paper, joining one as coauthor, helping review one, registering to attend, or
@@ -192,6 +192,6 @@ async function requireAssignable(client, req, submissionIds) {
 }
 
 module.exports = {
-    uuid, ownAddresses, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
+    ownAddresses, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
     conflictPairsSql, importBlocked, recordChairAddress, withNativeChair, requireReviewerAssignment, requireAssignable
 };

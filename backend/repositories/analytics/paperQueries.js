@@ -1,96 +1,6 @@
 const client = require("../../config/database");
 const { resolveEditionId, getAnonymizationSettings, maskNames } = require("./helpers");
 
-async function getPapersList(filters = {}, editionId = null) {
-    const eid = await resolveEditionId(editionId || filters);
-    const {
-        page = 1,
-        limit = 50,
-        decision,
-        hasConflict,
-        sortBy = 'p.external_submission_id',
-        sortOrder = 'ASC'
-    } = filters;
-
-    const offset = (page - 1) * limit;
-    const values = [eid];
-    let paramIndex = 2;
-
-    let whereClause = `WHERE p.is_deleted = false AND p.edition_id = $1`;
-
-    if (decision) {
-        whereClause += ` AND p.decision_category = $${paramIndex}`;
-        values.push(decision);
-        paramIndex++;
-    }
-
-    if (hasConflict === 'true') {
-        whereClause += ` AND EXISTS (SELECT 1 FROM conflict c WHERE c.paper_id = p.id)`;
-    } else if (hasConflict === 'false') {
-        whereClause += ` AND NOT EXISTS (SELECT 1 FROM conflict c WHERE c.paper_id = p.id)`;
-    }
-
-    // Dynamic sorting
-    const allowedSortColumns = {
-        'id': 'p.id',
-        'external_submission_id': 'p.external_submission_id',
-        'title': 'p.title',
-        'decision': 'p.decision_category',
-        'avg_score': 'avg_score',
-        'review_count': 'review_count'
-    };
-
-    const sortCol = allowedSortColumns[sortBy] || 'p.external_submission_id';
-    const sortDir = sortOrder.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-
-    // Count query
-    const countQuery = `
-        SELECT COUNT(*) as total
-        FROM paper p
-        ${whereClause}
-    `;
-
-    // Data query with aggregated reviews and authors
-    const dataQuery = `
-        SELECT
-            p.id,
-            p.external_submission_id,
-            p.title,
-            p.decision_category as decision,
-            COUNT(DISTINCT r.id) as review_count,
-            ROUND(AVG(r.total_score), 2) as avg_score,
-            (SELECT COUNT(*) FROM conflict c WHERE c.paper_id = p.id) as conflict_count,
-            (SELECT COUNT(*) FROM comment c WHERE c.paper_id = p.id) as comment_count,
-            EXISTS(SELECT 1 FROM meta_review mr WHERE mr.paper_id = p.id) as has_metareview,
-            (
-                SELECT STRING_AGG(t.name, ', ')
-                FROM paper_topic pt
-                JOIN topic t ON pt.topic_id = t.id
-                WHERE pt.paper_id = p.id
-            ) as topics
-        FROM paper p
-        LEFT JOIN review r ON r.paper_id = p.id AND r.is_superseded = false
-        ${whereClause}
-        GROUP BY p.id
-        ORDER BY ${sortCol} ${sortDir}
-        LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
-    `;
-
-    values.push(limit, offset);
-
-    const [countRes, dataRes] = await Promise.all([
-        client.query(countQuery, values.slice(0, paramIndex - 1)),
-        client.query(dataQuery, values)
-    ]);
-
-    return {
-        total: parseInt(countRes.rows[0].total),
-        page: parseInt(page),
-        limit: parseInt(limit),
-        items: dataRes.rows
-    };
-}
-
 function buildNormalizationCTEs() {
     return `
         ReviewerStats AS (
@@ -269,153 +179,6 @@ async function updatePaperDecision(paperId, decisionCategory) {
     return result.rows[0] || null;
 }
 
-async function getPapersViewList(params = {}, editionId = null) {
-    const eid = await resolveEditionId(editionId || params);
-    const {
-        sort = 'submission',
-        order = 'asc',
-        limit = 50,
-        offset = 0,
-        search = '',
-        filter_spread = false,
-        filter_reviews = false,
-        filter_conflict = false,
-        filter_metareview = false,
-        filter_discussion = false,
-        filter_outlier = false,
-        filter_author_bias = false,
-        filter_single_perspective = false,
-        filter_uncalibrated = false,
-        hide_desk_no_decision = false,
-    } = params;
-
-    const values = [eid];
-    let paramIdx = 2;
-
-    const conditions = [];
-    if (search) {
-        conditions.push(`(p.title ILIKE $${paramIdx} OR CAST(p.external_submission_id AS TEXT) ILIKE $${paramIdx})`);
-        values.push(`%${search}%`);
-        paramIdx++;
-    }
-
-    const havingConditions = [];
-    if (filter_spread) {
-        havingConditions.push(`(MAX(rv.total_score) - MIN(rv.total_score)) >= 1.5`);
-    }
-    if (filter_reviews) {
-        havingConditions.push(`COUNT(DISTINCT rv.id) < 3`);
-    }
-    if (filter_conflict) {
-        havingConditions.push(`EXISTS (SELECT 1 FROM conflict c WHERE c.paper_id = p.id)`);
-    }
-    if (filter_metareview) {
-        havingConditions.push(`NOT EXISTS (SELECT 1 FROM meta_review mr WHERE mr.paper_id = p.id)`);
-    }
-    if (filter_discussion) {
-        havingConditions.push(`(MAX(rv.total_score) - MIN(rv.total_score)) >= 1.5 AND (SELECT COUNT(*) FROM comment cm WHERE cm.paper_id = p.id) = 0`);
-    }
-    if (filter_outlier) {
-        havingConditions.push(`EXISTS (
-            SELECT 1 FROM review r_sub
-            WHERE r_sub.paper_id = p.id AND r_sub.is_superseded = false
-            AND ABS(r_sub.total_score - (
-                SELECT AVG(r_other.total_score) FROM review r_other
-                WHERE r_other.paper_id = p.id AND r_other.id != r_sub.id AND r_other.is_superseded = false
-            )) >= 2.0
-        )`);
-    }
-    if (filter_author_bias) {
-        havingConditions.push(`EXISTS (
-            SELECT 1 FROM paper_author_new pa
-            JOIN participant p_author ON p_author.id = pa.participant_id
-            WHERE pa.paper_id = p.id
-            AND EXISTS (
-                SELECT 1 FROM person_conflict pc
-                WHERE (pc.person1_id = p_author.researcher_id OR pc.person2_id = p_author.researcher_id)
-            )
-        )`);
-    }
-    if (filter_single_perspective) {
-        havingConditions.push(`(
-            SELECT COUNT(DISTINCT res.country)
-            FROM review r_sub
-            JOIN participant pt_sub ON r_sub.participant_id = pt_sub.id
-            JOIN researcher res ON res.id = pt_sub.researcher_id
-            WHERE r_sub.paper_id = p.id AND r_sub.is_superseded = false AND res.country IS NOT NULL AND res.country != ''
-        ) = 1 AND COUNT(DISTINCT rv.id) >= 2`);
-    }
-    if (filter_uncalibrated) {
-        havingConditions.push(`EXISTS (
-            SELECT 1 FROM review r_sub
-            JOIN NormalizedReviews nr_sub ON nr_sub.review_id = r_sub.id
-            WHERE r_sub.paper_id = p.id AND r_sub.is_superseded = false
-            AND ABS(r_sub.total_score - nr_sub.normalized_score) >= 1.0
-        )`);
-    }
-
-    const sortMap = {
-        submission: 'p.external_submission_id',
-        title: 'p.title',
-        authors: 'authors',
-        avg_score: 'avg_score',
-        normalized_avg: 'normalized_avg',
-        review_count: 'review_count',
-        assignment_count: 'assignment_count',
-        spread: 'spread',
-        decision: 'p.decision_category'
-    };
-    const sortField = sortMap[sort] || 'p.external_submission_id';
-    const sortDirection = (order && order.toLowerCase() === 'desc') ? 'DESC' : 'ASC';
-    const orderClause = `ORDER BY ${sortField} ${sortDirection} NULLS LAST`;
-
-    const limitClause = limit ? `LIMIT $${paramIdx++}` : '';
-    if (limit) values.push(limit);
-    const offsetClause = offset ? `OFFSET $${paramIdx}` : '';
-    if (offset) values.push(offset);
-
-    const whereExtra = conditions.length > 0 ? `AND ${conditions.join(' AND ')}` : '';
-    const havingClause = havingConditions.length > 0 ? `HAVING ${havingConditions.join(' AND ')}` : '';
-
-    const excludeDeskNoDecision = hide_desk_no_decision
-        ? `AND p.decision_category NOT IN ('desk_reject', 'no_decision', 'withdrawn')`
-        : '';
-
-    const query = `
-        WITH ${buildNormalizationCTEs()}
-        SELECT
-            p.id,
-            p.external_submission_id,
-            p.title,
-            p.decision_category as decision_category,
-            COUNT(DISTINCT a.id) as assignment_count,
-            COUNT(DISTINCT rv.id) as review_count,
-            ROUND(AVG(rv.total_score), 2) as avg_score,
-            ROUND(AVG(nr.normalized_score), 2) as normalized_avg,
-            (MAX(rv.total_score) - MIN(rv.total_score)) as spread,
-            (
-                SELECT STRING_AGG(CONCAT(res.first_name, ' ', res.last_name), ', ')
-                FROM paper_author_new pa
-                JOIN participant pt ON pa.participant_id = pt.id
-                JOIN researcher res ON res.id = pt.researcher_id
-                WHERE pa.paper_id = p.id
-            ) as authors
-        FROM paper p
-        LEFT JOIN assignment a ON a.paper_id = p.id
-        LEFT JOIN review rv ON p.id = rv.paper_id AND rv.is_superseded = false
-        LEFT JOIN NormalizedReviews nr ON nr.review_id = rv.id
-        WHERE p.is_deleted = false AND p.edition_id = $1
-        ${excludeDeskNoDecision}
-        ${whereExtra}
-        GROUP BY p.id
-        ${havingClause}
-        ${orderClause}
-        ${limitClause} ${offsetClause}
-    `;
-    const result = await client.query(query, values);
-    return result.rows;
-}
-
 async function getPaperDetails(externalSubmissionId, editionId = null) {
     const eid = await resolveEditionId(editionId);
     const settings = await getAnonymizationSettings(eid);
@@ -493,13 +256,23 @@ async function getPaperDetails(externalSubmissionId, editionId = null) {
     return paper;
 }
 
+// Extra workbook columns. Fields meant for chairs only, and any field of an anonymized workspace, stay out.
+async function getCustomFields(editionId, forChairs) {
+    const { rows } = await client.query(
+        `SELECT name, type, visibility, paper_values
+         FROM submission_custom_field f
+         WHERE edition_id = $1 AND (visibility = 'workspace' OR $2)
+           AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.workspace_id = f.workspace_id AND s.is_anonymized)
+         ORDER BY name`, [editionId, forChairs]);
+    return rows;
+}
+
 module.exports = {
-    getPapersList,
+    getCustomFields,
     getPaperDebates,
     getSubmissions,
     getTopPapers,
     updatePaperDecision,
-    getPapersViewList,
     getPaperDetails,
     getPaperCoverageStats
 };

@@ -2,9 +2,11 @@ const express = require('express');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
-const { uuid, personalConflictSql, importBlockSql, importPendingSql, conflictPairsSql, withNativeChair, requireAssignable } = require('../services/nativeAccess');
+const { personalConflictSql, importBlockSql, importPendingSql, conflictPairsSql, withNativeChair, requireAssignable } = require('../services/nativeAccess');
 const { couldReadReviewsSql, ownReviewPending } = require('../services/nativeDecisions');
 const { suggestAssignments } = require('../services/reviewerSuggestions');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const submitted = `(SELECT h.status FROM native_submission_revision h WHERE h.submission_id = s.id ORDER BY h.version DESC LIMIT 1) = 'submitted'`;
 // Every address the reviewer accepted an invitation with counts, as in the manual assignment, and a
@@ -15,12 +17,9 @@ const loadSql = (only = 'true') => `(SELECT count(*)::int FROM native_review_ass
     WHERE a.appointment_id = p.id AND a.revoked_at IS NULL AND ${submitted} AND ${only})`;
 
 // Assignment assistance (P6-06). Nothing is assigned until a chair confirms a list.
-function createNativeSuggestionRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeSuggestionRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const chairRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    }];
+    const chairRoute = [requireCreatorMfa, requireVerifiedEmail];
     const path = '/native-chair/:draftId/reviewers/:track/suggestions';
 
     // A reviewer's workload could show a chair who reviews a paper they have a conflict with.

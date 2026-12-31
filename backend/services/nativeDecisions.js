@@ -1,7 +1,8 @@
 const { createHash } = require('node:crypto');
 const { AppError, NotFoundError } = require('../utils/appError');
-const { uuid, conflictSql, personalConflictSql, confirmedConflictSql } = require('./nativeAccess');
+const { conflictSql, personalConflictSql, confirmedConflictSql } = require('./nativeAccess');
 const { renderNotification } = require('./notificationTemplates');
+const { uuid } = require('../utils/patterns');
 
 const appointChair = 'If there is no other eligible chair, the lead chair can invite an assisting chair in Conference setup.';
 const unavailable = `Paper unavailable. If you have a conflict, leave the decision to another eligible chair. ${appointChair}`;
