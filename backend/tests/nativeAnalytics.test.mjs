@@ -53,7 +53,7 @@ test('who can read the analytics of a conference run here', { skip }, async t =>
             FROM paper p JOIN review v ON v.paper_id = p.id JOIN participant r ON r.id = v.participant_id WHERE p.edition_id = $1 LIMIT 1`, [edition]);
         const scope = `conferenceId=${edition}`;
         return Promise.all(['/conferences', '/comparison', ...['dashboard', 'alerts', 'papers', 'reviewers', 'submissions', 'system-analytics', 'quality-profile', 'reviewer-quality', 'paper-debates',
-            'expertise-match', 'conference-health', 'late-submissions', 'papers/1', `reviewers/${row.person}`, 'action-queue', 'configuration', 'alert-rules', 'local-sentiment',
+            'expertise-match', 'conference-health', 'papers/1', `reviewers/${row.person}`, 'action-queue', 'configuration', 'alert-rules', 'local-sentiment',
             'paper-custom-fields'].map(name => `/${name}?${scope}`), `/reviewers/${row.person}`, `/notes?editionId=${edition}`, `/notes?paperId=${row.paper}`,
             // A PDF, which only the chairs would get.
             ...(['lead', 'assistant'].includes(actor) ? [] : [`/reviewers/${row.person}/report`, `/reviewers/${row.person}/report?${scope}`])]

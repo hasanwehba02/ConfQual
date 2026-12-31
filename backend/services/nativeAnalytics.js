@@ -4,7 +4,9 @@ const runImporter = require('../importer/runImporter');
 const { runWithFileContext } = require('../importer/workbookReader');
 const { AppError } = require('../utils/appError');
 const { headers } = require('../utils/sampleWorkbook');
-const { uuid, conflictSql, conflictPairsSql } = require('./nativeAccess');
+const { conflictSql, conflictPairsSql } = require('./nativeAccess');
+const { verifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 const { ownReviewPending } = require('./nativeDecisions');
 
 // Conferences run in ConfQual use the analytics of imported ones: their records are written as the
@@ -19,15 +21,13 @@ const closedTo = (account, email) => `(${conflictSql('s', account, email)} OR ${
 // inside the workspace scope, before anything reads analytics.
 async function hideNativeEditions(req, _res, next) {
     try {
-        const user = req.authUser;
-        const email = user?.email_confirmed_at && typeof user.email === 'string' ? user.email.trim().toLowerCase() : null;
         const { rows } = await db.queryUnscoped(`SELECT e.id FROM edition e JOIN conference_draft d ON d.id = e.native_draft_id
             WHERE e.workspace_id = $1 AND ($3::text IS NOT NULL
                 AND EXISTS (SELECT 1 FROM workspace_member m WHERE m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin')
                 AND (d.lead_user_id = $2 OR EXISTS (SELECT 1 FROM native_chair_invitation i
                     WHERE i.draft_id = d.id AND i.accepted_by = $2 AND i.status = 'accepted'))
                 AND NOT EXISTS (SELECT 1 FROM paper shown JOIN native_submission s ON s.id = shown.native_submission_id
-                    WHERE shown.edition_id = e.id AND ${closedTo('$2', '$3')})) IS NOT TRUE`, [db.getWorkspaceId(), uuid.test(req.user?.sub) ? req.user.sub : null, email]);
+                    WHERE shown.edition_id = e.id AND ${closedTo('$2', '$3')})) IS NOT TRUE`, [db.getWorkspaceId(), uuid.test(req.user?.sub) ? req.user.sub : null, verifiedEmail(req.authUser)]);
         return rows.length ? db.withHiddenEditions(rows.map(row => row.id), () => next()) : next();
     } catch (error) {
         return next(error);

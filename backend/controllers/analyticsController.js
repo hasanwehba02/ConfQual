@@ -62,10 +62,6 @@ const getPaperCustomFields = asyncHandler(async (req, res) => {
     res.json({ fields });
 });
 
-const getLateSubmissions = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getLateSubmissions(req.query.conferenceId));
-});
-
 const getReviewers = asyncHandler(async (req, res) => {
     res.json(await analyticsService.getReviewers(await scopedQuery(req)));
 });
@@ -203,7 +199,6 @@ module.exports = {
     getAlerts,
     getPapers,
     getPaperCustomFields,
-    getLateSubmissions,
     getReviewers,
     getSubmissions,
     getSystemAnalytics,

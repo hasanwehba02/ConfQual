@@ -5,7 +5,7 @@ import { announce } from './a11y.js';
 import { escapeHtml } from './utils.js';
 
 export function wireSettingsView() {
-    const settingsBtn = document.getElementById('open-settings-btn') || document.getElementById('settings-btn');
+    const settingsBtn = document.getElementById('settings-btn');
     const settingsDrawer = document.getElementById('settings-drawer');
     const closeSettingsDrawer = document.getElementById('close-settings-drawer');
     const settingsForm = document.getElementById('settings-form');

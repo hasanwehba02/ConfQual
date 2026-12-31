@@ -426,7 +426,11 @@ Everything below is under `/conference-access`, in `backend/routes/`:
 
 | Router | Purpose |
 | :--- | :--- |
-| `conferenceAccessRoutes` | Conference list, members and invitations, lead-chair claim, shared editions, imports and action queue, conference setup, track policies, rehearsal, publication, author invitations; mounts the routers below |
+| `conferenceAccessRoutes` | Conference list and the shared second-factor rule; mounts the routers below |
+| `conferenceDraftRoutes` | Conference setup, track policies, rehearsal, publication, author invitations |
+| `conferenceMemberRoutes` | Lead-chair claim, members and invitations of an imported conference |
+| `importedConferenceRoutes` | Shared editions, their papers, imports and action queue |
+| `importConflictRoutes` | Imported rows that name nobody: list, answer, confirm, undo |
 | `importReadinessRoutes`, `importContinuationRoutes` | What an imported edition lacks; nominate, claim, confirm, revoke |
 | `nativeSubmissionRoutes` (`/native-author`) | Tracks, submissions, revisions, files, coauthor claims |
 | `nativeDeadlineRoutes` | Submission deadline extensions |
@@ -442,6 +446,8 @@ Everything below is under `/conference-access`, in `backend/routes/`:
 | `nativeOperationsRoutes` | Camera-ready files and registration |
 | `nativeRecordsRoutes` | Show in analytics, archive, reopen, export |
 
+**Where code belongs.** Analytics and imports go from a route to a controller (`analytics`, `import`, `alert`, `note`), then to services and repositories; only repositories hold SQL. The conference routes hold their own SQL, because each one checks the grant, takes its locks and writes in one transaction, and splitting that would hide the order that keeps it safe. A rule that more than one of them needs lives once in a service: access and conflicts in `nativeAccess` and `importedConflict`, the draft and its owner in `conferenceDraft`, decisions in `nativeDecisions`. Shared request checks are in `middleware/` (`verifiedEmail`, `auth`), shared patterns in `utils/patterns`.
+
 Outside `/api`: `GET /health` and `GET /import-formats`.
 
 ---
@@ -452,11 +458,11 @@ The frontend is plain ES modules served from `backend/public/`, with no build st
 
 | Area | Modules in `backend/public/js/` |
 | :--- | :--- |
-| Sign-in | `auth`, `login`, `mfa`, `forgotPassword`, `resetPassword`, `recovery.mjs` |
+| Sign-in | `auth`, `login`, `aiUsePolicy`, `mfa`, `forgotPassword`, `resetPassword`, `recovery.mjs` |
 | Analytics | `dashboardView`, `papersView`, `reviewersView`, `submissionsView`, `comparisonView`, `tables`, `charts`, `drawers`, `renderers`, `projector`, `sentimentView` |
 | Import and settings | `uploadView`, `settingsView`, `conferences`, `csvExport`, `emailDrafts.mjs` |
-| Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `membersView`, `sharedConferences`, `supportPortal` |
-| Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
+| Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `importConflictsView`, `membersView`, `sharedConferences`, `supportPortal` |
+| Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `reviewHints`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
 
 The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application sends nothing. The screens are written to be usable with a keyboard and assistive tools.
 

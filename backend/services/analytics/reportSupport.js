@@ -21,8 +21,4 @@ async function getSubmissions(options = {}) {
     return { items: submissions, totalCount };
 }
 
-async function getLateSubmissions() {
-    return [];
-}
-
-module.exports = { getPapers, getReviewers, getSubmissions, getLateSubmissions };
+module.exports = { getPapers, getReviewers, getSubmissions };
