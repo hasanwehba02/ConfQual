@@ -8,6 +8,7 @@ const { staleChairInvitation, staleInvitationError } = require('../services/stal
 const { conflictSql } = require('../services/nativeAccess');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { uuid } = require('../utils/patterns');
+const { readPublication, withOwnedDraft } = require('../services/conferenceDraft');
 
 const activationProofService = createActivationProofService();
 const unavailable = 'Submission unavailable. If a chair has a conflict, appoint an eligible chair.';
@@ -21,7 +22,7 @@ const projection = `s.id, s.draft_id, s.track, s.policy_version, r.version, r.st
     CASE WHEN t.template->>'anonymous' = 'false' THEN r.coauthors END AS coauthors,
     ${conflictSql('s')} AS conflicted`;
 
-function createNativeChairRouter({ requireCreatorMfa, withOwnedDraft, readPublication }) {
+function createNativeChairRouter({ requireCreatorMfa }) {
     const router = express.Router();
     const chairAuth = [requireCreatorMfa, requireVerifiedEmail];
     const invitations = '/drafts/:draftId/chair-invitations';

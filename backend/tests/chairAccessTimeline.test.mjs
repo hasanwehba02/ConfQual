@@ -123,7 +123,8 @@ test('revoked chair access returns only through a new invitation', {
     const nothing = { invitations: [], conferences: 0 };
 
     // The routes the timeline follows. A later test covers every mounted native route.
-    const mounted = (router, prefixes) => router.stack.filter(layer => layer.route && prefixes.some(prefix => layer.route.path.startsWith(prefix)))
+    const layers = router => router.stack.flatMap(layer => layer.handle.stack && !layer.route ? layers(layer.handle) : [layer]);
+    const mounted = (router, prefixes) => layers(router).filter(layer => layer.route && prefixes.some(prefix => layer.route.path.startsWith(prefix)))
         .flatMap(layer => [...new Set(layer.route.stack.map(handler => handler.method.toUpperCase()))].map(method => `${method} ${layer.route.path}`));
     const pass = (_req, _res, next) => next();
     const fill = (path, values) => path.replace(/:(\w+)/g, (_, name) => values[name] ?? assert.fail(`No value for :${name} in ${path}`));

@@ -4,14 +4,13 @@ const express = require('express');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError } = require('../utils/appError');
 const { collectExport, exportTar } = require('../services/nativeExport');
+const { withOwnedDraft } = require('../services/conferenceDraft');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 
 // Archive, reopen and export. Only the lead chair passes withOwnedDraft.
-function createNativeRecordsRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft }) {
+function createNativeRecordsRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const leadRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    }];
+    const leadRoute = [requireCreatorMfa, requireVerifiedEmail];
 
     // Holding the conference row waits for writes in progress and keeps new ones out until the commit.
     const withLockedConference = (req, callback) => withOwnedDraft(req, async (client, draftId) => {

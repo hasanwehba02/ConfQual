@@ -8,6 +8,7 @@ const { trackTemplates, evaluateTrackPolicy } = require('../services/trackPolicy
 const { pdfNamesAuthor } = require('../utils/pdfAuthor');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { emailPattern, uuid } = require('../utils/patterns');
+const { readPublishedTrack } = require('../services/conferenceDraft');
 
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -133,7 +134,7 @@ async function retryRevision(client, submission, request) {
     return receipt;
 }
 
-function createNativeSubmissionRouter({ readPublishedTrack }) {
+function createNativeSubmissionRouter() {
     const router = express.Router();
     router.use(requireVerifiedEmail);
 

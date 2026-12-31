@@ -1,12 +1,13 @@
 const express = require('express');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
-const { AppError, NotFoundError } = require('../utils/appError');
+const { NotFoundError } = require('../utils/appError');
 const { ownAddresses } = require('../services/nativeAccess');
 const { getMissingAuthors } = require('../repositories/analytics/integrityQueries');
 const { importedConflict, importedAccountConflict, importedUnidentified } = require('../services/importedConflict');
+const { uuid } = require('../utils/patterns');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const importedPapers = `(SELECT p.id AS paper_id, p.workspace_id, p.edition_id, p.external_submission_id, p.title, NULL::text[] AS source_conflicts
     FROM paper p WHERE p.edition_id = $3 AND NOT COALESCE(p.is_deleted, false))`;
@@ -16,15 +17,8 @@ const leadConflict = `(${importedAccountConflict('p', '$2')} OR EXISTS (SELECT 1
 
 // Imported email addresses are not evidence of an account claim. Legacy papers
 // contain neither abstracts nor PDF files; all three items require follow-up.
-function createImportReadinessRouter(requireCreatorMfa) {
+function createImportReadinessRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    function requireVerifiedEmail(req, _res, next) {
-        if (!req.authUser?.email_confirmed_at || typeof req.authUser.email !== 'string' || !req.authUser.email.trim()) {
-            return next(new AppError('A verified email is required.', 403));
-        }
-        req.readinessEmail = req.authUser.email.trim().toLowerCase();
-        next();
-    }
     router.get('/drafts/:draftId/import-readiness', requireCreatorMfa, requireVerifiedEmail, asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.draftId)) throw new NotFoundError('Conference draft not found');
         const { rows } = await db.query(`
@@ -41,7 +35,7 @@ function createImportReadinessRouter(requireCreatorMfa) {
         if (!uuid.test(draftId) || !/^[1-9]\d*$/.test(editionId) || Number(editionId) > 2147483647) {
             throw new NotFoundError('Imported edition not found');
         }
-        const params = [draftId, req.user.sub, Number(editionId), req.readinessEmail];
+        const params = [draftId, req.user.sub, Number(editionId), req.verifiedEmail];
         const { rows } = await db.query(`
             SELECT p.paper_id, p.external_submission_id, p.title
             FROM conference_draft d
