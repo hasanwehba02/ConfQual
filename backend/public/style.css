@@ -1271,3 +1271,11 @@ dialog { scroll-padding-block: 8rem 1rem; }
     .sparkline-container .sparkline-bar { background-color: CanvasText; }
     .spinner { border-top-color: Highlight; }
 }
+
+.email-example {
+    white-space: pre-wrap;
+    font: inherit;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}

@@ -1,4 +1,5 @@
 import { reviewHints } from './reviewHints.js';
+import { wireReminderEmails } from './reminderEmails.js';
 
 const base = '/api/conference-access/native-chair';
 
@@ -173,6 +174,7 @@ export function wireChairPortal() {
     }
 
     async function loadReviewDeadlines() {
+        reminders.refresh();
         const rows = await send(`/native-chair/${encodeURIComponent(conference.value)}/review-deadlines`);
         deadlines.textContent = rows?.length
             ? rows.map(row => `${trackNames[row.track]}: reviews due ${when(row.deadline)}.`).join(' ')
@@ -446,6 +448,7 @@ export function wireChairPortal() {
             status.textContent = 'Review deadline set.';
         });
     });
+    const reminders = wireReminderEmails({ send, conferenceId: () => conference.value });
     hintForm.addEventListener('change', event => { if (event.target === hintForm.elements.track) void run(loadHintRules); });
     hintForm.addEventListener('submit', event => {
         event.preventDefault();

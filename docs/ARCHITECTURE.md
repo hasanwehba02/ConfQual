@@ -101,7 +101,7 @@ Route modules in `backend/routes/` call controllers, services, repositories and 
 Review text, identities and submissions are confidential.
 
 1. **No external analytics or AI services.** The browser and the backend contact the configured Supabase Auth service for sign-in, session checks, MFA and password reset. That service may be hosted externally. Conference data is stored in the PostgreSQL database named in `DATABASE_URL`.
-2. **No conference email.** ConfQual does not email invitations, reminders or decisions. Chairs tell people to sign in; decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
+2. **Review reminders are the only conference email.** They are off until an operator sets `BREVO_API_KEY`, `EMAIL_FROM` and `APP_URL`. Brevo, in the EU, then receives the reviewer's address, the conference name and year, how many reviews are due and when. The email names no paper and is plain text. ConfQual does not email invitations or decisions: chairs tell people to sign in, and decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
 3. **Anonymization setting.** When a workspace turns it on, analytics responses replace reviewer and sub-reviewer names and email addresses before they reach the browser, and custom submission fields are omitted. If the setting cannot be read, the application anonymizes.
 4. **Local sentiment model.** Review text is scored in the application process with the bundled quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model on ONNX Runtime. Loading remote models is disabled. `SENTIMENT_ANALYSIS_MODE=rules` replaces the model with a word list, which is also the fallback if the model fails.
 
@@ -281,6 +281,7 @@ Uploaded PDFs are stored in the database.
 | 044 | Import runs from CSV files |
 | 045 | Editions made from conferences run in the application, and the rule that hides them |
 | 046 | AI tools reported with a review; limits for review hints |
+| 047 | Review reminder emails and the days before the deadline on which they are sent |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -332,6 +333,7 @@ A nomination can be revoked until it is confirmed. Imported conflicts carry over
 | Bidding | A chair opens bidding per track. Reviewers see titles and abstracts and answer `want`, `can` or `avoid`. They also set availability, capacity and expertise. |
 | Assignment | Chairs assign one at a time, or preview **suggestions** and apply them. Suggestions exclude known conflicts, fill the papers with the fewest possible reviewers first and give each the least loaded reviewer, within limits the chair sets. Bid and expertise are shown but do not affect the ranking. Applying rechecks every pair and is all or nothing. |
 | Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs, and optionally which AI tools were used, which only chairs see. Before submitting, the reviewer sees **hints** worked out in the browser (`reviewHints.js`): too few words, a strong score with little explanation, a low confidence the chairs are not told about. Chairs set the limits per track and see the same hints. Hints never block a review and never judge who wrote it. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
+| Reminder emails | A chair sees who still owes reviews and the exact text, sends it, or has it sent 1 to 14 days before the deadline. A reviewer gets one email for all reviews due at one time: at most one from a chair and one automatic. Just before sending, `services/reviewReminderEmails.js` checks again that a review is missing, so nothing is sent once reviews are submitted, withdrawn or reassigned, the deadline has moved or passed, or the conference is archived. Emails wait while the provider is down. If it is unclear whether one was sent, it is not sent again. At most 250 leave in 24 hours. |
 | Subreviewers | Off unless a chair turns them on for a track, with limits per reviewer and per paper. A reviewer proposes a person, a chair approves (seven days to accept), and the subreviewer has thirty days to read the paper and submit a contribution. The reviewer remains responsible for the review. |
 | Discussion | Chairs open time windows per track for **author responses**, **discussion** and **meta-review**. Reviewers who submitted a review can read the discussion once it opens, with the other reviewers' scores and comments to authors, and post while it is open. They appear to each other by number and never see comments to chairs. A chair who reviews on a track cannot open its discussion; another chair does. |
 | Decisions | Chairs record `accept` or `reject` with a message; every change is a new version. |
@@ -468,7 +470,7 @@ The frontend is plain ES modules served from `backend/public/`, with no build st
 | Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `importConflictsView`, `membersView`, `sharedConferences`, `supportPortal` |
 | Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `reviewHints`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
 
-The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application sends nothing. The screens are written to be usable with a keyboard and assistive tools.
+The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application does not send these drafts. The screens are written to be usable with a keyboard and assistive tools.
 
 ---
 

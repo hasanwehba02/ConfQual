@@ -929,6 +929,19 @@
                     <button type="submit" class="btn btn-outline">Extend submission deadline</button>
                 </form>
             </details>
+            <details id="chair-reminder-emails" class="settings-card">
+                <summary class="settings-card-header">Reminder emails <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <p class="text-muted">The email says how many reviews are due and when. It names no paper. A reviewer gets at most one from you and one automatic email for each deadline, and none once the reviews are in.</p>
+                <form id="chair-reminder-form" class="auth-form">
+                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label>Automatic email <select name="days"></select></label>
+                    <button type="submit" class="btn btn-outline">Save automatic email</button>
+                </form>
+                <p id="chair-reminder-status" role="status"></p>
+                <fieldset id="chair-reminder-recipients" hidden><legend>Reviews still missing</legend></fieldset>
+                <pre id="chair-reminder-example" class="email-example" aria-label="Text of the email" hidden></pre>
+                <button id="chair-reminder-send" class="btn btn-primary" type="button" hidden>Send email now</button>
+            </details>
             <details class="settings-card">
                 <summary class="settings-card-header">Review hints <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
                 <p class="text-muted">Reviewers see these hints before they submit, and you see the same ones next to each review. They never block a review. Enter 0 to turn one off.</p>

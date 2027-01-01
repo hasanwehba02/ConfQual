@@ -326,6 +326,8 @@ test('revoked chair access returns only through a new invitation', {
             'POST /native-chair/:draftId/decisions/:submissionId/discussion': { ...written, body: 'Synthetic' },
             'POST /native-chair/:draftId/decisions/:submissionId/meta-review': { ...written, body: 'Synthetic' },
             'POST /native-chair/:draftId/import-conflicts/answers': { entries: ['row-1'], emails: [email] },
+            'POST /native-chair/:draftId/review-reminder-emails/:track': { appointments: ['11111111-1111-4111-8111-111111111111'] },
+            'PUT /native-chair/:draftId/review-reminder-emails/:track': { daysBefore: null },
             'PUT /native-chair/:draftId/review-hints/:track': { min_words: 1, strong_score_words: 1 },
             'POST /native-chair/:draftId/possible-conflicts/:conflictId/resolve': { resolution: 'dismissed' },
             'POST /native-chair/:draftId/reviewers/:track/assignments': { submissionId: paper, appointmentId: kept.appointmentId },

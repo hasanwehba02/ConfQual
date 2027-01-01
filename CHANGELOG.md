@@ -8,6 +8,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- Chairs can email reviewers who still owe reviews, by hand or automatically some days before the deadline. They see the recipients and the text first. The email names no paper.
 - People who only want analytics start with the upload and land on the dashboard. Nothing else has to be set up.
 - An imported conference can later be set up in ConfQual under its own name, without importing again, and all its authors can be nominated at once.
 - A warning to the author when the file properties of a PDF on a blind track seem to name someone.
