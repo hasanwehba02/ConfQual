@@ -3,17 +3,13 @@ excel/
 .env
 .env.local
 node_modules/
-.agents/
-skills-lock.json
 database/confqual_er_diagram_v1.png
 backend/server.log
 .worktrees/
 .playwright-mcp/
 **/* 2.*
 docs/
-AGENTS.md
 .cache/
-graphify-out/
 backend/.cache/
 backend/models/*
 !backend/models/philschmid/
@@ -27,10 +23,6 @@ backend/models/philschmid/MiniLM-L6-H384-uncased-sst2/*
 backend/models/philschmid/MiniLM-L6-H384-uncased-sst2/onnx/*
 !backend/models/philschmid/MiniLM-L6-H384-uncased-sst2/onnx/model_quantized.onnx
 .zed/
-.claude/
-**/.claude/
-.serena/
-.kilo/
 
 # kickbacks extension bundle (not part of the project)
 kickbacks-v2.vsix
