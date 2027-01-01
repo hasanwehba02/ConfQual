@@ -4,27 +4,7 @@ const { requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 
-const multer = require("multer");
-const os = require("os");
-const path = require("path");
-const { ValidationError } = require("../utils/appError");
-const { limits } = require('../importer/workbookLimits');
-
-const upload = multer({
-    dest: os.tmpdir(),
-    limits: { fileSize: limits.fileBytes, files: 1, fields: 5, fieldSize: 8192 },
-    fileFilter(_req, file, callback) {
-        const extension = path.extname(file.originalname || '').toLowerCase();
-        const allowedMimeTypes = new Set([
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'application/vnd.ms-excel'
-        ]);
-        if (extension !== '.xlsx' || !allowedMimeTypes.has(file.mimetype)) {
-            return callback(new ValidationError('Only .xlsx conference files are accepted'));
-        }
-        callback(null, true);
-    }
-});
+const uploadWorkbook = require('../middleware/workbookUpload');
 
 router.get("/conference-health", analyticsController.getConferenceHealth);
 router.use('/local-sentiment', require('./sentimentRoutes'));
@@ -50,9 +30,9 @@ router.get("/reviewers/:id", analyticsController.getReviewerDetails);
 router.get("/reviewers/:id/report", analyticsController.getReviewerReport);
 router.post("/reset", requireRole('admin'), analyticsController.resetDb);
 
-router.post("/preview-import", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.previewUpload);
-router.post("/import-mappings", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.saveImportMapping);
-router.post("/process-conference", requireRole('admin', 'chair'), upload.single('excelFile'), analyticsController.processUpload);
+router.post("/preview-import", requireRole('admin', 'chair'), uploadWorkbook, analyticsController.previewUpload);
+router.post("/import-mappings", requireRole('admin', 'chair'), uploadWorkbook, analyticsController.saveImportMapping);
+router.post("/process-conference", requireRole('admin', 'chair'), uploadWorkbook, analyticsController.processUpload);
 router.get("/import-status", requireRole('admin', 'chair'), analyticsController.listImportRuns);
 router.get("/import-status/:id", requireRole('admin', 'chair'), analyticsController.getImportStatus);
 router.delete("/import-status/:id", requireRole('admin', 'chair'), analyticsController.cancelImport);

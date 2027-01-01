@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const directory = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const pages = ['index.html', 'login.html', '404.html'].map((name) => ({
+const pages = ['index.html', '404.html'].map((name) => ({
     name,
     html: fs.readFileSync(path.join(directory, name), 'utf8')
 }));
@@ -20,8 +20,21 @@ test('HTML pages have private, distinct, accessible document metadata', () => {
         assert.ok(title, `${name} needs a title`);
         assert.ok(!titles.has(title), `${name} title must be unique`);
         titles.add(title);
-        assert.equal((html.match(/<h1\b/g) || []).length, 1, `${name} must have exactly one H1`);
+        if (name !== 'index.html') {
+            assert.equal((html.match(/<h1\b/g) || []).length, 1, `${name} must have exactly one H1`);
+        }
     }
+});
+
+test('the shared sign-in document starts with only the sign-in view visible', () => {
+    const index = pages.find(({ name }) => name === 'index.html').html;
+    assert.match(index, /<main id="login-view" class="auth-card">[\s\S]*?<h1>Sign in<\/h1>/);
+    assert.match(index, /<form id="signup-form" class="auth-form" method="post">/);
+    assert.match(index, /A chair must still invite you to a conference/);
+    assert.match(index, /<main id="mfa-view" class="auth-card" hidden>[\s\S]*?<h1>Verify sign-in<\/h1>/);
+    assert.match(index, /<main id="support-view" class="auth-card" hidden>[\s\S]*?<h1>Customer-authorized support<\/h1>/);
+    assert.match(index, /<div id="workspace-view" hidden>[\s\S]*?<h1>ConfQual<\/h1>/);
+    assert.equal((index.match(/<h1\b/g) || []).length, 4);
 });
 
 test('static image elements always have alt text', () => {

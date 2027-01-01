@@ -1,14 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const db = require('../config/database');
 const { ImportFormatError } = require('../utils/appError');
-
-function stableJson(value) {
-    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-    if (value && typeof value === 'object') {
-        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
-    }
-    return JSON.stringify(value);
-}
+const stableJson = require('../utils/stableJson');
 
 class ImportCancelledError extends ImportFormatError {
     constructor() {
@@ -153,31 +146,35 @@ class ImportStatusStore {
         return updated.rows[0] ? this.publicStatus(updated.rows[0]) : null;
     }
 
-    async cancel(id, workspaceId) {
+    async cancel(id, workspaceId, seriesId = null) {
         await this.recover(workspaceId);
         const result = await this.db.query(
             `UPDATE import_run SET status = 'cancel_requested', stage = 'Cancelling', updated_at = now()
-             WHERE id = $1 AND workspace_id = $2 AND status IN ('queued', 'running') RETURNING *`,
-            [id, workspaceId]
+             WHERE id = $1 AND workspace_id = $2 AND status IN ('queued', 'running')
+               AND ($3::int IS NULL OR requested_metadata -> 'seriesId' = to_jsonb($3::int)) RETURNING *`,
+            [id, workspaceId, seriesId]
         );
         if (!result.rows[0]) return null;
         this.controllers.get(String(id))?.abort();
         return this.publicStatus(result.rows[0]);
     }
 
-    async get(id, workspaceId) {
+    async get(id, workspaceId, seriesId = null) {
         await this.recover(workspaceId);
         const result = await this.db.query(
-            'SELECT * FROM import_run WHERE id = $1 AND workspace_id = $2', [id, workspaceId]
+            `SELECT * FROM import_run WHERE id = $1 AND workspace_id = $2
+               AND ($3::int IS NULL OR requested_metadata -> 'seriesId' = to_jsonb($3::int))`, [id, workspaceId, seriesId]
         );
         return result.rows[0] ? this.publicStatus(result.rows[0]) : null;
     }
 
-    async list(workspaceId, limit = 20) {
+    async list(workspaceId, limit = 20, seriesId = null) {
         await this.recover(workspaceId);
         const result = await this.db.query(
-            'SELECT * FROM import_run WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT $2',
-            [workspaceId, limit]
+            `SELECT * FROM import_run WHERE workspace_id = $1
+               AND ($3::int IS NULL OR requested_metadata -> 'seriesId' = to_jsonb($3::int))
+             ORDER BY created_at DESC LIMIT $2`,
+            [workspaceId, limit, seriesId]
         );
         return result.rows.map(row => this.publicStatus(row));
     }

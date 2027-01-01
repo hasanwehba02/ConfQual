@@ -1,10 +1,12 @@
 const { readWorkbook } = require("../workbookReader");
 const mapProgramCommitteeMember = require("../mappers/programCommitteeMapper");
+const { externalId } = require("../workbookMapping");
+const { extractValue } = require("../../utils/excelHelper");
 const participantRepository = require("../../repositories/participantRepository");
 const researcherRepository = require("../../repositories/researcherRepository");
 const client = require("../../config/database");
 
-async function importProgramCommittee(edition) {
+async function importProgramCommittee(edition, context) {
     const workbook = await readWorkbook();
     const sheet = workbook.getWorksheet("Program committee");
 
@@ -13,13 +15,8 @@ async function importProgramCommittee(edition) {
         return;
     }
 
-    let roleIndex = 8;
-    const headerRow = sheet.getRow(1);
-    headerRow.eachCell((cell, colNumber) => {
-        if (cell.value && typeof cell.value === 'string' && cell.value.toLowerCase() === 'role') {
-            roleIndex = colNumber;
-        }
-    });
+    const columns = mapProgramCommitteeMember.committeeColumns(sheet);
+    const personByMember = new Map(); // "#" -> "Person #"
 
     // --- Step 1: Parse all rows first ---
     const seenIds = new Set();
@@ -28,9 +25,13 @@ async function importProgramCommittee(edition) {
 
     for (let i = 2; i <= sheet.rowCount; i++) {
         const row = sheet.getRow(i);
-        const member = mapProgramCommitteeMember(row, edition.id, roleIndex);
+        const member = mapProgramCommitteeMember(row, edition.id, columns.role, columns);
 
         if (!member.externalPersonId) { skipped++; continue; }
+        const number = externalId(extractValue(row.getCell(columns.member)));
+        // One number for two people names neither of them.
+        const repeated = personByMember.has(number) && personByMember.get(number) !== member.externalPersonId;
+        if (number) personByMember.set(number, repeated ? null : member.externalPersonId);
         if (seenIds.has(member.externalPersonId)) continue;
         seenIds.add(member.externalPersonId);
         members.push(member);
@@ -45,6 +46,7 @@ async function importProgramCommittee(edition) {
 
     // --- Step 2: Bulk find-or-create researchers (2 queries for email rows, 1 per no-email row) ---
     const researcherItems = members.map(m => ({
+        externalPersonId: m.externalPersonId,
         firstName:   m.firstName,
         lastName:    m.lastName,
         email:       m.email,
@@ -52,7 +54,7 @@ async function importProgramCommittee(edition) {
         affiliation: m.affiliation,
         webPage:     null
     }));
-    const researcherMap = await researcherRepository.bulkFindOrCreateResearchers(researcherItems);
+    const researcherMap = await researcherRepository.bulkFindOrCreateResearchers(researcherItems, edition.id);
     // researcherMap: index → researcher row
 
     // --- Step 3: Bulk find-or-create participants (2 queries) ---
@@ -69,6 +71,10 @@ async function importProgramCommittee(edition) {
     }
     const participantByExtId = await participantRepository.bulkFindOrCreateParticipants(participantItems);
     // participantByExtId: externalPersonId → participant row
+
+    for (const [number, person] of personByMember) {
+        if (participantByExtId.has(person)) context.members.set(number, participantByExtId.get(person).id);
+    }
 
     // --- Step 4: Bulk upsert evaluator roles (1 query) ---
     const evalItems = members.filter(m => m.role && participantByExtId.has(m.externalPersonId));

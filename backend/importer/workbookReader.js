@@ -1,5 +1,4 @@
 const ExcelJS = require("exceljs");
-const path = require("path");
 const { readBoundedWorkbook } = require('./workbookLimits');
 const { ImportFormatError } = require('../utils/appError');
 
@@ -14,16 +13,8 @@ async function readWorkbook() {
 
     const workbook = new ExcelJS.Workbook();
     
-    let filePath = store?.filePath;
-    if (!filePath) {
-        filePath = path.join(
-            __dirname,
-            "..",
-            "..",
-            "excel",
-            "easychair-gran.xlsx"
-        );
-    }
+    const filePath = store?.filePath;
+    if (!filePath) throw new ImportFormatError('Choose a workbook to import.');
 
     try {
         const data = await readBoundedWorkbook(filePath);

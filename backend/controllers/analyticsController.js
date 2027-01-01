@@ -6,6 +6,7 @@ const { renderPdf } = require("../utils/pdfRenderer");
 const { NotFoundError, ServiceUnavailableError, ForbiddenError, ValidationError, ImportFormatError } = require("../utils/appError");
 const { asyncHandler } = require("../middleware/errorHandler");
 const fs = require('fs/promises');
+const stableJson = require('../utils/stableJson');
 
 function auditActorId(req) {
     const value = req.user?.sub || req.authUser?.id;
@@ -16,24 +17,28 @@ function auditActorId(req) {
 const { createHash } = require('node:crypto');
 const path = require('node:path');
 
+async function scopedQuery(req) {
+    return { ...req.query, editionId: await resolveRequestedEditionId(req.query) };
+}
+
 const getConferenceHealth = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getConferenceHealth(req.query.conferenceId));
+    res.json(await analyticsService.getConferenceHealth(await resolveRequestedEditionId(req.query)));
 });
 
 const getReviewerQuality = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getReviewerQuality(req.query));
+    res.json(await analyticsService.getReviewerQuality(await scopedQuery(req)));
 });
 
 const getPaperDebates = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getPaperDebates(req.query));
+    res.json(await analyticsService.getPaperDebates(await scopedQuery(req)));
 });
 
 const getExpertiseMismatches = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getExpertiseMismatches(req.query.conferenceId));
+    res.json(await analyticsService.getExpertiseMismatches(await resolveRequestedEditionId(req.query)));
 });
 
 const getAlerts = asyncHandler(async (req, res) => {
-    const editionId = await resolveEditionId(req.query.conferenceId);
+    const editionId = await resolveRequestedEditionId(req.query);
     const alerts = await analyticsService.getAlerts(null, editionId);
     if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) return res.json(alerts);
     const revision = editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
@@ -46,7 +51,7 @@ const getAlerts = asyncHandler(async (req, res) => {
 
 const getPapers = asyncHandler(async (req, res) => {
     res.json(await analyticsService.getPapers({
-        ...req.query, includeUnreviewed: req.query.includeUnreviewed === 'true'
+        ...await scopedQuery(req), includeUnreviewed: req.query.includeUnreviewed === 'true'
     }));
 });
 
@@ -74,21 +79,22 @@ const getLateSubmissions = asyncHandler(async (req, res) => {
 });
 
 const getReviewers = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getReviewers(req.query));
+    res.json(await analyticsService.getReviewers(await scopedQuery(req)));
 });
 
 const getSubmissions = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getSubmissions(req.query));
+    res.json(await analyticsService.getSubmissions(await scopedQuery(req)));
 });
 
 const getSystemAnalytics = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getSystemAnalytics());
+    res.json(await analyticsService.getSystemAnalytics(null, await resolveRequestedEditionId(req.query)));
 });
 
 const getDashboard = asyncHandler(async (req, res) => {
-    const data = await analyticsService.getDashboardData(req.query.conferenceId);
+    const requestedEditionId = await resolveRequestedEditionId(req.query);
+    const data = await analyticsService.getDashboardData(requestedEditionId);
     if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) return res.json(data);
-    const editionId = data.conferenceId || await resolveEditionId(req.query.conferenceId);
+    const editionId = data.conferenceId || requestedEditionId;
     const revision = editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
     const freshAlerts = await analyticsService.getAlerts(null, editionId);
     const alerts = await actionQueueService.syncCurrentAlerts(editionId, freshAlerts, {
@@ -106,11 +112,11 @@ const getDashboard = asyncHandler(async (req, res) => {
 });
 
 const getQualityProfile = asyncHandler(async (req, res) => {
-    res.json(await analyticsService.getAcademicQualityProfile(null, req.query.conferenceId));
+    res.json(await analyticsService.getAcademicQualityProfile(null, await resolveRequestedEditionId(req.query)));
 });
 
 const getPaperDetails = asyncHandler(async (req, res) => {
-    const data = await analyticsService.getPaperDetails(req.params.id, req.query.conferenceId);
+    const data = await analyticsService.getPaperDetails(req.params.id, await resolveRequestedEditionId(req.query));
     if (!data) throw new NotFoundError("Paper not found");
     res.json(data);
 });
@@ -197,14 +203,6 @@ async function removeTempUpload(filePath) {
     }
 }
 
-function stableJson(value) {
-    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-    if (value && typeof value === 'object') {
-        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
-    }
-    return JSON.stringify(value);
-}
-
 async function inspectUpload(filePath, mapping, savedSignature) {
     const workbook = await runWithFileContext(filePath, readWorkbook);
     if (savedSignature && workbookSignature(workbook) !== savedSignature) {
@@ -222,6 +220,7 @@ const previewUpload = asyncHandler(async (req, res) => {
         let mapping = parseMapping(req.body.mapping);
         let savedSignature;
         if (req.body.savedMappingName !== undefined) {
+            if (req.importConference) throw new ValidationError('Map columns in the preview for this conference.');
             if (mapping) throw new ValidationError('Choose either a saved mapping or individual columns.');
             const { rows: [saved] } = await db.query(
                 'SELECT mapping, workbook_signature FROM saved_import_mapping WHERE workspace_id = $1 AND name = $2',
@@ -232,7 +231,7 @@ const previewUpload = asyncHandler(async (req, res) => {
             savedSignature = saved.workbook_signature;
         }
         ({ preview } = await inspectUpload(filePath, mapping, savedSignature));
-        const { rows } = await db.query(
+        const { rows } = req.importConference ? { rows: [] } : await db.query(
             'SELECT name FROM saved_import_mapping WHERE workspace_id = $1 ORDER BY name',
             [req.workspaceId]
         );
@@ -278,27 +277,31 @@ const processUpload = asyncHandler(async (req, res) => {
     let importId;
     let release;
     let heartbeat;
+    const scopedConference = req.importConference;
+    const importBase = scopedConference?.base || '/api/analytics';
     try {
         release = acquireWorkbookSlot();
         console.log('Processing uploaded file');
         const requestedYear = req.body.conferenceYear === undefined || req.body.conferenceYear === ''
             ? null : Number(req.body.conferenceYear);
         const meta = {
-            name: typeof req.body.conferenceName === 'string' ? req.body.conferenceName.trim() : '',
-            shortName: typeof req.body.conferenceShortName === 'string' ? req.body.conferenceShortName.trim() || null : null,
+            name: scopedConference?.name ?? (typeof req.body.conferenceName === 'string' ? req.body.conferenceName.trim() : ''),
+            shortName: !scopedConference && typeof req.body.conferenceShortName === 'string' ? req.body.conferenceShortName.trim() || null : null,
             year: requestedYear
         };
+        if (scopedConference) meta.seriesId = scopedConference.id;
         if (!meta.name) throw new ValidationError('Conference name is required.');
         if (meta.name.length > 200 || /\p{Cc}/u.test(meta.name)) throw new ValidationError('Enter a valid conference name.');
         if (meta.year !== null && (!Number.isInteger(meta.year) || meta.year < 2000 || meta.year > 2099)) {
             throw new ValidationError('Enter a conference year from 2000 to 2099.');
         }
         const mapping = parseMapping(req.body.mapping);
+        if (scopedConference && !mapping) throw new ValidationError('Preview the workbook and confirm the mapping before importing.');
         const mappingSignature = createHash('sha256').update(stableJson(mapping ?? null)).digest('hex');
         const workspaceId = req.workspaceId;
         const sourceSha256 = createHash('sha256').update(await fs.readFile(filePath)).digest('hex');
         const targetKey = createHash('sha256').update(JSON.stringify({
-            name: meta.name.toLowerCase(),
+            ...(scopedConference ? { seriesId: scopedConference.id } : { name: meta.name.toLowerCase() }),
             year: meta.year || new Date().getFullYear()
         })).digest('hex');
         const started = await db.withWorkspace(workspaceId, () => importStatus.start(workspaceId, {
@@ -316,7 +319,7 @@ const processUpload = asyncHandler(async (req, res) => {
             release = null;
             return res.status(202).json({
                 importId, reused: true, message: 'This exact workbook was already imported. Showing its reconciliation report.',
-                pollUrl: `/api/analytics/import-status/${importId}`
+                pollUrl: `${importBase}/import-status/${importId}`
             });
         }
         heartbeat = setInterval(() => {
@@ -339,11 +342,23 @@ const processUpload = asyncHandler(async (req, res) => {
         setImmediate(async () => {
             let failure;
             let uploadRemoved = false;
+            let grantLock;
             try {
                 await db.withWorkspace(workspaceId, () => importStatus.progress(importId, workspaceId, 'Importing workbook'));
                 await db.withWorkspace(workspaceId, () => runImporter(filePath, meta, layout, {
                     signal: importStatus.signal(importId),
                     beforeCommit: async (reconciliation) => {
+                        if (scopedConference) {
+                            // Hold the grant until the dataset transaction commits.
+                            grantLock = await db.connect();
+                            await grantLock.query('BEGIN');
+                            const { rowCount } = await grantLock.query(`
+                                SELECT 1 FROM conference_member
+                                WHERE workspace_id = $1 AND conference_id = $2 AND user_id = $3
+                                  AND role IN ('lead_chair', 'chair') FOR SHARE`,
+                            [workspaceId, scopedConference.id, req.user.sub]);
+                            if (!rowCount) throw new ImportFormatError('Your chair access ended before the import finished.');
+                        }
                         uploadRemoved = await removeTempUpload(filePath);
                         await importStatus.finish(importId, workspaceId, reconciliation);
                     }
@@ -357,6 +372,14 @@ const processUpload = asyncHandler(async (req, res) => {
                 console.error("Error during import");
                 failure = error;
             } finally {
+                if (grantLock) {
+                    try {
+                        await grantLock.query('ROLLBACK');
+                        grantLock.release();
+                    } catch (error) {
+                        grantLock.release(error);
+                    }
+                }
                 clearInterval(heartbeat);
                 if (!uploadRemoved) await removeTempUpload(filePath);
                 release();
@@ -378,11 +401,11 @@ const processUpload = asyncHandler(async (req, res) => {
         }
         throw error;
     }
-    res.status(202).json({ importId, message: "Import started", pollUrl: `/api/analytics/import-status/${importId}` });
+    res.status(202).json({ importId, message: "Import started", pollUrl: `${importBase}/import-status/${importId}` });
 });
 
 const getImportStatus = asyncHandler(async (req, res) => {
-    const status = await importStatus.get(req.params.id, req.workspaceId);
+    const status = await importStatus.get(req.params.id, req.workspaceId, req.importConference?.id);
     if (!status) {
         return res.status(404).json({ error: "Import not found" });
     }
@@ -392,11 +415,11 @@ const getImportStatus = asyncHandler(async (req, res) => {
 
 const listImportRuns = asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    res.json({ runs: await importStatus.list(req.workspaceId) });
+    res.json({ runs: await importStatus.list(req.workspaceId, 20, req.importConference?.id) });
 });
 
 const cancelImport = asyncHandler(async (req, res) => {
-    const status = await importStatus.cancel(req.params.id, req.workspaceId);
+    const status = await importStatus.cancel(req.params.id, req.workspaceId, req.importConference?.id);
     if (!status) throw new ValidationError('This import is no longer running or does not exist.');
     res.status(202).json(status);
 });
@@ -431,12 +454,12 @@ const updateConference = asyncHandler(async (req, res) => {
     res.json(updated);
 });
 
-const { resolveEditionId } = require("../repositories/analytics/helpers");
+const { resolveRequestedEditionId } = require("../repositories/analytics/helpers");
 const db = require("../config/database");
 
 const getAlertRules = asyncHandler(async (req, res) => {
     const canManage = !req.supportAccess && ['admin', 'chair'].includes(req.workspaceRole);
-    const rules = await alertRuleService.listRules(req.query.conferenceId);
+    const rules = await alertRuleService.listRules(await resolveRequestedEditionId(req.query));
     res.json(rules.map(rule => ({ ...rule, canManage })));
 });
 
@@ -459,7 +482,7 @@ const getAlertRuleHistory = asyncHandler(async (req, res) => {
 });
 
 const listActionQueue = asyncHandler(async (req, res) => {
-    const editionId = await resolveEditionId(req.query.editionId || req.query.conferenceId);
+    const editionId = await resolveRequestedEditionId(req.query);
     if (!editionId) return res.json([]);
     res.json(await actionQueueService.listCurrent(editionId));
 });

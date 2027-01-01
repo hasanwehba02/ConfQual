@@ -16,7 +16,94 @@
     <link rel="stylesheet" href="style.css">
     <script src="/vendor/supabase.js"></script>
 </head>
-<body>
+<body class="auth-page">
+    <main id="login-view" class="auth-card">
+        <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
+        <h1>Sign in</h1>
+        <p class="text-muted">Use your invited conference account.</p>
+        <form id="login-form" class="auth-form" method="post">
+            <label>Email
+                <input type="email" name="email" autocomplete="email" required>
+            </label>
+            <label>Password
+                <input type="password" name="password" autocomplete="current-password" required>
+            </label>
+            <p id="login-message" class="auth-error" role="alert"></p>
+            <button type="submit" class="btn btn-primary w-full" disabled>Sign in</button>
+        </form>
+        <h2 class="mt-4">Create an account</h2>
+        <p class="text-muted">Registration creates a sign-in identity. A chair must still invite you to a conference.</p>
+        <form id="signup-form" class="auth-form" method="post">
+            <label>Email
+                <input type="email" name="email" autocomplete="email" required>
+            </label>
+            <label>Password
+                <input type="password" name="password" autocomplete="new-password" required>
+            </label>
+            <label>Confirm password
+                <input type="password" name="confirmPassword" autocomplete="new-password" required>
+            </label>
+            <p id="signup-message" class="text-muted" role="status" aria-live="polite"></p>
+            <button type="submit" class="btn btn-outline w-full">Create account</button>
+        </form>
+        <p class="mt-4"><a href="/forgot-password.html">Forgot your password?</a></p>
+    </main>
+
+    <main id="mfa-view" class="auth-card" hidden>
+        <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
+        <h1>Verify sign-in</h1>
+        <p id="mfa-description" class="text-muted">Checking your authenticator setup…</p>
+        <section id="mfa-activation" hidden>
+            <p class="mt-4">Enter the one-time activation code provided by your conference chair or workspace administrator.</p>
+            <form id="mfa-activation-form" class="auth-form">
+                <label>Activation code
+                    <input name="proof" type="text" maxlength="43" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+                </label>
+                <button class="btn btn-primary w-full" type="submit">Activate account</button>
+            </form>
+        </section>
+        <section id="mfa-enroll" hidden>
+            <p class="mt-4">Set up an authenticator app to access this workspace.</p>
+            <button id="mfa-enroll-btn" class="btn btn-primary mt-4" type="button">Set up authenticator</button>
+        </section>
+        <section id="mfa-setup" hidden>
+            <p class="mt-4">Scan this code in your authenticator app, then enter its six-digit code.</p>
+            <img id="mfa-qr" class="mt-4" width="180" height="180" alt="Authenticator setup QR code">
+            <p class="mt-4">Manual setup key: <code id="mfa-secret"></code></p>
+        </section>
+        <form id="mfa-form" class="auth-form" hidden>
+            <label>Authenticator code
+                <input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+            </label>
+            <button class="btn btn-primary w-full" type="submit">Verify</button>
+        </form>
+        <p id="mfa-message" class="auth-error mt-4" role="alert"></p>
+        <button id="mfa-skip" class="btn btn-outline mt-4" type="button" hidden>Continue without chair or reviewer access</button>
+        <button id="mfa-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
+    </main>
+
+    <main id="support-view" class="auth-card" hidden>
+        <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
+        <h1>Customer-authorized support</h1>
+        <p class="text-muted">Enter the temporary grant token shared by your customer. The token stays in memory for this page session and is sent only with analytics or settings reads.</p>
+        <form id="support-access-form" class="auth-form">
+            <label>Temporary support token
+                <input name="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="43">
+            </label>
+            <label>Authorized read scope
+                <select name="scope">
+                    <option value="analytics:read">Analytics</option>
+                    <option value="settings:read">Settings</option>
+                </select>
+            </label>
+            <button class="btn btn-primary w-full" type="submit">Open authorized data</button>
+        </form>
+        <p id="support-access-status" class="text-muted mt-4" role="status" aria-live="polite"></p>
+        <pre id="support-access-result" class="support-access-result" hidden></pre>
+        <button id="support-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
+    </main>
+
+    <div id="workspace-view" hidden>
     <!-- Global Overlays -->
     <div id="global-drag-overlay" class="global-overlay hidden">
         <h2 style="font-family: 'Roboto Mono', monospace; font-size: 2rem;">Drop dataset to import</h2>
@@ -41,6 +128,13 @@
         <div class="header-actions">
             <span id="auth-user" class="text-muted auth-user"></span>
             <button id="logout-btn" class="btn btn-outline">Sign out</button>
+            <button id="support-access-btn" class="btn btn-outline" type="button" hidden>Support access</button>
+            <button id="chair-portal-btn" class="btn btn-outline" type="button">Chair submissions</button>
+            <button id="reviewer-portal-btn" class="btn btn-outline" type="button">My reviews</button>
+            <button id="author-portal-btn" class="btn btn-outline" type="button">My submissions</button>
+            <button id="conference-setup-btn" class="btn btn-outline" type="button">Conference setup</button>
+            <button id="members-btn" class="btn btn-outline">Members</button>
+            <button id="shared-conferences-btn" class="btn btn-outline">Shared conferences</button>
             <button id="settings-btn" class="btn btn-outline" style="margin-right: 10px;">Settings</button>
             <button id="reset-btn" class="btn btn-outline" style="margin-right: 10px;">Purge Data</button>
             <button id="upload-btn" class="btn btn-primary">Upload Dataset</button>
@@ -511,8 +605,8 @@
         </main>
 
         <main class="empty-state" id="empty-state">
-            <h2 style="font-family: 'Roboto Mono', monospace;">No Data Loaded</h2>
-            <p>Awaiting dataset injection.</p>
+            <h2 style="font-family: 'Roboto Mono', monospace;">Get started</h2>
+            <p>Open your submissions or reviews above, or import a conference dataset.</p>
         </main>
     </div>
 
@@ -730,6 +824,179 @@
                 <!-- Reviewer Comments -->
             </div>
         </div>
+    </div>
+
+    <dialog id="chair-portal-dialog" aria-labelledby="chair-portal-title">
+        <h2 id="chair-portal-title">Chair submissions</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="chair-portal-status" role="status"></p>
+        <section aria-label="Chair invitations">
+            <h3>Invitations</h3>
+            <ul id="chair-invitations"></ul>
+        </section>
+        <label>Conference <select id="chair-conference"></select></label>
+        <label>Accessible submission <select id="chair-submission"></select></label>
+        <div><button id="chair-previous" class="btn btn-sm" type="button">Previous page</button> <button id="chair-next" class="btn btn-sm" type="button">Next page</button></div>
+        <section aria-labelledby="chair-reviewer-management-title">
+            <h3 id="chair-reviewer-management-title">Reviewers</h3>
+            <p class="text-muted">The lead chair and assisting chairs can revoke reviewers. A chair with a conflict of interest on a track cannot revoke any reviewer on it. Only the lead chair can manage chair invitations.</p>
+            <form id="chair-reviewer-invite-form" class="auth-form">
+                <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                <label>Reviewer email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+                <button type="submit" class="btn btn-outline">Invite reviewer</button>
+            </form>
+            <ul id="chair-reviewer-invitations" aria-label="Reviewer invitations"></ul>
+            <label>Assign selected paper to
+                <select id="chair-reviewer-appointment" aria-label="Reviewer appointment"></select>
+            </label>
+            <button id="chair-assign-reviewer" class="btn btn-outline" type="button">Assign reviewer</button>
+            <ul id="chair-reviewer-assignments" aria-label="Reviewers assigned to selected paper"></ul>
+        </section>
+        <section id="chair-submission-detail" aria-label="Submission details" hidden>
+            <h3 id="chair-paper-title"></h3>
+            <p id="chair-paper-abstract"></p>
+            <dl id="chair-paper-metadata"></dl>
+            <button id="chair-download-pdf" type="button" class="btn btn-outline">Download PDF</button>
+            <button id="chair-declare-conflict" type="button" class="btn btn-outline">Declare conflict and close</button>
+        </section>
+    </dialog>
+    <dialog id="reviewer-portal-dialog" aria-labelledby="reviewer-portal-title">
+        <h2 id="reviewer-portal-title">My reviews</h2>
+        <p id="reviewer-portal-status" role="status" aria-live="polite"></p>
+        <section aria-labelledby="reviewer-invitations-title">
+            <h3 id="reviewer-invitations-title">Invitations</h3>
+            <ul id="reviewer-invitations"></ul>
+        </section>
+        <section aria-labelledby="reviewer-assignments-title">
+            <h3 id="reviewer-assignments-title">Assigned papers</h3>
+            <ul id="reviewer-assignments"></ul>
+        </section>
+        <section id="reviewer-paper-detail" aria-labelledby="reviewer-paper-title" hidden>
+            <h3 id="reviewer-paper-title"></h3>
+            <p id="reviewer-paper-abstract"></p>
+            <dl id="reviewer-paper-metadata"></dl>
+            <button id="reviewer-download-pdf" type="button" class="btn btn-outline" hidden>Download paper</button>
+        </section>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+    </dialog>
+    <dialog id="author-portal-dialog" aria-labelledby="author-portal-title">
+        <h2 id="author-portal-title">My submissions</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="author-portal-status" role="status"></p>
+        <section aria-label="Author invitations">
+            <h3>Invitations</h3>
+            <ul id="author-invitations"></ul>
+            <h3>Coauthor invitations</h3>
+            <ul id="author-coauthor-claims"></ul>
+            <h3>Imported submission nominations</h3>
+            <ul id="author-import-continuations"></ul>
+        </section>
+        <label>Conference and track <select id="author-track"></select></label>
+        <p id="author-track-policy"></p>
+        <label>Submission <select id="author-submission"></select></label>
+        <form id="author-submission-form" class="auth-form" hidden>
+            <label>Title <input name="title" required maxlength="300"></label>
+            <label>Abstract <textarea name="abstract" required maxlength="10000"></textarea></label>
+            <label>Coauthors (one name and email per line, separated by a comma)
+                <textarea name="coauthors"></textarea>
+            </label>
+            <p>Coauthor details identify contributors. Access requires verified account authorization.</p>
+            <label id="author-file-label">Blind PDF (maximum 10 MiB)
+                <input type="file" name="file" accept="application/pdf">
+            </label>
+            <p id="author-file-guidance">Remove author names and identifying details from the PDF and its properties before uploading.</p>
+            <button class="btn btn-primary" type="submit">Save submission</button>
+            <button class="btn btn-outline" type="button" id="author-withdraw">Withdraw submission</button>
+        </form>
+        <section aria-label="Submission receipts">
+            <h3>Receipts</h3>
+            <ul id="author-receipts"></ul>
+        </section>
+    </dialog>
+    <dialog id="conference-setup-dialog" aria-labelledby="conference-setup-title">
+        <h2 id="conference-setup-title">Conference setup</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="conference-setup-status" role="status"></p>
+        <form id="conference-draft-form" hidden>
+            <label>Workspace <select name="workspaceId" required></select></label>
+            <label>Conference name <input name="name" required maxlength="160"></label>
+            <label>Edition year <input name="year" type="number" min="1900" max="9999" required></label>
+            <button class="btn btn-primary">Create draft</button>
+        </form>
+        <label id="conference-draft-label" hidden>Draft edition <select id="conference-draft-select"></select></label>
+        <section id="conference-track-policies" aria-label="Track policies" hidden></section>
+        <template id="conference-track-template">
+            <form>
+                <fieldset>
+                    <legend></legend>
+                    <p data-template-description></p>
+                    <label>Submission deadline (UTC) <input name="deadline" type="datetime-local" required></label>
+                    <label>Time zone shown to authors <input name="timeZone" value="UTC" maxlength="100" required></label>
+                    <p data-track-status role="status"></p>
+                    <button class="btn btn-primary">Save track policy</button>
+                    <button type="button" class="btn" data-track-rehearse disabled>Run synthetic rehearsal</button>
+                    <div data-track-rehearsal aria-live="polite"></div>
+                </fieldset>
+            </form>
+        </template>
+    </dialog>
+
+    <dialog id="members-dialog" aria-labelledby="members-title">
+        <h2 id="members-title">Conference members</h2>
+        <label id="members-conference-label" hidden>Conference
+            <select id="members-conference"></select>
+        </label>
+        <p id="members-status" role="status"></p>
+        <button id="members-bootstrap" type="button" class="btn btn-primary" hidden>Become lead chair</button>
+        <ul id="members-roster" aria-label="Conference roster"></ul>
+        <form id="member-invite-form" class="auth-form" hidden>
+            <p>Invitations appear in Members for the account with this verified email and expire after seven days.</p>
+            <label>Email <input name="email" type="email" required maxlength="254"></label>
+            <label>Role <select name="role"><option value="viewer">Viewer</option><option value="chair">Chair</option></select></label>
+            <button type="submit" class="btn btn-primary">Invite</button>
+        </form>
+        <section id="members-pending" hidden>
+            <h3>Pending invitations</h3>
+            <ul id="members-pending-list"></ul>
+        </section>
+        <section id="members-incoming" hidden>
+            <h3>Your invitations</h3>
+            <p id="members-incoming-status" role="status"></p>
+            <ul id="members-incoming-list"></ul>
+        </section>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+    </dialog>
+    <dialog id="shared-conferences-dialog" aria-labelledby="shared-conferences-title">
+        <h2 id="shared-conferences-title">Shared conferences</h2>
+        <label for="shared-conference">Conference</label>
+        <select id="shared-conference" disabled></select>
+        <label for="shared-edition">Edition</label>
+        <select id="shared-edition" disabled></select>
+        <p id="shared-conferences-status" role="status"></p>
+        <button id="shared-conference-import" type="button" class="btn btn-primary" hidden>Import workbook</button>
+        <dl id="shared-edition-summary" hidden>
+            <dt>Papers</dt><dd id="shared-paper-count"></dd>
+            <dt>Reviews</dt><dd id="shared-review-count"></dd>
+        </dl>
+        <details id="shared-action-center" hidden>
+            <summary>Action Center</summary>
+            <div id="shared-alerts" aria-live="polite"></div>
+        </details>
+        <section id="shared-papers" hidden aria-labelledby="shared-papers-title">
+            <h3 id="shared-papers-title">Paper Explorer</h3>
+            <div class="shared-paper-table">
+                <table aria-labelledby="shared-papers-title">
+                    <thead><tr id="shared-papers-head"></tr></thead><tbody id="shared-papers-body"></tbody>
+                </table>
+            </div>
+            <div class="member-actions">
+                <button id="shared-papers-first" type="button" class="btn btn-outline" disabled>First page</button>
+                <button id="shared-papers-next" type="button" class="btn btn-outline" disabled>Next page</button>
+                <button id="shared-papers-export" type="button" class="btn btn-outline" disabled>Export displayed papers</button>
+            </div>
+        </section>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+    </dialog>
     </div>
 
     <script type="module" src="js/main.js"></script>

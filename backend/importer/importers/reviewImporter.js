@@ -3,13 +3,19 @@ const mapReview = require("../mappers/reviewMapper");
 const reviewRepository = require("../../repositories/reviewRepository");
 const paperRepository = require("../../repositories/paperRepository");
 const participantRepository = require("../../repositories/participantRepository");
-const { batchAnalyzeReviewSentiment } = require("../../utils/analyticsMath");
+const memberLookup = require("../memberLookup");
+const { extractValue, getHeaderMap } = require("../../utils/excelHelper");
+const { externalId } = require("../workbookMapping");
+const { batchAnalyzeReviewSentiment } = require("../../utils/sentimentEngine");
 
 async function importReviewsForSheet(workbook, sheetName, edition, isSuperseded = false, context = {}) {
     const sheet = workbook.getWorksheet(sheetName);
     if (!sheet) return;
     const paperMap = context.paperMap ?? await paperRepository.getIdMap(edition.id);
     const participantMap = context.participantMap ?? await participantRepository.getParticipantIdMap(edition.id);
+    const participantFor = memberLookup(sheet, context, 3, []);
+    const headers = getHeaderMap(sheet);
+    const reviewerColumn = !headers['subreviewer person #'] && !headers['subreviewer #'] && headers['reviewer person #'];
     let imported = 0;
     let skipped = 0;
     const dtos = [];
@@ -22,22 +28,34 @@ async function importReviewsForSheet(workbook, sheetName, edition, isSuperseded 
             continue;
         }
         dto.paperId = paperMap[dto.externalSubmissionId];
-        dto.participantId = participantMap[dto.externalPersonId];
+        dto.participantId = participantFor(dto.externalPersonId);
         if (!dto.paperId || !dto.participantId) {
             skipped++;
             continue;
         }
 
+        // Exports without subreviewer columns name whoever wrote the review here, which can be the member.
+        const writer = reviewerColumn && externalId(extractValue(row.getCell(reviewerColumn)));
+        if (writer && participantMap[writer] !== dto.participantId) {
+            const read = header => (headers[header] && extractValue(row.getCell(headers[header]))) || null;
+            Object.assign(dto, {
+                subReviewerPersonId: Number(writer), subReviewerFirstName: read('reviewer first name'),
+                subReviewerLastName: read('reviewer last name'), subReviewerEmail: read('reviewer email')
+            });
+        }
+
         // Add sub-reviewer if they don't exist as a participant
         if (dto.subReviewerPersonId && !participantMap[dto.subReviewerPersonId]) {
             try {
-                const researcher = await require("../../repositories/researcherRepository").findOrCreateResearcher({
+                const people = await require("../../repositories/researcherRepository").bulkFindOrCreateResearchers([{
+                    externalPersonId: dto.subReviewerPersonId,
                     firstName: dto.subReviewerFirstName || '',
                     lastName: dto.subReviewerLastName || '',
                     email: dto.subReviewerEmail || '',
                     affiliation: '',
                     country: ''
-                });
+                }], edition.id);
+                const researcher = people.get(0);
 
                 const participant = await participantRepository.findOrCreateParticipant({
                     researcherId: researcher.id,

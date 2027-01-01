@@ -2,7 +2,7 @@ const { readWorkbook } = require("../workbookReader");
 const { mapPcTopic, mapSubmissionTopic } = require("../mappers/topicMapper");
 const topicRepository = require("../../repositories/topicRepository");
 const paperRepository = require("../../repositories/paperRepository");
-const participantRepository = require("../../repositories/participantRepository");
+const memberLookup = require("../memberLookup");
 
 async function importPcTopics(workbook, edition, context = {}) {
     const candidateSheets = ["PC topics", "PC Topics", "pc topics", "pc_topics", "Reviewer topics"];
@@ -12,7 +12,7 @@ async function importPcTopics(workbook, edition, context = {}) {
 
     let imported = 0;
     let skipped = 0;
-    const participantMap = context.participantMap ?? await participantRepository.getParticipantIdMap(edition.id);
+    const participantFor = memberLookup(sheet, context, 1, []);
 
     const dtos = [];
     for (let i = 2; i <= sheet.rowCount; i++) {
@@ -24,7 +24,7 @@ async function importPcTopics(workbook, edition, context = {}) {
             continue;
         }
 
-        dto.participantId = participantMap[dto.externalPersonId];
+        dto.participantId = participantFor(dto.externalPersonId);
         if (!dto.participantId) {
             skipped++;
             continue;

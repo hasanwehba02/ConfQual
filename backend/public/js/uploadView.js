@@ -1,16 +1,20 @@
 import { loadConferences } from './conferences.js';
 import { loadDashboardData } from './dashboardView.js';
 
+export function showUploadError(element, error) {
+    element.setAttribute('role', 'alert');
+    element.textContent = error?.message || 'An error occurred during processing. Please try again.';
+    element.classList.remove('hidden');
+}
+
 function updateDropZoneText() {
     const fileInput = document.getElementById('excelFile');
     const dropZone = document.getElementById('drop-zone');
-    if (fileInput.files.length > 0) {
-        const fileName = fileInput.files[0].name;
-        dropZone.querySelector('p').textContent = `SELECTED: ${fileName}`;
-    }
+    const file = fileInput.files[0];
+    dropZone.querySelector('p').textContent = file ? `SELECTED: ${file.name}` : 'DRAG & DROP .XLSX HERE';
 }
 
-export function wireUploadView() {
+export function wireUploadView({ sharedOnly = false } = {}) {
     const uploadDrawer = document.getElementById('upload-drawer');
     const uploadForm = document.getElementById('upload-form');
     const fileInput = document.getElementById('excelFile');
@@ -46,6 +50,8 @@ export function wireUploadView() {
     let finalImporting = false;
     let activeImportId = null;
     let savingMapping = false;
+    let target = null;
+    const importBase = () => target ? `/api/conference-access/${target.id}` : '/api/analytics';
 
     const showPreviewError = (message = '') => {
         previewError.textContent = message;
@@ -80,9 +86,11 @@ export function wireUploadView() {
     };
 
     const loadImportHistory = async () => {
-        const response = await fetch('/api/analytics/import-status');
+        const base = importBase();
+        const response = await fetch(`${base}/import-status`);
         if (!response.ok) return [];
         const { runs = [] } = await response.json();
+        if (base !== importBase()) return [];
         renderImportHistory(runs);
         return runs;
     };
@@ -184,7 +192,7 @@ export function wireUploadView() {
         previewContent.replaceChildren();
         previewSummary.replaceChildren();
         mappingDetails.open ||= !data.canImport;
-        saveMappingControls.classList.toggle('hidden', !data.canImport);
+        saveMappingControls.classList.toggle('hidden', Boolean(target) || !data.canImport);
         const addSummaryLine = (message, className = '') => {
             const line = document.createElement('p');
             line.className = className;
@@ -337,7 +345,7 @@ export function wireUploadView() {
         cancelImportButton.disabled = true;
         progressStage.textContent = 'Requesting cancellation…';
         try {
-            const response = await fetch(`/api/analytics/import-status/${activeImportId}`, { method: 'DELETE' });
+            const response = await fetch(`${importBase()}/import-status/${activeImportId}`, { method: 'DELETE' });
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result.error || 'Could not cancel this import.');
             progressStage.textContent = result.stage || 'Cancelling…';
@@ -359,7 +367,7 @@ export function wireUploadView() {
         showPreviewError();
         mappingStatus.textContent = '';
         try {
-            const response = await fetch('/api/analytics/preview-import', { method: 'POST', body: formData, signal: previewRequest.signal });
+            const response = await fetch(`${importBase()}/preview-import`, { method: 'POST', body: formData, signal: previewRequest.signal });
             const data = await response.json();
             if (generation !== requestGeneration || fileInput.files[0] !== selectedFile) return;
             if (!response.ok) throw new Error(data.error || 'Could not preview this workbook.');
@@ -390,7 +398,7 @@ export function wireUploadView() {
         if (finalImporting || savingMapping || previewRequest || !previewData?.canImport || !mappingMatchesValidated()) return;
         const file = previewFile;
         const name = mappingName.value.trim();
-        if (!file || !name) return;
+        if (target || !file || !name) return;
         savingMapping = true;
         updateConfirmState();
         mappingStatus.textContent = 'Saving mapping…';
@@ -455,9 +463,10 @@ export function wireUploadView() {
         setImportBusy(true);
         uploadResult.classList.add('hidden');
         uploadResult.textContent = '';
+        uploadResult.setAttribute('role', 'status');
 
         try {
-            const response = await fetch('/api/analytics/process-conference', {
+            const response = await fetch(`${importBase()}/process-conference`, {
                 method: 'POST',
                 body: formData
             });
@@ -475,6 +484,16 @@ export function wireUploadView() {
                 result = await pollImport(data.pollUrl);
             }
 
+            if (target) {
+                uploadForm.reset();
+                conferenceName.value = target.name;
+                updateDropZoneText();
+                clearPreview();
+                uploadResult.classList.remove('hidden');
+                uploadResult.textContent = formatReconciliation(result);
+                await loadImportHistory();
+                return;
+            }
             uploadDrawer.classList.remove('open');
             uploadDrawer.classList.add('closed');
             document.getElementById('empty-state').classList.add('hidden');
@@ -490,7 +509,7 @@ export function wireUploadView() {
             await loadImportHistory();
 
         } catch (error) {
-            alert(error.message || "An error occurred during processing. Please try again.");
+            showUploadError(uploadResult, error);
             console.error(error);
         } finally {
             activeImportId = null;
@@ -503,7 +522,46 @@ export function wireUploadView() {
         }
     });
 
-    void (async () => {
+    function setTarget(conference) {
+        if (finalImporting || savingMapping) return false;
+        target = conference;
+        requestGeneration += 1;
+        uploadForm.reset();
+        conferenceName.readOnly = Boolean(target);
+        conferenceName.value = target?.name || '';
+        document.getElementById('conf-short-name').disabled = Boolean(target);
+        updateDropZoneText();
+        clearPreview();
+        uploadResult.classList.add('hidden');
+        renderImportHistory();
+        if (!sharedOnly || target) {
+            loadImportHistory().catch(() => { importHistory.textContent = 'Could not load import history.'; });
+        }
+        return true;
+    }
+
+    if (!sharedOnly) document.getElementById('upload-btn')?.addEventListener('click', () => {
+        if (target) setTarget(null);
+    });
+    window.addEventListener('open-conference-upload', event => {
+        if (!setTarget(event.detail)) {
+            window.alert('Finish the current import before switching conferences.');
+            return;
+        }
+        document.getElementById('shared-conferences-dialog').close();
+        uploadDrawer.classList.remove('closed');
+        uploadDrawer.classList.add('open');
+        fileInput.focus();
+    });
+
+    if (sharedOnly) {
+        document.getElementById('close-upload-drawer')?.addEventListener('click', () => {
+            uploadDrawer.classList.remove('open');
+            uploadDrawer.classList.add('closed');
+        });
+    }
+
+    if (!sharedOnly) void (async () => {
         try {
             const runs = await loadImportHistory();
             const active = runs.find(run => ['queued', 'running', 'cancel_requested'].includes(run.status));

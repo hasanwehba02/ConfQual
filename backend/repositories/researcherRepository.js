@@ -15,7 +15,8 @@ function cacheResearcher(researcher) {
     if (researcher.email) {
         emailCache.set(`${workspaceId}:${researcher.email.trim().toLowerCase()}`, researcher);
     }
-    if (researcher.first_name || researcher.last_name) {
+    // A shared name must not lend one person's email to another who has none.
+    if (!researcher.email && (researcher.first_name || researcher.last_name)) {
         const key = `${(researcher.first_name || '').trim().toLowerCase()}::${(researcher.last_name || '').trim().toLowerCase()}`;
         nameCache.set(`${workspaceId}:${key}`, researcher);
     }
@@ -24,9 +25,10 @@ function cacheResearcher(researcher) {
 /**
  * Find or create a researcher by email (deduplicated globally)
  * @param {Object} data - { firstName, lastName, email, country, affiliation, webPage }
+ * @param {Function} canBe - rejects a name match that is known to be someone else
  * @returns {Object} researcher record
  */
-async function findOrCreateResearcher({ firstName, lastName, email, country, affiliation, webPage }) {
+async function findOrCreateResearcher({ firstName, lastName, email, country, affiliation, webPage }, canBe = () => true) {
     const workspaceId = client.getWorkspaceId();
     const fn = (firstName || '').trim();
     const ln = (lastName || '').trim();
@@ -41,7 +43,7 @@ async function findOrCreateResearcher({ firstName, lastName, email, country, aff
 
     const nameKey = `${fn.toLowerCase()}::${ln.toLowerCase()}`;
     const scopedNameKey = `${workspaceId}:${nameKey}`;
-    if (!normalizedEmail && nameCache.has(scopedNameKey)) {
+    if (!normalizedEmail && nameCache.has(scopedNameKey) && canBe(nameCache.get(scopedNameKey))) {
         return nameCache.get(scopedNameKey);
     }
 
@@ -64,13 +66,14 @@ async function findOrCreateResearcher({ firstName, lastName, email, country, aff
          WHERE LOWER(TRIM(first_name)) = $1
          AND LOWER(TRIM(last_name)) = $2
          AND (email IS NULL OR email = $3)
-         LIMIT 1`,
+         ORDER BY id`,
         [fn.toLowerCase(), ln.toLowerCase(), normalizedEmail]
     );
 
-    if (nameMatch.rows.length > 0) {
-        cacheResearcher(nameMatch.rows[0]);
-        return nameMatch.rows[0];
+    const match = nameMatch.rows.find(canBe);
+    if (match) {
+        cacheResearcher(match);
+        return match;
     }
 
     // Create new researcher
@@ -101,11 +104,23 @@ async function findOrCreateResearcher({ firstName, lastName, email, country, aff
  *   - Rows WITH email   → single INSERT … ON CONFLICT DO UPDATE, then fetch all by email
  *   - Rows WITHOUT email → per-row name-match fallback (rare, preserves dedup correctness)
  *
- * @param {Array<{firstName,lastName,email,country,affiliation,webPage}>} items
+ * @param {Array<{firstName,lastName,email,country,affiliation,webPage,externalPersonId}>} items
+ * @param {number} editionId - two person numbers in one edition are two people, whatever their names
  * @returns {Promise<Map<number, Object>>} index → researcher
  */
-async function bulkFindOrCreateResearchers(items) {
+async function bulkFindOrCreateResearchers(items, editionId) {
     const resultMap = new Map(); // index → researcher
+
+    const { rows: known } = await client.query(
+        'SELECT researcher_id, external_person_id FROM participant WHERE edition_id = $1', [editionId]);
+    const personNumbers = new Map(known.map(row => [row.researcher_id, String(row.external_person_id)]));
+
+    // An address under several last names is a placeholder, so it identifies nobody.
+    const lastNames = new Map();
+    for (const { email, lastName } of items) {
+        const address = (email || '').trim().toLowerCase();
+        lastNames.set(address, (lastNames.get(address) ?? new Set()).add((lastName || '').trim().toLowerCase()));
+    }
 
     const withEmail = [];
     const withoutEmail = [];
@@ -115,21 +130,22 @@ async function bulkFindOrCreateResearchers(items) {
         const normalizedEmail = it.email && it.email.trim() !== '' && it.email.toLowerCase() !== 'hidden'
             ? it.email.trim().toLowerCase()
             : null;
-        if (normalizedEmail) {
+        if (normalizedEmail && lastNames.get(normalizedEmail).size === 1) {
             withEmail.push({ index: i, ...it, normalizedEmail });
         } else {
-            withoutEmail.push({ index: i, ...it });
+            withoutEmail.push({ index: i, ...it, email: null });
         }
     }
 
     // --- Bulk path for rows that have an email ---
     if (withEmail.length > 0) {
-        const firstNames   = withEmail.map(r => (r.firstName  || '').trim());
-        const lastNames    = withEmail.map(r => (r.lastName   || '').trim());
-        const emails       = withEmail.map(r => r.normalizedEmail);
-        const countries    = withEmail.map(r => r.country    || null);
-        const affiliations = withEmail.map(r => r.affiliation || null);
-        const webPages     = withEmail.map(r => r.webPage    || null);
+        const people       = [...new Map(withEmail.toReversed().map(r => [r.normalizedEmail, r])).values()].reverse();
+        const firstNames   = people.map(r => (r.firstName  || '').trim());
+        const surnames     = people.map(r => (r.lastName   || '').trim());
+        const emails       = people.map(r => r.normalizedEmail);
+        const countries    = people.map(r => r.country    || null);
+        const affiliations = people.map(r => r.affiliation || null);
+        const webPages     = people.map(r => r.webPage    || null);
 
         // Single upsert — inserts new rows, updates name/affiliation on conflict
         await client.query(`
@@ -144,7 +160,7 @@ async function bulkFindOrCreateResearchers(items) {
                 country     = COALESCE(EXCLUDED.country,     researcher.country),
                 affiliation = COALESCE(EXCLUDED.affiliation, researcher.affiliation),
                 web_page    = COALESCE(EXCLUDED.web_page,    researcher.web_page)
-        `, [firstNames, lastNames, emails, countries, affiliations, webPages]);
+        `, [firstNames, surnames, emails, countries, affiliations, webPages]);
 
         // Fetch all by email in one query
         const fetched = await client.query(
@@ -164,7 +180,11 @@ async function bulkFindOrCreateResearchers(items) {
 
     // --- Sequential fallback for rows without email ---
     for (const item of withoutEmail) {
-        const researcher = await findOrCreateResearcher(item);
+        const number = String(item.externalPersonId);
+        const researcher = await findOrCreateResearcher(item, ({ id }) => personNumbers.has(id)
+            ? personNumbers.get(id) === number
+            : Boolean((item.firstName || '').trim() && (item.lastName || '').trim()));
+        personNumbers.set(researcher.id, number);
         resultMap.set(item.index, researcher);
     }
 

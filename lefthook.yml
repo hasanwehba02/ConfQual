@@ -16,4 +16,4 @@ pre-push:
     - name: osv-scanner
       run: |
         command -v osv-scanner >/dev/null 2>&1 || { echo "Install OSV-Scanner v2 CLI (https://github.com/google/osv-scanner) to run the dependency check." >&2; exit 127; }
-        osv-scanner scan source --recursive .
+        osv-scanner scan source --lockfile backend/package-lock.json --lockfile requirements.txt:backend/scripts/minilm-export-requirements.txt

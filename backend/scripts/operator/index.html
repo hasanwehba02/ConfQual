@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ConfQual operator approvals</title>
+    <link rel="stylesheet" href="/operator.css">
+    <script src="/operator.js" defer></script>
+</head>
+<body>
+    <main>
+        <header>
+            <div class="brand">ConfQual</div>
+            <h1>Operator approvals</h1>
+            <p>Verify each person through a separate, previously known channel before authorizing enrollment or approving an authenticator.</p>
+        </header>
+
+        <section aria-labelledby="accounts-title">
+            <div class="section-heading">
+                <h2 id="accounts-title">Accounts</h2>
+                <button type="button" id="refresh">Refresh</button>
+            </div>
+            <p id="status" role="status"></p>
+            <ul id="accounts"></ul>
+            <nav aria-label="Account pages">
+                <button type="button" id="previous">Previous</button>
+                <span id="page"></span>
+                <button type="button" id="next">Next</button>
+            </nav>
+        </section>
+
+        <section id="details" aria-labelledby="selected-email" hidden>
+            <h2 id="selected-email" tabindex="-1"></h2>
+            <p id="selected-status"></p>
+            <form id="approval-form" hidden>
+                <label id="factor-choice" hidden>
+                    Verified authenticator
+                    <select id="factor"></select>
+                </label>
+                <label class="confirmation">
+                    <input id="identity" type="checkbox" required>
+                    I verified this person’s identity through a separate, previously known channel.
+                </label>
+                <button type="submit" id="submit"></button>
+            </form>
+            <p id="action-status" role="status"></p>
+        </section>
+    </main>
+</body>
+</html>

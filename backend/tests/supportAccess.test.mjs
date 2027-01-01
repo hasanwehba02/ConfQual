@@ -22,7 +22,7 @@ function response() {
 }
 
 test('grant validation restricts support identity, lifetime, and read scopes', () => {
-    const valid = { supportUserId, expiresInMinutes: 30, scopes: ['analytics:read'] };
+    const valid = { supportUserId, supportUserEmail: 'support@example.test', expiresInMinutes: 30, scopes: ['analytics:read'] };
     assert.equal(validGrantInput(valid), true);
     assert.equal(validGrantInput({ ...valid, expiresInMinutes: 61 }), false);
     assert.equal(validGrantInput({ ...valid, supportUserId: 'not-uuid' }), false);
@@ -79,21 +79,36 @@ test('support middleware denies writes and out-of-scope access before workspace 
 
 test('a support grant stores only a hash and records its creation', async () => {
     const queries = [];
-    const fakeDb = { withTransaction: async (callback) => callback({
+    const transactionClient = {
         query: async (sql, params) => {
             queries.push({ sql, params });
-            return { rows: [{ id: grantId, workspace_id: workspaceId }] };
+            if (sql.includes('FROM workspace_member')) return { rowCount: 1, rows: [] };
+            if (sql.includes('INSERT INTO support_grant')) {
+                return { rows: [{ id: grantId, workspace_id: workspaceId, expires_at: new Date(Date.now() + 15 * 60 * 1000) }] };
+            }
+            return { rows: [] };
         }
-    }) };
+    };
+    const fakeDb = { withTransaction: async callback => callback(transactionClient) };
+    let issued;
+    const activations = { issue: async (input, client) => {
+        issued = { input, client };
+        return { proof: 'p'.repeat(43), expiresAt: input.expiresAt };
+    } };
     const grant = await createGrant({
             workspaceId,
             actorUserId: adminUserId,
-            input: { supportUserId, expiresInMinutes: 15, scopes: ['analytics:read'] }
-    }, fakeDb);
+            input: { supportUserId, supportUserEmail: 'Support@Example.test', expiresInMinutes: 15, scopes: ['analytics:read'] }
+    }, fakeDb, activations);
     assert.match(grant.token, /^[A-Za-z0-9_-]{43}$/);
-    assert.deepEqual(queries[0].params[3], createHash('sha256').update(grant.token).digest());
+    assert.deepEqual(queries[1].params[3], createHash('sha256').update(grant.token).digest());
     assert.equal(queries[0].params.includes(grant.token), false);
-    assert.match(queries[1].sql, /support_access_audit/);
+    assert.match(queries[2].sql, /support_access_audit/);
+    assert.equal(issued.input.scopeKind, 'support_grant');
+    assert.equal(issued.input.scopeId, grantId);
+    assert.equal(issued.input.email, 'support@example.test');
+    assert.equal(issued.client, transactionClient);
+    assert.equal(grant.activationProof.proof, 'p'.repeat(43));
     assert.equal(JSON.stringify(queries).includes(grant.token), false);
 });
 
@@ -119,18 +134,39 @@ test('access requires matching actor, active grant, and scope and writes an audi
         assert.equal(queries.length, 3);
 });
 
+test('a maximum-length support grant tolerates a database clock ahead of the app', async () => {
+    const client = { query: async sql => sql.includes('FROM workspace_member')
+        ? { rowCount: 1, rows: [] }
+        : { rows: [{ id: grantId, expires_at: new Date(Date.now() + 60 * 60 * 1000 + 5000) }] } };
+    let lifetime;
+    await createGrant({
+        workspaceId, actorUserId: adminUserId,
+        input: { supportUserId, supportUserEmail: 'support@example.test', expiresInMinutes: 60, scopes: ['analytics:read'] }
+    }, { withTransaction: async callback => callback(client) }, {
+        issue: async input => { lifetime = input.expiresAt.getTime() - Date.now(); return { proof: 'p' }; }
+    });
+    assert.ok(lifetime > 59 * 60 * 1000 && lifetime <= 60 * 60 * 1000);
+});
+
 test('revocation is scoped to the customer workspace and audited', async () => {
     const queries = [];
-    const fakeDb = { withTransaction: async (callback) => callback({
+    const transactionClient = {
         query: async (sql, params) => {
             queries.push({ sql, params });
-            return { rows: [{ id: grantId }] };
+            if (sql.includes('FROM workspace_member')) return { rowCount: 1, rows: [] };
+            if (sql.includes('UPDATE support_grant')) return { rows: [{ id: grantId }] };
+            return { rows: [] };
         }
-    }) };
-    assert.equal(await revokeGrant({ workspaceId, grantId, actorUserId: adminUserId }, fakeDb), true);
-        assert.match(queries[0].sql, /workspace_id = \$2 AND revoked_at IS NULL/);
-        assert.deepEqual(queries[0].params, [grantId, workspaceId]);
-        assert.match(queries[1].sql, /support_access_audit/);
+    };
+    const fakeDb = { withTransaction: async callback => callback(transactionClient) };
+    let revoked;
+    const activations = { revokeScope: async (scope, client) => { revoked = { scope, client }; } };
+    assert.equal(await revokeGrant({ workspaceId, grantId, actorUserId: adminUserId }, fakeDb, activations), true);
+    assert.match(queries[1].sql, /workspace_id = \$2 AND revoked_at IS NULL/);
+    assert.deepEqual(queries[1].params, [grantId, workspaceId]);
+    assert.match(queries[2].sql, /support_access_audit/);
+    assert.deepEqual(revoked.scope, { scopeKind: 'support_grant', scopeId: grantId });
+    assert.equal(revoked.client, transactionClient);
 });
 
 test('expired, revoked, or differently attributed grants deny access', async () => {

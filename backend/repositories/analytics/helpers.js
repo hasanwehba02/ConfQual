@@ -1,24 +1,23 @@
 const client = require("../../config/database");
 
-// Helper: resolve editionId — defaults to most recently uploaded edition
-async function resolveEditionId(editionId) {
-    const isExplicit = editionId !== null && editionId !== undefined && editionId !== '' && !(typeof editionId === 'object' && editionId !== null && !editionId.editionId && !editionId.edition_id && !editionId.conferenceId && !editionId.conference_id);
-    if (typeof editionId === 'object' && editionId !== null) {
-        editionId = editionId.editionId || editionId.edition_id || editionId.conferenceId || editionId.conference_id || null;
-    }
-    if (editionId !== null && editionId !== undefined && editionId !== '') {
-        const parsed = parseInt(editionId, 10);
-        if (!isNaN(parsed)) {
-            const exists = await client.query(`SELECT id FROM edition WHERE id = $1`, [parsed]);
-            if (exists.rows.length > 0) return parsed;
-            // Explicit id requested but not found — do not fallback, signal missing
-            if (isExplicit) return null;
-        }
-    }
-    const result = await client.query(
-        `SELECT id FROM edition ORDER BY uploaded_at DESC LIMIT 1`
-    );
-    return result.rows[0]?.id || null;
+const EDITION_KEYS = ['editionId', 'edition_id', 'conferenceId', 'conference_id'];
+
+// Accepts an edition ID or an options object holding one. Anything missing, misnamed or unknown
+// resolves to null, which matches no rows. Guessing an edition here would show another conference.
+async function resolveEditionId(input) {
+    const id = typeof input === 'object' && input !== null
+        ? EDITION_KEYS.map(key => input[key]).find(value => value) : input;
+    const parsed = typeof id === 'string' || typeof id === 'number' ? Number(id) : NaN;
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 2147483647) return null;
+    const { rows } = await client.query('SELECT id FROM edition WHERE id = $1', [parsed]);
+    return rows[0]?.id ?? null;
+}
+
+// Request boundary only: a request that names no edition opens the latest upload.
+async function resolveRequestedEditionId(query) {
+    if (EDITION_KEYS.some(key => query[key] !== undefined)) return resolveEditionId(query);
+    const { rows } = await client.query('SELECT id FROM edition ORDER BY uploaded_at DESC LIMIT 1');
+    return rows[0]?.id ?? null;
 }
 
 function assertSafeNumber(val, name = 'value') {
@@ -109,6 +108,11 @@ function maskNames(rows, settings, idKey = 'id') {
         const newRow = { ...row };
 
         if (isAnonymized) {
+            if (newRow.parent_first_name || newRow.parent_last_name) {
+                newRow.parent_first_name = `${prefix}Reviewer_${newRow.parent_participant_id}`;
+                newRow.parent_last_name = '';
+            }
+            if (newRow.sub_reviewer_names) newRow.sub_reviewer_names = null;
             const role = (newRow.role || newRow.evaluator_role || '').toLowerCase();
             const isSub = role === 'sub-reviewer' || role === 'subreviewer';
             const subId = newRow.external_person_id || newRow[idKey] || newRow.reviewer_id || newRow.id;
@@ -183,6 +187,7 @@ function getFilterModes(options = {}) {
 
 module.exports = {
     resolveEditionId,
+    resolveRequestedEditionId,
     assertSafeNumber,
     getAlertRules,
     ensureAlertRulesForEdition,

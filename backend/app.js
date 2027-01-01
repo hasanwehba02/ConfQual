@@ -6,7 +6,9 @@ const analyticsRoutes = require('./routes/analyticsRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
 const authRoutes = require('./routes/authRoutes');
 const supportRoutes = require('./routes/supportRoutes');
-const { requireAuth, createPrivilegedMfaMiddleware, requireTrustedSetup } = require('./middleware/auth');
+const { createActivationRouter } = require('./routes/activationRoutes');
+const { createConferenceAccessRouter } = require('./routes/conferenceAccessRoutes');
+const { requireAuth, createPrivilegedMfaMiddleware } = require('./middleware/auth');
 const { requireWorkspace } = require('./middleware/workspace');
 const { createSupportWorkspaceMiddleware } = require('./middleware/supportWorkspace');
 
@@ -66,23 +68,30 @@ function createApp({
     for (const weight of ['regular', 'fill']) {
         app.use(`/vendor/icons/${weight}`, express.static(path.dirname(require.resolve(`@phosphor-icons/web/${weight}`))));
     }
+    app.get(['/login.html', '/mfa.html'], (_req, res) => {
+        res.sendFile('index.html', { root: path.join(__dirname, 'public') });
+    });
     app.use(express.static(path.join(__dirname, 'public')));
     app.get('/import-formats', (_req, res) => {
-        res.type('text/plain').sendFile(path.join(__dirname, '..', 'IMPORT_FORMATS.md'));
+        res.type('text/plain').sendFile('IMPORT_FORMATS.md', { root: path.join(__dirname, '..') });
     });
 
     app.get('/api/auth/config', authRoutes.getConfig);
+    app.get('/api/auth/context', authMiddleware, authRoutes.getAuthContext);
     app.get('/api/auth/me', authMiddleware, workspaceMiddleware, authRoutes.getCurrentUser);
-    app.use('/api/support', authMiddleware, workspaceMiddleware, requireTrustedSetup, privilegedMfaMiddleware, supportRoutes);
+    app.use('/api/auth/activation', authMiddleware, createActivationRouter());
+    app.use('/api/conference-access', authMiddleware,
+        createConferenceAccessRouter(privilegedMfaMiddleware));
+    app.use('/api/support', authMiddleware, workspaceMiddleware, privilegedMfaMiddleware, supportRoutes);
     const supportWorkspace = createSupportWorkspaceMiddleware(workspaceMiddleware);
-    app.use('/api/analytics', authMiddleware, requireTrustedSetup, supportWorkspace('analytics:read'), privilegedMfaMiddleware, analyticsRoutes);
-    app.use('/api/settings', authMiddleware, requireTrustedSetup, supportWorkspace('settings:read'), privilegedMfaMiddleware, settingsRoutes);
+    app.use('/api/analytics', authMiddleware, supportWorkspace('analytics:read'), privilegedMfaMiddleware, analyticsRoutes);
+    app.use('/api/settings', authMiddleware, supportWorkspace('settings:read'), privilegedMfaMiddleware, settingsRoutes);
 
     app.use('/api', (_req, res) => {
         res.status(404).json({ error: 'API endpoint not found' });
     });
     app.use((_req, res) => {
-        res.status(404).sendFile(path.join(__dirname, 'public', '404.html'));
+        res.status(404).sendFile('404.html', { root: path.join(__dirname, 'public') });
     });
 
     const { errorHandler } = require('./middleware/errorHandler');

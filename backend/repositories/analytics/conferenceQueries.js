@@ -1,25 +1,5 @@
 const client = require("../../config/database");
-const { resolveEditionId, getAnonymizationSettings, maskNames } = require("./helpers");
-
-async function getSummaryMetrics(editionId = null) {
-    const eid = await resolveEditionId(editionId);
-    const query = `
-        SELECT
-            (SELECT COUNT(*) FROM paper WHERE is_deleted = false AND edition_id = $1) as total_submissions,
-            (SELECT COUNT(*) FROM paper WHERE decision_category = 'accept' AND is_deleted = false AND edition_id = $1) as accepted_submissions,
-            (SELECT COUNT(*) FROM paper WHERE decision_category = 'reject' AND is_deleted = false AND edition_id = $1) as rejected_submissions,
-            (SELECT COUNT(*) FROM paper WHERE decision_category = 'desk_reject' AND is_deleted = false AND edition_id = $1) as desk_reject_submissions,
-            (SELECT COUNT(*) FROM paper WHERE decision_category = 'withdrawn' AND is_deleted = false AND edition_id = $1) as withdrawn_submissions,
-            (SELECT COUNT(*) FROM paper WHERE (decision_category = 'no_decision' OR decision_category IS NULL) AND is_deleted = false AND edition_id = $1) as no_decision_submissions,
-            (SELECT COUNT(*) FROM participant WHERE edition_id = $1) as total_pc_members,
-            (SELECT COUNT(*) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.edition_id = $1) as total_reviews,
-            (SELECT ROUND(AVG(total_score), 2) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.edition_id = $1) as overall_avg_score,
-            (SELECT ROUND(STDDEV(total_score), 2) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.edition_id = $1) as score_std_dev,
-            (SELECT COUNT(*) FROM alert_rule WHERE is_enabled = true AND edition_id = $1) as total_alerts_configured
-    `;
-    const result = await client.query(query, [eid]);
-    return result.rows[0];
-}
+const { resolveEditionId } = require("./helpers");
 
 async function getConferenceHealth(editionId = null) {
     const eid = await resolveEditionId(editionId);
@@ -87,41 +67,6 @@ async function getSessionClusters(_editionId = null) {
     return [];
 }
 
-async function getReviewerExpertiseSummary(editionId = null) {
-    const eid = await resolveEditionId(editionId);
-    const settings = await getAnonymizationSettings(eid);
-
-    const query = `
-        SELECT
-            p.id as reviewer_id,
-            r.first_name,
-            r.last_name,
-            COALESCE(NULLIF(r.email, ''), CASE WHEN ev.evaluator_role = 'subreviewer' THEN CONCAT('subreviewer_', p.id, '@example.com') ELSE CONCAT('reviewer_', p.id, '@example.com') END) as email,
-            COUNT(DISTINCT a.paper_id) as total_assignments,
-            COUNT(DISTINCT rv.id) as reviews_completed,
-            ROUND(AVG(rv.total_score), 2) as reviewer_avg_score,
-            (
-                SELECT ROUND(AVG(other_rv.total_score), 2)
-                FROM review other_rv
-                WHERE other_rv.paper_id IN (
-                    SELECT paper_id FROM review WHERE participant_id = p.id AND is_superseded = false
-                )
-                AND other_rv.participant_id != p.id
-                AND other_rv.is_superseded = false
-            ) as peer_avg_score
-        FROM participant p
-        JOIN researcher r ON r.id = p.researcher_id
-        LEFT JOIN evaluator ev ON ev.participant_id = p.id
-        LEFT JOIN assignment a ON a.participant_id = p.id
-        LEFT JOIN review rv ON rv.participant_id = p.id AND rv.is_superseded = false
-        WHERE p.edition_id = $1
-        GROUP BY p.id, r.first_name, r.last_name, r.email, ev.evaluator_role
-        HAVING COUNT(DISTINCT rv.id) > 0
-    `;
-    const result = await client.query(query, [eid]);
-    return maskNames(result.rows, settings, 'reviewer_id');
-}
-
 async function getThematicCompetence(editionId = null) {
     const eid = await resolveEditionId(editionId);
     const query = `
@@ -180,12 +125,10 @@ async function getSystemDistributions(editionId = null) {
 }
 
 module.exports = {
-    getSummaryMetrics,
     getConferenceHealth,
     getAcceptanceRate,
     getGeographicDiversity,
     getSessionClusters,
-    getReviewerExpertiseSummary,
     getThematicCompetence,
     getSystemDistributions
 };

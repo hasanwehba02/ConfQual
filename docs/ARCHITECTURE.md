@@ -1,6 +1,6 @@
 # ConfQual System Architecture
 
-ConfQual is a local web tool for academic Program Chairs, Track Chairs, and Steering Committees. It analyzes review datasets exported from peer-review management systems (primarily EasyChair) to inspect reviewer calibration, score variance, discussion activity, and conference ranking criteria (such as CORE and GII-GRIN-SCIE).
+ConfQual is a private web tool for academic Program Chairs, Track Chairs, and Steering Committees. It analyzes review datasets exported from peer-review management systems (primarily EasyChair) to inspect reviewer calibration, score variance, discussion activity, and conference ranking criteria (such as CORE and GII-GRIN-SCIE).
 
 ---
 
@@ -12,7 +12,7 @@ Peer-review systems like EasyChair manage submission intake, reviewer assignment
 - Were papers reviewed by people outside the declared topic area?
 - Does the acceptance rate and review distribution meet international conference baselines?
 
-ConfQual runs locally on the chair's machine, parses the raw multi-sheet Excel export, calculates statistical quality metrics, runs sentiment checks on review text without sending data to external APIs, and maintains chair notes across multiple conference years.
+ConfQual runs on a private application host. A chair uses a browser to upload a multi-sheet Excel export, review analytics, and maintain notes across conference years. Sentiment inference runs locally in the application.
 
 ---
 
@@ -27,13 +27,16 @@ C4Context
     title System Context
 
     Person(chair, "Program Chair / SC", "Reviews conference health, inspects outlier scores, manages notes.")
-    System(confqual, "ConfQual", "Local web application for conference quality analytics.")
+    System(confqual, "ConfQual", "Private web application for conference quality analytics.")
     System_Ext(easychair, "EasyChair", "Exports multi-sheet .xlsx review data.")
     System_Ext(postgres, "PostgreSQL Database", "Stores relational review data, configuration, and notes.")
+    System_Ext(auth, "Supabase Auth", "Stores identities, sessions, and MFA factors.")
 
     Rel(chair, easychair, "Downloads submission & review export", "HTTPS")
-    Rel(chair, confqual, "Uploads .xlsx spreadsheet and inspects data", "HTTP / Browser")
+    Rel(chair, confqual, "Uploads .xlsx spreadsheet and inspects data", "Private HTTPS / Browser")
     Rel(confqual, postgres, "Reads and writes normalized records", "node-postgres (TCP)")
+    Rel(chair, auth, "Signs in, verifies MFA, and refreshes session", "Configured private HTTPS")
+    Rel(confqual, auth, "Verifies JWT and active session", "Configured private HTTPS")
 ```
 
 ### 2.2 Container Diagram
@@ -46,15 +49,15 @@ C4Container
 
     Container_Boundary(app, "ConfQual Application") {
         Container(spa, "Frontend UI", "Vanilla JS, CSS3, Chart.js", "Single-page application with paper/reviewer tables, detail drawers, and settings.")
-        Container(server, "Backend Server", "Node.js 20, Express 5", "REST API, spreadsheet ingestion parser, and rate-limiting.")
-        Container(nlp, "Sentiment Engine", "@xenova/transformers", "Quantized DistilBERT ONNX model for CPU text scoring.")
+        Container(server, "Backend Server", "Node.js 24, Express 5", "REST API, spreadsheet ingestion parser, and rate-limiting.")
+        Container(nlp, "Sentiment Engine", "@huggingface/transformers", "Bundled quantized MiniLM ONNX model for CPU text scoring.")
         Container(math, "Math Module", "analyticsMath.js", "Z-scores, reviewer bias classification, and scorecard aggregation.")
         Container(pdf, "PDF Generator", "Puppeteer", "Generates reviewer dossier PDFs from HTML templates.")
     }
 
-    ContainerDb(db, "Database", "PostgreSQL 14+", "Stores conference series, editions, papers, reviews, and notes.")
+    ContainerDb(db, "Database", "PostgreSQL 16", "Stores conference series, editions, papers, reviews, and notes.")
 
-    Rel(chair, spa, "Interacts via browser", "HTTP")
+    Rel(chair, spa, "Interacts through private gateway", "HTTPS")
     Rel(spa, server, "Fetches metrics and submits updates", "JSON / REST")
     Rel(server, nlp, "Classifies review text sentiment", "In-process memory")
     Rel(server, math, "Runs statistical calculations", "Function calls")
@@ -68,15 +71,15 @@ C4Container
 
 Review text and author information are strictly confidential before decision notifications are published. ConfQual operates under specific privacy constraints:
 
-1. **No External Network Calls**: All analytical and natural language processing tasks execute inside the Node process on localhost. No data is sent to external cloud APIs or third-party tracking services.
-2. **Local NLP Classification**: Review text sentiment is evaluated on the CPU using `@xenova/transformers` with a quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model running on the ONNX runtime. This is a heuristic signal, not a definitive assessment of review quality or recommendation.
+1. **Private data path**: The application makes no external analytics or AI calls. The browser and application contact the configured Supabase Auth service for sign-in, session checks, and MFA. Invitation and password-reset email is an intentional separate flow. Keep those services private for offline operation.
+2. **Local NLP classification**: Review text sentiment is evaluated on the CPU using `@huggingface/transformers` with the bundled quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model running on ONNX Runtime. Remote model loading is disabled at runtime. This is a heuristic signal, not a definitive assessment of review quality or recommendation.
 3. **Database Anonymization Flag**: When the anonymization toggle is enabled, SQL queries mask author names, PC member identities, and email addresses (`maskNames`) before sending responses to the browser.
 
 ```mermaid
 flowchart LR
     A["Raw Review Text"] --> B["Section Extractor\n(OVERALL EVALUATION / COMMENTS)"]
     B --> C["Token Cleaner"]
-    C --> D["Quantized DistilBERT\n(ONNX Runtime)"]
+    C --> D["Quantized MiniLM\n(ONNX Runtime)"]
     D --> E["Normalized Score\n[-10.0 to +10.0]"]
     E --> F["Mismatch Check\n(Score vs. Sentiment)"]
 ```
