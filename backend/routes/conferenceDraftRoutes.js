@@ -97,13 +97,15 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
                 policies.find(policy => policy.track === 'demos').version !== demosVersion) {
                 throw new AppError('Track policies changed. Validate the saved revisions again.', 409);
             }
+            // An imported edition of the same year is the one this conference continues.
             const { rows: [publication] } = await client.query(`
                 INSERT INTO conference_publication (draft_id, workspace_id, name, year, research_version, demos_version)
                 SELECT d.id, d.workspace_id, d.name, d.year, $2, $3 FROM conference_draft d
                 WHERE d.id = $1 AND NOT EXISTS (
                     SELECT 1 FROM conference_series c
                     WHERE c.workspace_id = d.workspace_id AND lower(c.name) = lower(d.name)
-                        AND NOT EXISTS (SELECT 1 FROM edition e WHERE e.conference_id = c.id AND e.native_draft_id IS NOT NULL)
+                        AND NOT EXISTS (SELECT 1 FROM edition e WHERE e.conference_id = c.id
+                            AND (e.native_draft_id IS NOT NULL OR e.year = d.year))
                 )
                 ON CONFLICT DO NOTHING
                 RETURNING draft_id, published_at, research_version, demos_version`, [draftId, researchVersion, demosVersion]);

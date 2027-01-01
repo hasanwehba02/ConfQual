@@ -2,7 +2,30 @@ import { authMessage, getSupabase } from './auth.js';
 import { markInvalid } from './a11y.js';
 import { loadAiUsePolicy } from './aiUsePolicy.js';
 
+// Left is signing in, right is signing up. The arrow keys work as in every set of tabs.
+function wireSwitch() {
+    const tabs = ['login', 'signup'].map(name => document.getElementById(`${name}-tab`));
+    const panels = ['login', 'signup'].map(name => document.getElementById(`${name}-panel`));
+    const choose = chosen => {
+        document.getElementById('login-title').textContent = ['Sign in', 'Create an account'][chosen];
+        tabs.forEach((tab, index) => {
+            tab.ariaSelected = String(index === chosen);
+            tab.tabIndex = index === chosen ? 0 : -1;
+            panels[index].hidden = index !== chosen;
+        });
+    };
+    tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => choose(index));
+        tab.addEventListener('keydown', event => {
+            if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            choose(1 - index);
+            tabs[1 - index].focus();
+        });
+    });
+}
+
 export function wireLogin(openSession) {
+    wireSwitch();
     const form = document.getElementById('login-form');
     const message = document.getElementById('login-message');
     const submit = form.querySelector('button[type="submit"]');

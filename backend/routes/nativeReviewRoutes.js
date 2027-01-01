@@ -6,6 +6,8 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { trackTemplates } = require('../services/trackPolicy');
 const { reviewForm, readAnswers, readHintRules, reviewProgressJoin } = require('../services/nativeReview');
 const { conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
+const { queueReminders, readReminders } = require('../services/reviewReminderEmails');
+const { emailSettings } = require('../utils/emailSender');
 const { refuseTrackConflict, stageWindow } = require('../services/nativeDecisions');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { uuid } = require('../utils/patterns');
@@ -243,6 +245,44 @@ function createNativeReviewRouter({ requireCreatorMfa }) {
             await client.query('UPDATE native_review_assignment SET extended_until = $2 WHERE id = $1', [assignmentId, until]);
             return readDeadline(client, assignmentId);
         }));
+    }));
+
+    const emailPath = '/native-chair/:draftId/review-reminder-emails/:track';
+    const withTrack = (req, callback) => {
+        if (!Object.hasOwn(trackTemplates, req.params.track)) throw new NotFoundError('Track not found');
+        return withNativeChair(req, callback);
+    };
+    const requireEmail = () => {
+        if (!emailSettings()) throw new AppError('Email is not set up on this server.', 409);
+    };
+    const chair = req => [req.params.track, req.user.sub, req.verifiedEmail];
+
+    router.get(emailPath, ...protectedRoute, asyncHandler(async (req, res) => {
+        res.json(await withTrack(req, (client, draftId) => readReminders(client, draftId, ...chair(req))));
+    }));
+
+    router.post(emailPath, ...protectedRoute, asyncHandler(async (req, res) => {
+        const appointments = req.body?.appointments;
+        if (!Array.isArray(appointments) || !appointments.length || appointments.length > 1000 || !appointments.every(id => typeof id === 'string' && uuid.test(id))) {
+            throw new ValidationError('Choose the reviewers to email.');
+        }
+        res.status(202).json(await withTrack(req, async (client, draftId) => {
+            requireEmail();
+            return { queued: await queueReminders(client, draftId, ...chair(req), appointments) };
+        }));
+    }));
+
+    // The days before the deadline, or null for no automatic email.
+    router.put(emailPath, ...protectedRoute, asyncHandler(async (req, res) => {
+        const days = req.body?.daysBefore;
+        if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 14)) throw new ValidationError('Choose 1 to 14 days, or no automatic email.');
+        await withTrack(req, async (client, draftId) => {
+            if (days !== null) requireEmail();
+            const { rowCount } = await client.query('UPDATE native_review_deadline SET email_days_before = $3 WHERE draft_id = $1 AND track = $2',
+                [draftId, req.params.track, days]);
+            if (!rowCount && days !== null) throw new AppError('Set a review deadline for this track first.', 409);
+        });
+        res.status(204).end();
     }));
 
     // At most one reminder for each deadline. It shows in the reviewer's own list; nothing is emailed.

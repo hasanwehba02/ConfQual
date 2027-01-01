@@ -228,6 +228,15 @@ async function hasActiveSupportGrant(user, authUser) {
     return Boolean(grant);
 }
 
+// True for a workspace that only holds imports so far, and a person with no chair or reviewer role
+// elsewhere. It decides how the page starts, never what the person may do.
+async function isAnalyticsOnly({ workspaceId, role }, user, authUser) {
+    if (!workspaceId || !['admin', 'chair'].includes(role)) return false;
+    const { rowCount } = await db.query('SELECT 1 FROM conference_draft WHERE workspace_id = $1 LIMIT 1', [workspaceId]);
+    const email = authUser?.email_confirmed_at ? authUser.email?.trim().toLowerCase() ?? null : null;
+    return !rowCount && !await hasPrivilegedConferenceContext(user.sub, email);
+}
+
 async function hasPrivilegedConferenceContext(userId, email) {
     const { rowCount } = await db.query(
         `SELECT 1 FROM (
@@ -275,4 +284,4 @@ function workspaceName(user) {
     return email ? `${email}'s workspace` : 'My workspace';
 }
 
-module.exports = { hasActiveSupportGrant, resolveAuthContext, resolveWorkspace };
+module.exports = { hasActiveSupportGrant, isAnalyticsOnly, resolveAuthContext, resolveWorkspace };

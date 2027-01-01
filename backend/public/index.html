@@ -28,7 +28,12 @@
 
     <main id="login-view" class="auth-card" hidden>
         <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
-        <h1>Sign in</h1>
+        <div class="auth-switch" role="tablist" aria-label="Sign in or create an account">
+            <button id="login-tab" type="button" role="tab" aria-controls="login-panel" aria-selected="true">Sign in</button>
+            <button id="signup-tab" type="button" role="tab" aria-controls="signup-panel" aria-selected="false" tabindex="-1">Sign up</button>
+        </div>
+        <h1 id="login-title">Sign in</h1>
+        <section id="login-panel" role="tabpanel" aria-labelledby="login-tab">
         <p class="text-muted">Use your invited conference account.</p>
         <form id="login-form" class="auth-form" method="post">
             <label>Email
@@ -40,7 +45,9 @@
             <p id="login-message" class="auth-error" role="alert"></p>
             <button type="submit" class="btn btn-primary w-full" disabled>Sign in</button>
         </form>
-        <h2 class="mt-4">Create an account</h2>
+        <p class="mt-4"><a href="/forgot-password.html">Forgot your password?</a></p>
+        </section>
+        <section id="signup-panel" role="tabpanel" aria-labelledby="signup-tab" hidden>
         <p class="text-muted">Registration creates a sign-in identity. A chair must still invite you to a conference.</p>
         <form id="signup-form" class="auth-form" method="post">
             <label>Email
@@ -55,9 +62,9 @@
             <details class="policy-text"><summary>Read the AI-use policy</summary><ul data-ai-policy></ul></details>
             <label class="checkbox-label"><input type="checkbox" name="aiPolicy" required> I have read and accept the AI-use policy</label>
             <p id="signup-message" class="text-muted" role="status" aria-live="polite"></p>
-            <button type="submit" class="btn btn-outline w-full">Create account</button>
+            <button type="submit" class="btn btn-primary w-full">Create account</button>
         </form>
-        <p class="mt-4"><a href="/forgot-password.html">Forgot your password?</a></p>
+        </section>
     </main>
 
     <main id="mfa-view" class="auth-card" hidden>
@@ -640,7 +647,8 @@
 
         <main class="empty-state" id="empty-state">
             <h2 style="font-family: 'Roboto Mono', monospace;">Get started</h2>
-            <p>Open your submissions or reviews above, or import a conference dataset.</p>
+            <p id="start-text">Open your submissions or reviews above, or import a conference dataset.</p>
+            <button id="start-upload-btn" class="btn btn-primary mt-4" type="button" hidden>Upload your conference</button>
             <p id="sample-offer" hidden>No data at hand? Look around a made-up conference with 40 papers and its reviews.</p>
             <button id="sample-open-btn" class="btn btn-primary mt-4" type="button" hidden>Open the sample conference</button>
         </main>
@@ -927,6 +935,19 @@
                     <label>Later submission deadline (UTC) <input name="deadline" type="datetime-local" required></label>
                     <button type="submit" class="btn btn-outline">Extend submission deadline</button>
                 </form>
+            </details>
+            <details id="chair-reminder-emails" class="settings-card">
+                <summary class="settings-card-header">Reminder emails <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <p class="text-muted">The email says how many reviews are due and when. It names no paper. A reviewer gets at most one from you and one automatic email for each deadline, and none once the reviews are in.</p>
+                <form id="chair-reminder-form" class="auth-form">
+                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label>Automatic email <select name="days"></select></label>
+                    <button type="submit" class="btn btn-outline">Save automatic email</button>
+                </form>
+                <p id="chair-reminder-status" role="status"></p>
+                <fieldset id="chair-reminder-recipients" hidden><legend>Reviews still missing</legend></fieldset>
+                <pre id="chair-reminder-example" class="email-example" aria-label="Text of the email" hidden></pre>
+                <button id="chair-reminder-send" class="btn btn-primary" type="button" hidden>Send email now</button>
             </details>
             <details class="settings-card">
                 <summary class="settings-card-header">Review hints <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
@@ -1310,6 +1331,7 @@
         <details id="conference-create" class="settings-card" hidden>
         <summary class="settings-card-header">Create a draft edition <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
         <form id="conference-draft-form" hidden>
+            <p id="conference-draft-source" class="text-muted" hidden>Filled in from the conference you imported. Keep the name and year to continue its papers without importing again.</p>
             <label>Workspace <select name="workspaceId" required></select></label>
             <label>Conference name <input name="name" required maxlength="160"></label>
             <label>Edition year <input name="year" type="number" min="1900" max="9999" required></label>

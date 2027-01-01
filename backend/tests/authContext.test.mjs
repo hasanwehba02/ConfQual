@@ -128,3 +128,13 @@ test('workspace viewers receive an MFA hint while any current chair or reviewer 
         });
     }
 });
+
+test('a workspace without a conference of its own starts with the upload only', async () => {
+    const admin = { workspaceId: 'workspace-1', role: 'admin' };
+    const ask = (responses, context = admin) => withQueries(responses, () => workspaceService.isAnalyticsOnly(context, { sub: 'user-1' }, {}));
+    assert.equal(await ask([]), true);
+    assert.equal(await ask([{ rows: [{}], rowCount: 1 }]), false); // a conference is being set up
+    assert.equal(await ask([{ rows: [], rowCount: 0 }, { rows: [{}], rowCount: 1 }]), false); // a role elsewhere
+    assert.equal(await ask([], { ...admin, role: 'viewer' }), false);
+    assert.equal(await ask([], { workspaceId: null, role: 'viewer' }), false);
+});

@@ -1,5 +1,8 @@
 // The menu itself is a native popover: Escape, outside clicks and its expanded state need no code.
-export function wireHeaderMenu() {
+// Someone who only looks at analytics finds the buttons for running a conference in the menu.
+const conferenceButtons = '#chair-portal-btn, #reviewer-portal-btn, #author-portal-btn, #shared-conferences-btn, #conference-setup-btn, #members-btn';
+
+export function wireHeaderMenu({ analyticsOnly = false } = {}) {
     const header = document.querySelector('.app-header');
     const actions = header.querySelector('.header-actions');
     const upload = document.getElementById('upload-btn');
@@ -12,6 +15,7 @@ export function wireHeaderMenu() {
     // Moves the last buttons into the menu until the row fits, so none wrap or clip.
     function fit() {
         upload.before(...overflow.children);
+        if (analyticsOnly) overflow.append(...actions.querySelectorAll(conferenceButtons));
         const buttons = [...actions.querySelectorAll(':scope > .btn-outline:not([hidden], #header-menu-btn)')];
         while (buttons.length && !fits()) overflow.prepend(buttons.pop());
     }

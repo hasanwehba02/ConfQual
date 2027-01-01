@@ -34,7 +34,7 @@ export async function loadConferences() {
 
         const activeConf = conferences.find(c => c.id == state.activeConferenceId);
         if (activeConf) {
-            const label = [activeConf.short_name || activeConf.name, activeConf.year].filter(Boolean).join(' \'');
+            const label = [activeConf.short_name || activeConf.conference_name, activeConf.year].filter(Boolean).join(' \'');
             nameSpan.textContent = label;
             nameSpan.title = `Conference: ${label}`;
             wrapper.style.display = 'flex';

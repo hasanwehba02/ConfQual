@@ -193,7 +193,7 @@ function showWorkspace(session, account) {
     document.getElementById('logout-btn')?.addEventListener('click', signOut);
 
     wireDialogs();
-    wireHeaderMenu();
+    wireHeaderMenu({ analyticsOnly: account.analyticsOnly });
     wireAuthorPortal();
     wireChairPortal();
     wireReviewerPortal();
@@ -217,7 +217,14 @@ function showWorkspace(session, account) {
         return;
     }
 
-    wireSampleConference({ canCreate: ['admin', 'chair'].includes(account.role) });
+    const canCreate = ['admin', 'chair'].includes(account.role);
+    wireSampleConference({ canCreate, offer: canCreate && !account.analyticsOnly });
+    if (account.analyticsOnly) {
+        document.getElementById('start-text').textContent = 'Upload the export of a conference you already have, for example from EasyChair. The dashboard opens as soon as it is read. Nothing else has to be set up.';
+        const upload = document.getElementById('start-upload-btn');
+        upload.hidden = false;
+        upload.addEventListener('click', () => document.getElementById('upload-btn').click());
+    }
     wireEvents();
 
     attachSortHeaders({ tableSelector: '#tab-papers table', selectId: 'paper-sort', tabId: 'tab-papers', fetchFn: () => window.fetchPapers() });

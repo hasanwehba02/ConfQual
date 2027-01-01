@@ -11,6 +11,7 @@ const authRoutes = require('./routes/authRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const { createActivationRouter } = require('./routes/activationRoutes');
 const { createConferenceAccessRouter } = require('./routes/conferenceAccessRoutes');
+const { createPageRouter } = require('./routes/pageRoutes');
 const { createHealthCheck } = require('./routes/healthRoutes');
 const { requireAuth, createPrivilegedMfaMiddleware } = require('./middleware/auth');
 const { requireWorkspace } = require('./middleware/workspace');
@@ -30,6 +31,7 @@ function isProxyAddress(value) {
 }
 
 const REQUEST_LIMIT = { windowMs: 15 * 60 * 1000, limit: 500 };
+const ACCOUNT_LIMIT = { ...REQUEST_LIMIT, limit: 1500 };
 // Enough for a whole university at work. It bounds what one address can make the server remember.
 const ADDRESS_LIMIT = { ...REQUEST_LIMIT, limit: 100000 };
 
@@ -51,11 +53,15 @@ function limitRefusedSignIns() {
 }
 
 function createApp({
-    authMiddleware = requireAuth,
+    authMiddleware: checkSession = requireAuth,
     workspaceMiddleware = requireWorkspace,
     privilegedMfaMiddleware = createPrivilegedMfaMiddleware()
 } = {}) {
     const app = express();
+    // A new token does not bring a new allowance: this one belongs to the verified account.
+    const authMiddleware = [checkSession, rateLimit({
+        ...ACCOUNT_LIMIT, standardHeaders: false, legacyHeaders: false, keyGenerator: req => String(req.user?.sub)
+    })];
     const supabaseOrigin = (() => {
         try {
             return new URL(process.env.SUPABASE_URL).origin;
@@ -107,22 +113,7 @@ function createApp({
         next();
     });
     app.use(express.json({ limit: '1mb' }));
-    // Library files change only with an upgrade, so a browser may keep them for a day.
-    app.use('/vendor', (_req, res, next) => { res.set('Cache-Control', 'public, max-age=86400'); next(); });
-    app.get('/vendor/supabase.js', (req, res) => {
-        const supabaseEntry = require.resolve('@supabase/supabase-js');
-        res.sendFile('supabase.js', { root: path.join(path.dirname(supabaseEntry), 'umd'), maxAge: '1d' });
-    });
-    app.get('/vendor/chart.umd.js', (_req, res) => {
-        res.sendFile('chart.umd.js', { root: path.dirname(require.resolve('chart.js')), maxAge: '1d' });
-    });
-    for (const weight of ['regular', 'fill']) {
-        app.use(`/vendor/icons/${weight}`, express.static(path.dirname(require.resolve(`@phosphor-icons/web/${weight}`))));
-    }
-    app.get(['/login.html', '/mfa.html'], (_req, res) => {
-        res.sendFile('index.html', { root: path.join(__dirname, 'public') });
-    });
-    app.use(express.static(path.join(__dirname, 'public')));
+    app.use(createPageRouter());
     app.get('/import-template.xlsx', asyncHandler(async (_req, res) => {
         res.attachment('confqual-import-template.xlsx').send(Buffer.from(await templateWorkbook().xlsx.writeBuffer()));
     }));

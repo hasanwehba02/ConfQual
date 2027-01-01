@@ -79,8 +79,8 @@ C4Container
 `backend/server.js` starts the application built in `backend/app.js`. Requests pass through:
 
 1. **Security headers** (Helmet): a content security policy that allows scripts only from the application itself, connections only to the application and the Supabase origin, and no framing.
-2. **Limits**: 500 API requests per sign-in token per 15 minutes, so that people who share a university's address do not use up each other's limit. An address is stopped only after 500 refused sign-ins or 100,000 requests in that time. Also 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
-3. **Authentication**: the bearer token is verified, then Supabase's user endpoint confirms that the session is still active. A provider outage gives 503, not 401, so browsers keep their session.
+2. **Limits**: 500 API requests per sign-in token per 15 minutes, so that people who share a university's address do not use up each other's limit. An address is stopped only after 500 refused sign-ins or 100,000 requests in that time. A verified account has 1,500 requests in the same time, whatever its tokens. An account can upload two papers at once and the server twelve, two PDF reports are rendered at once, and a paper keeps at most 50 file versions. Also 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
+3. **Authentication**: the bearer token is verified, then Supabase's user endpoint confirms that the session is still active. Requests that arrive together with the same token share one check; nothing is remembered afterwards. A provider outage gives 503, not 401, so browsers keep their session.
 4. **Scope**: workspace routes resolve the user's workspace; conference routes check the user's grant for that conference.
 5. **MFA** where the role requires it (section 4.3).
 
@@ -88,7 +88,9 @@ Route modules in `backend/routes/` call controllers, services, repositories and 
 
 **Sample conference.** A workspace administrator or chair can open a made-up conference with two editions. `services/sampleConference.js` generates workbooks from fixed lists, imports them with the normal importer into a workspace marked with `sample_for`, and deletes that workspace on reset or removal. The workspace has no members, so nothing lists it. A browser tab asks for it with the `x-confqual-sample` header, after the usual access checks, and can only reach the caller's own. Nobody is an administrator in it and imports are refused, so that real data cannot end up there.
 
-**Speed.** The database is usually a network round trip away, so the application keeps the number of messages low. The role and workspace of a query are set in one message. While an analytics page is put together, a read that repeats goes to the database once; this memory belongs to one request, is emptied by any write and ends with the response. A dashboard is kept for up to 60 seconds in the memory of the server process. Pages, scripts and analytics answers are compressed; answers of the sign-in and conference access routes are not, because they can contain codes. Browsers keep library files for a day.
+**Speed.** The database is usually a network round trip away, so the application keeps the number of messages low. The transaction, the role and workspace of a query, and the query itself are sent together. If the scope fails, the transaction is aborted and PostgreSQL refuses the query, so it never runs without its workspace (`tests/scopePipeline.test.mjs`). Alerts that have not changed are not saved again; their "last seen" time can be up to an hour old. While an analytics page is put together, a read that repeats goes to the database once; this memory belongs to one request, is emptied by any write and ends with the response. A dashboard is kept for up to 60 seconds in the memory of the server process. Pages, scripts and analytics answers are compressed; answers of the sign-in and conference access routes are not, because they can contain codes. Browsers keep library files for a day.
+
+**Page files.** In production `routes/pageRoutes.js` names every script, style and library by release (`/v/<hash>/…`), so browsers keep them until the next release, and lists all scripts in the page so that they load at once.
 
 **Health route.** `GET /health` needs no sign-in and answers `ok` (200) or `unavailable` (503) depending on whether the database answers within two seconds. All callers share one check, cached for five seconds. It says nothing about sign-in.
 
@@ -101,7 +103,7 @@ Route modules in `backend/routes/` call controllers, services, repositories and 
 Review text, identities and submissions are confidential.
 
 1. **No external analytics or AI services.** The browser and the backend contact the configured Supabase Auth service for sign-in, session checks, MFA and password reset. That service may be hosted externally. Conference data is stored in the PostgreSQL database named in `DATABASE_URL`.
-2. **No conference email.** ConfQual does not email invitations, reminders or decisions. Chairs tell people to sign in; decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
+2. **Review reminders are the only conference email.** They are off until an operator sets `BREVO_API_KEY`, `EMAIL_FROM` and `APP_URL`. Brevo, in the EU, then receives the reviewer's address, the conference name and year, how many reviews are due and when. The email names no paper and is plain text. ConfQual does not email invitations or decisions: chairs tell people to sign in, and decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
 3. **Anonymization setting.** When a workspace turns it on, analytics responses replace reviewer and sub-reviewer names and email addresses before they reach the browser, and custom submission fields are omitted. If the setting cannot be read, the application anonymizes.
 4. **Local sentiment model.** Review text is scored in the application process with the bundled quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model on ONNX Runtime. Loading remote models is disabled. `SENTIMENT_ANALYSIS_MODE=rules` replaces the model with a word list, which is also the fallback if the model fails.
 
@@ -281,6 +283,7 @@ Uploaded PDFs are stored in the database.
 | 044 | Import runs from CSV files |
 | 045 | Editions made from conferences run in the application, and the rule that hides them |
 | 046 | AI tools reported with a review; limits for review hints |
+| 047 | Review reminder emails and the days before the deadline on which they are sent |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -308,10 +311,14 @@ Each application process handles one workbook at a time. Temporary files are kep
 
 ### 6.2 Continuing an Imported Edition
 
+Analytics need no conference setup: importing an export opens the dashboard directly. While a workspace has no conference setup and its administrator or chair has no chair or reviewer role elsewhere, the page starts with the upload alone, and the buttons for running a conference are under **More**. This only changes the page (`analyticsOnly` in the sign-in context), not what the person may do.
+
+The same import can become a conference later, without importing again. **Conference setup** is filled in with the name and year of the open edition. A conference may take the name of an imported one only if that one has an edition of the same year, which it then continues; otherwise publication is refused.
+
 An export holds no abstracts or PDFs, and an imported email address is not proof of an account. A lead chair continues an edition in a published conference of the same workspace:
 
 1. **Readiness** lists the imported papers and what each still lacks.
-2. The lead chair **nominates** a paper for a track with its corresponding author's email. The nomination lasts seven days.
+2. The lead chair **nominates** a paper for a track with its corresponding author's email. The nomination lasts seven days. One button nominates the author of every paper for which the import names exactly one corresponding author; papers with an unnamed conflict or a conflict of the lead chair are skipped.
 3. The author signs in with that verified address, submits a complete paper, and **claims** the nomination with it.
 4. The lead chair **confirms** the claim. Until then the paper is held: no new reviewer or subreviewer can be assigned to it.
 
@@ -328,6 +335,7 @@ A nomination can be revoked until it is confirmed. Imported conflicts carry over
 | Bidding | A chair opens bidding per track. Reviewers see titles and abstracts and answer `want`, `can` or `avoid`. They also set availability, capacity and expertise. |
 | Assignment | Chairs assign one at a time, or preview **suggestions** and apply them. Suggestions exclude known conflicts, fill the papers with the fewest possible reviewers first and give each the least loaded reviewer, within limits the chair sets. Bid and expertise are shown but do not affect the ranking. Applying rechecks every pair and is all or nothing. |
 | Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs, and optionally which AI tools were used, which only chairs see. Before submitting, the reviewer sees **hints** worked out in the browser (`reviewHints.js`): too few words, a strong score with little explanation, a low confidence the chairs are not told about. Chairs set the limits per track and see the same hints. Hints never block a review and never judge who wrote it. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
+| Reminder emails | A chair sees who still owes reviews and the exact text, sends it, or has it sent 1 to 14 days before the deadline. A reviewer gets one email for all reviews due at one time: at most one from a chair and one automatic. Just before sending, `services/reviewReminderEmails.js` checks again that a review is missing, so nothing is sent once reviews are submitted, withdrawn or reassigned, the deadline has moved or passed, or the conference is archived. Emails wait while the provider is down. If it is unclear whether one was sent, it is not sent again. A moved deadline allows a new email after 20 hours at the earliest. At most 250 leave in 24 hours, 150 for one conference. |
 | Subreviewers | Off unless a chair turns them on for a track, with limits per reviewer and per paper. A reviewer proposes a person, a chair approves (seven days to accept), and the subreviewer has thirty days to read the paper and submit a contribution. The reviewer remains responsible for the review. |
 | Discussion | Chairs open time windows per track for **author responses**, **discussion** and **meta-review**. Reviewers who submitted a review can read the discussion once it opens, with the other reviewers' scores and comments to authors, and post while it is open. They appear to each other by number and never see comments to chairs. A chair who reviews on a track cannot open its discussion; another chair does. |
 | Decisions | Chairs record `accept` or `reject` with a message; every change is a new version. |
@@ -464,7 +472,7 @@ The frontend is plain ES modules served from `backend/public/`, with no build st
 | Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `importConflictsView`, `membersView`, `sharedConferences`, `supportPortal` |
 | Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `reviewHints`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
 
-The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application sends nothing. The screens are written to be usable with a keyboard and assistive tools.
+The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application does not send these drafts. The screens are written to be usable with a keyboard and assistive tools.
 
 ---
 

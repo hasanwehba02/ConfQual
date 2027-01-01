@@ -13,8 +13,13 @@ const paperQueries = require("../repositories/analytics/paperQueries");
 const configRepo = require("../repositories/configurationRepository");
 const { auditActorId } = require('../middleware/auth');
 
+// What a request may choose. Everything else the services accept, such as the anonymization settings,
+// comes from the server only.
+const filterModes = ['no_comments', 'has_comments', 'high_variance', 'missed_assignments', 'has_subreviews', 'no_subreviews'];
+const choices = ['sortBy', 'sortOrder', 'limit', 'offset', 'filter', ...filterModes, ...filterModes.map(mode => `filter_${mode}`)];
+
 async function scopedQuery(req) {
-    return { ...req.query, editionId: await resolveRequestedEditionId(req.query) };
+    return { ...Object.fromEntries(choices.filter(name => name in req.query).map(name => [name, req.query[name]])), editionId: await resolveRequestedEditionId(req.query) };
 }
 
 const getConferenceHealth = asyncHandler(async (req, res) => {
@@ -35,14 +40,14 @@ const getExpertiseMismatches = asyncHandler(async (req, res) => {
 
 const getAlerts = asyncHandler(async (req, res) => {
     const editionId = await resolveRequestedEditionId(req.query);
+    const saves = !req.supportAccess && ['admin', 'chair'].includes(req.workspaceRole);
+    const revision = saves && editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
     const alerts = await analyticsService.getAlerts(null, editionId);
-    if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) return res.json(alerts);
-    const revision = editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
+    if (!saves) return res.json(alerts);
     const enriched = await actionQueueService.syncCurrentAlerts(editionId, alerts, {
         expectedRuleRevision: revision
     });
-    const canManage = ['admin', 'chair'].includes(req.workspaceRole);
-    res.json(enriched.map(alert => ({ ...alert, canManageActionQueue: canManage })));
+    res.json(enriched.map(alert => ({ ...alert, canManageActionQueue: true })));
 });
 
 const getPapers = asyncHandler(async (req, res) => {
@@ -76,21 +81,25 @@ const getSystemAnalytics = asyncHandler(async (req, res) => {
 
 const getDashboard = asyncHandler(async (req, res) => {
     const requestedEditionId = await resolveRequestedEditionId(req.query);
-    const data = await analyticsService.getDashboardData(requestedEditionId);
-    if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) return res.json(data);
+    if (req.supportAccess || !['admin', 'chair'].includes(req.workspaceRole)) {
+        return res.json(await analyticsService.getDashboardData(requestedEditionId));
+    }
+    // Read before the rules are, so that a rule changed meanwhile is noticed.
+    const revisionRead = requestedEditionId ? actionQueueService.getRuleRevision(requestedEditionId) : null;
+    const [data, knownRevision, actionQueueAssignees] = await Promise.all([
+        analyticsService.getDashboardData(requestedEditionId, revisionRead),
+        revisionRead,
+        actionQueueService.listAssignees(auditActorId(req))
+    ]);
     const editionId = data.conferenceId || requestedEditionId;
-    const revision = editionId ? await actionQueueService.getRuleRevision(editionId) : '0';
+    const revision = knownRevision ?? (editionId ? await actionQueueService.getRuleRevision(editionId) : '0');
     const freshAlerts = await analyticsService.getAlerts(null, editionId);
     const alerts = await actionQueueService.syncCurrentAlerts(editionId, freshAlerts, {
         expectedRuleRevision: revision
     });
-    const canManage = ['admin', 'chair'].includes(req.workspaceRole);
-    const actionQueueAssignees = canManage
-        ? await actionQueueService.listAssignees(auditActorId(req))
-        : [];
     res.json({
         ...data,
-        alerts: alerts.map(alert => ({ ...alert, canManageActionQueue: canManage })),
+        alerts: alerts.map(alert => ({ ...alert, canManageActionQueue: true })),
         actionQueueAssignees
     });
 });

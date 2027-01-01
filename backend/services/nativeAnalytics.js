@@ -182,7 +182,7 @@ async function showInAnalytics(client, draftId, req, enterWorkspace) {
                 WHERE c.workspace_id = p.workspace_id AND c.name = p.name AND taken.year = p.year) AS taken
         FROM conference_publication p LEFT JOIN edition e ON e.native_draft_id = p.draft_id WHERE p.draft_id = $1`, [draftId]);
     if (!conference.edition_id && conference.taken) {
-        throw new AppError('The workspace already has another edition with this name and year. Rename or delete that edition first.', 409);
+        throw new AppError('The analytics already show an imported edition with this name and year. Keep it: the conflicts of interest from the import are needed in this conference.', 409);
     }
     const records = await readRecords(client, draftId, req.user.sub, req.verifiedEmail);
     if (!records.papers.length) {
@@ -192,7 +192,7 @@ async function showInAnalytics(client, draftId, req, enterWorkspace) {
     const people = numberPeople(draftId, records);
     await namePeople(client, people.named);
     if (conference.edition_id) await clearEdition(client, conference.edition_id);
-    const meta = { name: conference.name, year: conference.edition_year ?? conference.year, seriesId: conference.conference_id };
+    const meta = { name: conference.name, year: conference.edition_year ?? conference.year, fromConference: true, seriesId: conference.conference_id };
     const { editionId } = await runWithFileContext(null, () => runImporter(null, meta, undefined, { partOfTransaction: true }),
         toWorkbook(records, people));
     await client.query('UPDATE edition SET native_draft_id = $2, uploaded_at = CURRENT_TIMESTAMP WHERE id = $1', [editionId, draftId]);

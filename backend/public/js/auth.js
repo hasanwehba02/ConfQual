@@ -95,6 +95,7 @@ export function isTransient(error) {
 
 export function authMessage(error, fallback) {
     if (error.status === 429) return 'Too many attempts. Wait a few minutes and try again. Email limits can last up to an hour.';
+    if (error.code === 'signup_disabled') return 'New accounts on this site are by invitation only. Ask the person who runs your conference.';
     return error.message || fallback;
 }
 

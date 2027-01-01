@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const { createClient } = require('@supabase/supabase-js');
 const db = require('../config/database');
 const { createActivationProofService } = require('../services/activationProofService');
@@ -30,6 +31,21 @@ function getSupabase() {
 // A provider outage or rate limit is not evidence about the session: deny with 503 so browsers keep it.
 const providerUnavailable = error => error?.name === 'AuthRetryableFetchError' ||
     error?.status === 429 || error?.status >= 500;
+
+// A page sends several requests at once. Those that arrive while the same token is being checked share
+// that answer. Nothing is kept afterwards, so a signed-out session is refused on the next request.
+function shareWhileRunning(check) {
+    const running = new Map();
+    return token => {
+        const key = createHash('sha256').update(token).digest('base64');
+        let answer = running.get(key);
+        if (!answer) {
+            answer = Promise.resolve(check(token)).finally(() => running.delete(key));
+            running.set(key, answer);
+        }
+        return answer;
+    };
+}
 
 function createAuthMiddleware(getClaims, getUser) {
     return async function requireAuth(req, res, next) {
@@ -74,16 +90,14 @@ function createAuthMiddleware(getClaims, getUser) {
     };
 }
 
-const requireAuth = async (req, res, next) => {
-    const client = getSupabase();
-    if (!client) {
-        return res.status(503).json({ error: 'Authentication is not configured' });
-    }
+const checkSession = createAuthMiddleware(
+    shareWhileRunning(token => getSupabase().auth.getClaims(token)),
+    shareWhileRunning(token => getSupabase().auth.getUser(token))
+);
 
-    return createAuthMiddleware(
-        (token) => client.auth.getClaims(token),
-        (token) => client.auth.getUser(token)
-    )(req, res, next);
+const requireAuth = (req, res, next) => {
+    if (!getSupabase()) return res.status(503).json({ error: 'Authentication is not configured' });
+    return checkSession(req, res, next);
 };
 
 function getRole(claims) {

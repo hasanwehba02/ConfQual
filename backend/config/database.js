@@ -18,11 +18,14 @@ const sslConfig = {
 };
 const useSsl = process.env.DB_SSL !== 'false';
 
+// Nothing may hold a connection for ever, or wait for one for ever.
+const limits = { connectionTimeoutMillis: 15_000, statement_timeout: 120_000 };
+
 const dbConfig = connStr
     ? {
         connectionString: connStr,
         ...(useSsl ? { ssl: sslConfig } : {}),
-        max: 20
+        max: 20, pipeline: true, ...limits
       }
     : {
         host: process.env.DB_HOST,
@@ -31,7 +34,7 @@ const dbConfig = connStr
         user: process.env.DB_USER,
         password: process.env.DB_PASSWORD,
         ssl: process.env.DB_SSL === 'true' ? sslConfig : undefined,
-        max: 20
+        max: 20, pipeline: true, ...limits
     };
 
 const pool = new Pool(dbConfig);
@@ -49,11 +52,21 @@ async function applyWorkspaceScope(connection, workspaceId) {
     await connection.query(scopeSql(connection, workspaceId));
 }
 
+// Sends the transaction, its scope and the query together, which saves round trips. BEGIN goes alone:
+// if the scope then fails in any way, the transaction is aborted and PostgreSQL refuses the query, so
+// it can never run without the workspace.
+async function scopedQuery(connection, workspaceId, readOnly, args) {
+    const sent = [`BEGIN${readOnly ? ' READ ONLY' : ''}`, scopeSql(connection, workspaceId)].map(sql => connection.query(sql));
+    const answers = await Promise.allSettled([...sent, connection.query(...args)]);
+    const failed = answers.find(answer => answer.status === 'rejected');
+    if (failed) throw failed.reason;
+    return answers.at(-1).value;
+}
+
 async function runScopedQuery(target, workspaceId, readOnly, args) {
     const connection = await target.connect();
     try {
-        await connection.query(`BEGIN${readOnly ? ' READ ONLY' : ''}; ${scopeSql(connection, workspaceId)}`);
-        const result = await connection.query(...args);
+        const result = await scopedQuery(connection, workspaceId, readOnly, args);
         await connection.query('COMMIT');
         return result;
     } catch (error) {
@@ -69,8 +82,7 @@ async function runScopedRead(target, workspaceId, args) {
     const connection = await target.connect();
     const finish = sql => connection.query(sql).then(() => connection.release(), error => connection.release(error));
     try {
-        await connection.query(`BEGIN READ ONLY; ${scopeSql(connection, workspaceId)}`);
-        const result = await connection.query(...args);
+        const result = await scopedQuery(connection, workspaceId, true, args);
         void finish('COMMIT');
         return result;
     } catch (error) {
@@ -202,12 +214,14 @@ const clientProxy = new Proxy(pool, {
         }
         if (prop === 'withWorkspace') {
             return function (workspaceId, callback) {
+                if (!workspaceId) throw new Error('A workspace is required');
                 const parentStore = als.getStore();
                 return als.run({ ...parentStore, workspaceId }, callback);
             };
         }
         if (prop === 'withReadOnlyWorkspace') {
             return function (workspaceId, callback) {
+                if (!workspaceId) throw new Error('A workspace is required');
                 const parentStore = als.getStore();
                 return als.run({ ...parentStore, workspaceId, readOnly: true }, callback);
             };

@@ -82,6 +82,42 @@ th, .metric-value, .brand {
 }
 
 .auth-brand { margin-bottom: 2rem; }
+/* Both sides start at the same height, so the switch stays under the pointer. */
+#login-view { align-self: start; margin-top: clamp(0rem, 10vh, 7rem); }
+.auth-switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-bottom: 1.75rem;
+    padding: 4px;
+    background: var(--border-light);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.auth-switch::before {
+    content: '';
+    position: absolute;
+    inset: 4px 50% 4px 4px;
+    background: var(--bg-main);
+    border-radius: 7px;
+    box-shadow: 0 1px 3px rgb(15 23 42 / 18%);
+    transition: transform 0.2s ease;
+}
+.auth-switch:has([role="tab"]:last-child[aria-selected="true"])::before { transform: translateX(100%); }
+.auth-switch [role="tab"] {
+    position: relative;
+    padding: 0.6rem 0.75rem;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.auth-switch [role="tab"][aria-selected="true"] { color: var(--text-main); }
+.auth-switch [role="tab"]:focus-visible { outline: 2px solid var(--control-border); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .auth-switch::before { transition: none; } }
 .auth-mark { width: 14px; height: 14px; background: var(--primary); display: inline-block; }
 .auth-card h1 { margin-bottom: 0.25rem; }
 .auth-form { display: grid; gap: 1rem; margin-top: 1.5rem; }
@@ -1270,4 +1306,12 @@ dialog { scroll-padding-block: 8rem 1rem; }
     .toggle input:checked + .toggle-slider { background: Highlight; }
     .sparkline-container .sparkline-bar { background-color: CanvasText; }
     .spinner { border-top-color: Highlight; }
+}
+
+.email-example {
+    white-space: pre-wrap;
+    font: inherit;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
 }

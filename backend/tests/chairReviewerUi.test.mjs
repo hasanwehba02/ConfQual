@@ -19,7 +19,8 @@ class Element {
 
 const hintSource = readFileSync(new URL('../public/js/reviewHints.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
 const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/js/chairPortal.js'), 'utf8')
-    .replaceAll('export function ', 'function ').replace(/^import .*$/m, hintSource);
+    .replaceAll('export function ', 'function ').replace(/^import .*$/m, hintSource)
+    .replace(/^import .*$/m, 'const wireReminderEmails = () => ({ refresh() {} });');
 
 test('chair reviewer invitation posts current conference, track, and email; renders server error inline', async () => {
     const elements = new Map();

@@ -21,6 +21,8 @@ if (require.main === module) {
         }
     });
 
+    require('./services/reviewReminderEmails').startReminders();
+
     // Longer than the 90 s for which reverse proxies such as Traefik reuse an idle connection.
     // With Node's 5 s, a request can arrive on a connection that is just closing and fail with 502.
     server.keepAliveTimeout = 95_000;

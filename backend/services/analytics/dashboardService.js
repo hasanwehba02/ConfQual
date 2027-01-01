@@ -10,15 +10,16 @@ const { getAcademicQualityProfile } = require("./profileService");
 const dashboardCache = require("../../utils/dashboardCache");
 const { resolveEditionId } = require("../../repositories/analytics/helpers");
 
-async function getDashboardData(conferenceId = null) {
+// "first" is done before the edition's data is read.
+async function getDashboardData(conferenceId = null, first = null) {
     const cid = conferenceId;
-    const [settings, eid] = await Promise.all([analyticsRepository.getAnonymizationSettings(cid), resolveEditionId(cid)]);
+    const [settings, eid] = await Promise.all([analyticsRepository.getAnonymizationSettings(cid), resolveEditionId(cid), first]);
     const cached = dashboardCache.get(eid, !!settings.is_anonymized);
     if (cached) return cached;
     return dashboardCache.coalesce(eid, !!settings.is_anonymized, async () => {
-    const health = await getConferenceHealth(cid);
     // Fetch independent datasets in parallel to reduce latency
-    const [papers, reviewersRaw, mismatches, coiViolations, missingMetareviews, topReviewers, distributions, diversity, submissions, sentimentMismatches, missingAuthors] = await Promise.all([
+    const [health, papers, reviewersRaw, mismatches, coiViolations, missingMetareviews, topReviewers, distributions, diversity, submissions, sentimentMismatches, missingAuthors] = await Promise.all([
+        getConferenceHealth(cid),
         getPaperDebates({ conferenceId: cid }),
         getReviewerQuality({ conferenceId: cid, settings }),
         getExpertiseMismatches(cid, settings),

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const db = require('../config/database');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 
@@ -76,6 +77,26 @@ async function getRuleRevision(editionId, client = db) {
     return rows[0]?.revision || '0';
 }
 
+// Most views find the alerts exactly as they were saved. One read shows that, and saves the lock and
+// a write for every alert. "Last seen" is then up to an hour old. Null means there is something to save.
+async function readUnchanged(editionId, desired, expectedRuleRevision) {
+    const { rows } = await db.query(
+        `SELECT o.*, o.last_seen_at > now() - INTERVAL '1 hour' AS seen_lately,
+            (SELECT COALESCE(MAX(c.id), 0)::text FROM alert_rule_change c WHERE c.edition_id = o.edition_id) AS rule_revision
+         FROM alert_occurrence o WHERE o.edition_id = $1 AND o.is_current`,
+        [editionId]
+    );
+    const saved = new Map(rows.map(row => [row.fingerprint, row]));
+    if (rows.length !== new Set(desired.map(item => item.fingerprint)).size) return null;
+    const same = desired.every(({ alert, fingerprint }) => {
+        const row = saved.get(fingerprint);
+        return row?.seen_lately && (expectedRuleRevision === undefined || row.rule_revision === String(expectedRuleRevision)) &&
+            isDeepStrictEqual(occurrenceSnapshot(alert), [row.severity, row.category, row.title, row.message,
+                row.action_label, JSON.stringify(row.affected_ids), row.target, row.filter_key]);
+    });
+    return same ? saved : null;
+}
+
 async function syncCurrentAlerts(editionId, alerts, { expectedRuleRevision } = {}) {
     if (!Number.isSafeInteger(Number(editionId)) || Number(editionId) <= 0) {
         return alerts.map(alert => ({ ...alert, actionItem: null }));
@@ -84,7 +105,7 @@ async function syncCurrentAlerts(editionId, alerts, { expectedRuleRevision } = {
     const desired = alerts.map(alert => ({ alert, fingerprint: alertFingerprint(alert) }));
     const fingerprintSet = new Set(desired.map(item => item.fingerprint));
 
-    const itemsByFingerprint = await db.withTransaction(async client => {
+    const itemsByFingerprint = await readUnchanged(editionId, desired, expectedRuleRevision) ?? await db.withTransaction(async client => {
         await client.query('SELECT pg_advisory_xact_lock($1, $2)', [7271, Number(editionId)]);
         const { rows: currentRows } = await client.query(
             `SELECT * FROM alert_occurrence
