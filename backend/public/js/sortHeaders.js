@@ -33,14 +33,13 @@ function setAria(th, sortBy, sortOrder, isActive) {
 function renderIndicators(table, activeKey, activeOrder) {
     table.querySelectorAll('th[data-sort-key]').forEach(th => {
         const key = th.getAttribute('data-sort-key');
-        const base = th.getAttribute('data-label') || th.textContent.replace(/[\u25B2\u25BC\u25B4\u25BE]+/g, '').trim();
-        if (!th.hasAttribute('data-label')) th.setAttribute('data-label', base);
+        const button = th.querySelector('.sort-button');
         const isActive = key === activeKey && activeOrder;
         const arrow = isActive ? (activeOrder === 'ASC' ? ' \u25B2' : ' \u25BC') : '';
-        // preserve data-tip and other attrs; just update visible label
-        th.childNodes.forEach(() => {}); // no-op, we replace textContent's label part
-        // Rebuild: keep data-tip etc, update text
-        th.textContent = base + arrow;
+        const marker = document.createElement('span');
+        marker.setAttribute('aria-hidden', 'true');
+        marker.textContent = arrow;
+        button.replaceChildren(th.getAttribute('data-label'), marker);
         if (isActive) th.classList.add('sort-active');
         else th.classList.remove('sort-active');
         setAria(th, key, activeOrder, isActive);
@@ -69,7 +68,11 @@ export function attachSortHeaders({ tableSelector, selectId, tabId, fetchFn, def
 
     table.querySelectorAll('th[data-sort-key]').forEach(th => {
         th.style.cursor = 'pointer';
-        th.title = th.getAttribute('data-tip') || th.title || '';
+        th.setAttribute('data-label', th.textContent.trim());
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sort-button';
+        th.replaceChildren(button); // its click reaches the header cell
         th.addEventListener('click', () => {
             const key = th.getAttribute('data-sort-key');
             const cur = currentSort();

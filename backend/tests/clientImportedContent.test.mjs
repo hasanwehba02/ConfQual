@@ -28,6 +28,12 @@ test('awards and quality profile escape imported names, titles, topics, and coun
     papers.onclick({ target: { closest: () => ({ dataset: { index: '0' } }) } });
     assert.deepEqual(calls, [['reviewer', 7, `${payload} Reviewer`], ['paper', 8]]);
 
+    const quoted = `Title" onmouseover="alert(1)${payload}`;
+    context.renderAwardsTab({ sessionClusters: { [payload]: [{ id: 9, title: quoted }] } });
+    const [cluster] = nodes.get('session-clusters-container').children;
+    assert.doesNotMatch(cluster.innerHTML, /<img|" onmouseover=/i);
+    assert.match(cluster.innerHTML, /<h4[^>]*>&lt;img/);
+
     context.renderQualityProfile({
         compatibilityStatement: '', selectivity: { acceptanceRate: 0, rank: '' }, rigor: { avgReviewsPerPaper: 0 },
         internationalization: { internationalPercentage: 0, domesticCount: 1, internationalCount: 0, totalCountries: 1, domesticCountry: payload },
@@ -39,16 +45,37 @@ test('awards and quality profile escape imported names, titles, topics, and coun
     assert.match(topicHtml + countryHtml, /&lt;img/);
 });
 
+test('an assigned action names its assignee once instead of repeating its status', () => {
+    const cards = [];
+    const element = () => ({ innerHTML: '', append() {}, appendChild() {}, addEventListener() {}, querySelector: () => element() });
+    const context = { document: { createElement: element }, window: {}, state: {} };
+    vm.createContext(context);
+    const source = fs.readFileSync(new URL('../public/js/tables.js', import.meta.url), 'utf8')
+        .replace(/^import .*;\s*/gm, '').replace(/export (async )?function/g, '$1function');
+    vm.runInContext(`${utils}\n${source}`, context);
+    const render = (assignees, actionItem) => {
+        cards.length = 0;
+        context.renderAlerts([{ title: 'Alert', message: '', action: '', actionItem }], false, assignees,
+            { container: { innerHTML: '', appendChild: card => cards.push(card.innerHTML) } });
+        return cards[0].match(/action-queue-meta">([\s\S]*?)<\/div>/)[1].replace(/<[^>]+>/g, ' ').trim().split(/\s{2,}/);
+    };
+    const assigned = { id: 1, status: 'assigned', assigneeUserId: 'u1' };
+    assert.deepEqual(render([{ userId: 'u1', label: 'You (admin)' }], assigned), ['assigned', 'You (admin)']);
+    assert.deepEqual(render([], assigned), ['assigned']);
+    assert.deepEqual(render([{ userId: 'u1', label: 'You (admin)' }], { id: 1, status: 'open' }), ['open']);
+});
+
 test('reviewer drawer escapes imported bid values', async () => {
     const drawerBody = { innerHTML: '', querySelector: () => null };
     const drawer = { classList: { add() {}, remove() {} } };
     const document = { getElementById(id) { return { 'detail-drawer': drawer, 'detail-drawer-title': { textContent: '' }, 'detail-drawer-body': drawerBody }[id] || null; } };
     const context = {
         document, window: {}, state: { activeConferenceId: null, isCurrentAnonymized: true }, console,
-        fetch: async url => ({ ok: true, json: async () => url.includes('/notes') ? [] : {
+        fetchNotes: async () => ({ notes: [], emptyText: '' }),
+        fetch: async () => ({ ok: true, json: async () => ({
             role: 'reviewer', email: '', assignments: [{ external_submission_id: 1, title: 'Paper', bid_status: payload }],
             bids: [{ external_submission_id: 1, title: 'Paper', bid: payload }]
-        } })
+        }) })
     };
     vm.createContext(context);
     const source = fs.readFileSync(new URL('../public/js/drawers.js', import.meta.url), 'utf8')

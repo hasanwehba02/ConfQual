@@ -90,7 +90,8 @@ async function getAnonymizationSettings(editionId = null) {
         }
         return settings;
     } catch {
-        return { is_anonymized: false, anonymization_prefix: '', decision_editing_enabled: false };
+        // Unknown is not "off": showing names cannot be undone.
+        return { is_anonymized: true, anonymization_prefix: '', decision_editing_enabled: false };
     }
 }
 

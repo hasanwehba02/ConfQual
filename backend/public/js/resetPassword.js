@@ -1,5 +1,7 @@
-import { getSupabase } from './auth.js';
+import './a11yPage.js';
+import { authMessage, getSupabase, isTransient } from './auth.js';
 import { recoveryFactor, recoveryTokens } from './recovery.mjs';
+import { markInvalid } from './a11y.js';
 
 const description = document.getElementById('recovery-description');
 const message = document.getElementById('recovery-message');
@@ -16,7 +18,7 @@ async function initialize() {
         description.textContent = 'This reset link is invalid or has expired. Request a new link.';
         return;
     }
-    const supabase = await getSupabase();
+    const supabase = await getSupabase({ persist: false });
     const { data, error } = await supabase.auth.setSession(tokens);
     if (error || !data.session) throw error || new Error('Reset session unavailable');
     const factors = await supabase.auth.mfa.listFactors();
@@ -50,6 +52,7 @@ mfaForm.addEventListener('submit', async (event) => {
     const code = mfaForm.elements.code.value.trim();
     if (!/^[0-9]{6}$/.test(code)) {
         message.textContent = 'Enter the six-digit code.';
+        markInvalid(mfaForm.elements.code, message);
         return;
     }
     const submit = mfaForm.querySelector('button[type="submit"]');
@@ -63,10 +66,12 @@ mfaForm.addEventListener('submit', async (event) => {
         const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assurance.error || assurance.data.currentLevel !== 'aal2') throw new Error('MFA verification failed');
         showPasswordForm();
-    } catch {
-        message.textContent = 'Authenticator verification failed. Try again.';
+    } catch (error) {
+        message.textContent = error.status === 429
+            ? authMessage(error)
+            : 'Authenticator verification failed. Try again.';
         mfaForm.elements.code.value = '';
-        mfaForm.elements.code.focus();
+        markInvalid(mfaForm.elements.code, message);
     } finally {
         submit.disabled = false;
     }
@@ -78,6 +83,7 @@ form.addEventListener('submit', async (event) => {
     const password = form.elements.password.value;
     if (password !== form.elements.confirm.value) {
         message.textContent = 'Passwords do not match.';
+        markInvalid(form.elements.confirm, message);
         return;
     }
     const submit = form.querySelector('button[type="submit"]');
@@ -86,8 +92,10 @@ form.addEventListener('submit', async (event) => {
         const supabase = await getSupabase();
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
-    } catch {
-        message.textContent = 'The password could not be updated. Please try again.';
+    } catch (error) {
+        message.textContent = error.status === 429 || ['same_password', 'weak_password'].includes(error.code)
+            ? authMessage(error)
+            : 'The password could not be updated. Try again, or request a new reset link.';
         submit.disabled = false;
         return;
     }
@@ -116,6 +124,8 @@ async function closeRecoverySession() {
 
 signoutRetry.addEventListener('click', closeRecoverySession);
 
-initialize().catch(() => {
-    description.textContent = 'This reset link is invalid or has expired. Request a new link.';
+initialize().catch(error => {
+    description.textContent = isTransient(error)
+        ? 'The sign-in service could not be reached to check this link. Wait a few minutes, then request a new link.'
+        : 'This reset link is invalid or has expired. Request a new link.';
 });

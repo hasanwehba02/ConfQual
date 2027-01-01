@@ -49,7 +49,8 @@ export function wireFilterMenu(menuId, onChange) {
 
     // "Clear all" action row at the top of the list
     if (list && !list.querySelector('.multiselect-clear')) {
-        const clearRow = document.createElement('div');
+        const clearRow = document.createElement('button');
+        clearRow.type = 'button';
         clearRow.className = 'multiselect-clear';
         clearRow.textContent = '✕ Clear all';
         clearRow.addEventListener('click', (e) => {
@@ -63,12 +64,20 @@ export function wireFilterMenu(menuId, onChange) {
 
     btn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        document.querySelectorAll('.multiselect-list').forEach(el => {
-            if (el !== list) el.classList.add('hidden');
-        });
+        closeAllFilterMenus(menuId);
         const willOpen = list.classList.contains('hidden');
         list.classList.toggle('hidden');
+        btn.setAttribute('aria-expanded', String(willOpen));
         if (willOpen) refreshFilterLabels();
+    });
+
+    menu.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || list.classList.contains('hidden')) return;
+        closeAllFilterMenus();
+        btn.focus();
+    });
+    menu.addEventListener('focusout', event => {
+        if (event.relatedTarget && !menu.contains(event.relatedTarget)) closeAllFilterMenus();
     });
 
     menu.querySelectorAll('input[type="checkbox"]').forEach(cb => {
@@ -84,7 +93,9 @@ export function wireFilterMenu(menuId, onChange) {
 export function closeAllFilterMenus(exceptMenuId = null) {
     document.querySelectorAll('.multiselect-list').forEach(el => {
         const menu = el.closest('.multiselect');
-        if (!exceptMenuId || !menu || menu.id !== exceptMenuId) el.classList.add('hidden');
+        if (exceptMenuId && menu?.id === exceptMenuId) return;
+        el.classList.add('hidden');
+        menu?.querySelector('.multiselect-toggle')?.setAttribute('aria-expanded', 'false');
     });
 }
 

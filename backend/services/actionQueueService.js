@@ -196,8 +196,8 @@ function formatAssignees(rows, currentUserId) {
         role: row.role,
         isCurrentUser: row.user_id === currentUserId,
         label: row.user_id === currentUserId
-            ? `You (${row.role})`
-            : `${row.role} · ${String(row.user_id).slice(0, 8)}`
+            ? `You (${row.role.replace('_', ' ')})`
+            : `${row.role.replace('_', ' ')} · ${String(row.user_id).slice(0, 8)}`
     }));
 }
 

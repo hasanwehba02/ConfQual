@@ -8,21 +8,22 @@ async function getPaperDebates(options = {}) {
         const spread = paper.score_spread !== null ? parseFloat(paper.score_spread) : 0;
         const totalReviews = parseInt(paper.total_reviews) || 0;
         const totalComments = parseInt(paper.total_comments) || 0;
-        const avgScore = paper.average_score !== null ? parseFloat(paper.average_score) : 0;
+        const hasScores = paper.average_score !== null;
+        const avgScore = hasScores ? parseFloat(paper.average_score) : 0;
         const adjustedScore = paper.adjusted_score !== null ? parseFloat(paper.adjusted_score) : avgScore;
 
-        let debateStatus = "Consensus";
+        let debateStatus = hasScores ? "Consensus" : "No scores";
         let isCritical = false;
 
         if (spread > 2.0 && totalReviews >= 2) {
             debateStatus = "High Variance";
             isCritical = true;
-        } else if (spread === 0 && totalReviews >= 2) {
+        } else if (hasScores && spread === 0 && totalReviews >= 2) {
             debateStatus = "Unanimous";
         }
 
         // Check if borderline/controversial without committee discussion
-        if (totalReviews >= 2 && Math.abs(avgScore) <= 0.5 && totalComments === 0) {
+        if (hasScores && totalReviews >= 2 && Math.abs(avgScore) <= 0.5 && totalComments === 0) {
             debateStatus = "Unresolved Borderline";
             isCritical = true;
         }

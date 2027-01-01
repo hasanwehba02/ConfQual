@@ -93,7 +93,7 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
             incoming.hidden = invites.length === 0;
             incomingStatus.textContent = '';
             for (const invite of invites) {
-                invitationRow(incomingList, `${invite.conference_name} · ${roleLabels[invite.role]}`, 'Accept', async button => {
+                invitationRow(incomingList, `${invite.conference_name} · ${roleLabels[invite.role]} · Imported conference`, 'Accept', async button => {
                     button.disabled = true;
                     try {
                         await send(`/api/conference-access/invitations/${invite.id}/accept`, { method: 'POST' });
@@ -105,7 +105,10 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
                             ? 'Invitation accepted. Chair access requires MFA.'
                             : 'Invitation accepted.';
                     } catch (error) {
-                        if (!signal.aborted) incomingStatus.textContent = error.message;
+                        if (signal.aborted) return;
+                        await loadIncoming();
+                        incoming.hidden = false;
+                        incomingStatus.textContent = error.message;
                     } finally {
                         button.disabled = false;
                     }
@@ -127,7 +130,11 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
                 if (options.method === 'POST') status.textContent = activationStatus(result, 'Invitation created. ConfQual does not email it, so ask them to sign in with this address.');
             }
         } catch (error) {
-            if (!signal.aborted) status.textContent = error.message;
+            // The invitation may have changed since the list loaded, so reload it too.
+            if (!signal.aborted) {
+                await loadRoster();
+                status.textContent = error.message;
+            }
         } finally {
             button.disabled = false;
         }
@@ -172,7 +179,7 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
                 roster.append(item);
             }
             for (const invite of invitations) {
-                const text = `${invite.email} · ${roleLabels[invite.role]} · Expires ${new Date(invite.expires_at).toLocaleDateString()}`;
+                const text = `${invite.email} · ${roleLabels[invite.role]} of ${picker.selectedOptions[0].textContent} · Expires ${new Date(invite.expires_at).toLocaleDateString()}`;
                 invitationRow(pendingList, text, 'Revoke', button => updateInvitation(
                     `${url}/invitations/${invite.id}`, { method: 'DELETE' }, button
                 ));
@@ -192,6 +199,7 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
         inviteForm.hidden = true;
         inviteForm.reset();
         pending.hidden = true;
+        const previous = picker.value;
         picker.replaceChildren();
         dialog.showModal();
         loadIncoming();
@@ -217,6 +225,7 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
                 status.textContent = 'You have no conferences to manage.';
                 return;
             }
+            if (conferences.some(item => String(item.id) === previous)) picker.value = previous;
             label.hidden = false;
             await loadRoster();
         } catch (error) {

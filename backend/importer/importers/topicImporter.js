@@ -11,12 +11,15 @@ async function importPcTopics(workbook, edition, context = {}) {
     const sheet = workbook.getWorksheet(sheetName);
 
     let imported = 0;
+    let populated = 0;
     let skipped = 0;
-    const participantFor = memberLookup(sheet, context, 1, []);
+    const members = memberLookup(sheet, context, 1, []);
 
     const dtos = [];
     for (let i = 2; i <= sheet.rowCount; i++) {
         const row = sheet.getRow(i);
+        if (!row.hasValues) continue;
+        populated++;
         const dto = mapPcTopic(row);
 
         if (!dto.externalPersonId || !dto.topicName) {
@@ -24,7 +27,7 @@ async function importPcTopics(workbook, edition, context = {}) {
             continue;
         }
 
-        dto.participantId = participantFor(dto.externalPersonId);
+        dto.participantId = members.participantFor(dto.externalPersonId, row);
         if (!dto.participantId) {
             skipped++;
             continue;
@@ -48,6 +51,7 @@ async function importPcTopics(workbook, edition, context = {}) {
 
     console.log(`Imported PC topics: ${imported}`);
     console.log(`Skipped PC topic rows: ${skipped}`);
+    return { pcTopics: { rows: populated, stored: imported, skipped, ...members.mismatches() } };
 }
 
 async function importSubmissionTopics(workbook, edition, context = {}) {
@@ -57,12 +61,15 @@ async function importSubmissionTopics(workbook, edition, context = {}) {
     const sheet = workbook.getWorksheet(sheetName);
 
     let imported = 0;
+    let populated = 0;
     let skipped = 0;
     const paperMap = context.paperMap ?? await paperRepository.getIdMap(edition.id);
 
     const dtos = [];
     for (let i = 2; i <= sheet.rowCount; i++) {
         const row = sheet.getRow(i);
+        if (!row.hasValues) continue;
+        populated++;
         const dto = mapSubmissionTopic(row);
 
         if (!dto.externalSubmissionId || !dto.topicName) {
@@ -94,15 +101,17 @@ async function importSubmissionTopics(workbook, edition, context = {}) {
 
     console.log(`Imported Submission topics: ${imported}`);
     console.log(`Skipped Submission topic rows: ${skipped}`);
+    return { submissionTopics: { rows: populated, stored: imported, skipped } };
 }
 
 async function importTopics(edition, context = {}) {
     const workbook = await readWorkbook();
 
-    await importPcTopics(workbook, edition, context);
-    await importSubmissionTopics(workbook, edition, context);
+    const pcTopics = await importPcTopics(workbook, edition, context);
+    const submissionTopics = await importSubmissionTopics(workbook, edition, context);
 
     console.log("Topics imported successfully.\n");
+    return { ...pcTopics, ...submissionTopics };
 }
 
 module.exports = importTopics;

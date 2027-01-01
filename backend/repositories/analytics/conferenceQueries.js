@@ -11,11 +11,15 @@ async function getConferenceHealth(editionId = null) {
             cs.name as conference_name,
             e.year as conference_year,
             (SELECT COUNT(*) FROM paper WHERE is_deleted = false AND edition_id = e.id) as total_papers,
-            (SELECT COUNT(DISTINCT participant_id) FROM assignment a JOIN paper p ON a.paper_id = p.id WHERE p.edition_id = e.id) as total_reviewers,
-            (SELECT COUNT(*) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.edition_id = e.id) as total_reviews,
-            (SELECT COUNT(*) FROM assignment a JOIN paper p ON a.paper_id = p.id WHERE p.edition_id = e.id) as total_assignments,
-            (SELECT COUNT(DISTINCT ev.participant_id) FROM evaluator ev JOIN participant pt ON ev.participant_id = pt.id WHERE ev.evaluator_role = 'subreviewer' AND pt.edition_id = e.id) as total_sub_reviewers,
-            (SELECT ROUND(AVG(r.total_score), 2) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.edition_id = e.id) as average_score
+            (SELECT COUNT(DISTINCT participant_id) FROM assignment a JOIN paper p ON a.paper_id = p.id WHERE p.is_deleted = false AND p.edition_id = e.id) as total_reviewers,
+            (SELECT COUNT(*) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = e.id) as total_reviews,
+            (SELECT COUNT(*) FROM assignment a JOIN paper p ON a.paper_id = p.id WHERE p.is_deleted = false AND p.edition_id = e.id) as total_assignments,
+            -- Subreviewers are recorded on the review they wrote, by number, else address, else name.
+            (SELECT COUNT(DISTINCT COALESCE(r.sub_reviewer_person_id::text, LOWER(NULLIF(TRIM(r.sub_reviewer_email), '')),
+                    LOWER(NULLIF(TRIM(CONCAT_WS(' ', r.sub_reviewer_first_name, r.sub_reviewer_last_name)), ''))))
+                FROM review r JOIN paper p ON r.paper_id = p.id
+                WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = e.id) as total_sub_reviewers,
+            (SELECT ROUND(AVG(r.total_score), 2) FROM review r JOIN paper p ON r.paper_id = p.id WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = e.id) as average_score
         FROM edition e
         JOIN conference_series cs ON cs.id = e.conference_id
         WHERE e.id = $1

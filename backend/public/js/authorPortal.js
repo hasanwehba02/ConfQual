@@ -1,3 +1,7 @@
+import { markInvalid } from './a11y.js';
+import { showAuthorDecision } from './decisionPortal.js';
+import { showAuthorRebuttal } from './discussionPortal.js';
+
 const base = '/api/conference-access/native-author';
 
 export function wireAuthorPortal() {
@@ -64,6 +68,8 @@ export function wireAuthorPortal() {
                 button.type = 'button';
                 button.className = 'btn btn-sm';
                 button.textContent = 'Accept invitation';
+                button.ariaLabel = `Accept invitation to ${invitation.name} (${invitation.year})`;
+                button.dataset.discards = '';
                 button.addEventListener('click', () => void run(async () => {
                     button.disabled = true;
                     try {
@@ -89,6 +95,8 @@ export function wireAuthorPortal() {
             button.type = 'button';
             button.className = 'btn btn-sm';
             button.textContent = 'Accept coauthor invitation';
+            button.ariaLabel = `Accept coauthor invitation to ${claim.name} (${claim.year}), ${trackName(claim.track)}`;
+            button.dataset.discards = '';
             button.addEventListener('click', () => void run(async () => {
                 button.disabled = true;
                 try {
@@ -113,12 +121,13 @@ export function wireAuthorPortal() {
                 const available = await send(`/${nomination.draftId}/tracks/${nomination.track}/submissions`);
                 const eligible = available.filter(item => item.access === 'owner' && item.status === 'submitted');
                 const select = document.createElement('select');
-                select.setAttribute('aria-label', 'Your native submission');
+                select.setAttribute('aria-label', `Your submission to link to ${nomination.title}`);
                 select.replaceChildren(...eligible.map(item => new window.Option(item.title, item.id)));
                 const claim = document.createElement('button');
                 claim.type = 'button';
                 claim.className = 'btn btn-sm';
                 claim.textContent = 'Claim imported submission';
+                claim.ariaLabel = `Claim imported submission ${nomination.title}`;
                 claim.disabled = !eligible.length;
                 if (!eligible.length) row.append('Create a complete submission in this track, then reopen My submissions to claim it.');
                 else {
@@ -137,7 +146,9 @@ export function wireAuthorPortal() {
             }
             continuations.append(row);
         }
-        if (!nominations.length) continuations.textContent = 'No imported submission nominations.';
+        document.getElementById('author-invitations-section').open = rows.some(row => row.status === 'pending') ||
+            coauthorClaims.length > 0 || nominations.some(row => row.status === 'nominated');
+        if (!nominations.length) continuations.textContent = 'No imported papers to claim.';
     }
 
     async function loadTracks() {
@@ -152,6 +163,8 @@ export function wireAuthorPortal() {
         receipts.replaceChildren();
         submissionSelect.replaceChildren();
         selected = null;
+        await showAuthorDecision(null);
+        await showAuthorRebuttal(null);
         if (!tracks.length) {
             policy.textContent = 'No published tracks are available to this account.';
             return;
@@ -160,11 +173,14 @@ export function wireAuthorPortal() {
         const deadline = new Intl.DateTimeFormat(undefined, {
             dateStyle: 'medium', timeStyle: 'short', timeZone: active.time_zone
         }).format(new Date(active.deadline));
-        policy.textContent = `Submission deadline: ${deadline} (${active.time_zone}). ${active.allowed ? '' : 'Submissions are currently closed.'}`;
+        const closed = active.reason === 'invitation_required'
+            ? 'You need an accepted author invitation to submit or make changes.'
+            : 'The deadline has passed. Submissions can no longer be created, changed or withdrawn here. Contact the conference chair if you need to withdraw.';
+        policy.textContent = `Submission deadline: ${deadline} (${active.time_zone}). ${active.allowed ? '' : closed}`;
         const submissions = await send(path());
         submissionSelect.replaceChildren(new window.Option('New submission', ''),
             ...submissions.map(item => new window.Option(item.title, item.id)));
-        submissionSelect.value = preferred;
+        submissionSelect.value = preferred || submissions[0]?.id || '';
         await showSubmission();
     }
 
@@ -184,12 +200,13 @@ export function wireAuthorPortal() {
             form.elements.coauthors.value = (selected.coauthors || []).map(author => `${author.name}, ${author.email}`).join('\n');
             for (const revision of selected.revisions || []) {
                 const item = document.createElement('li');
-                item.textContent = `Version ${revision.version} · ${revision.status} · ${new Date(revision.accepted_at).toLocaleString()} · Receipt ${revision.receipt_id}`;
+                item.textContent = `Version ${revision.version} · ${revision.status} · ${new Date(revision.accepted_at).toLocaleString()} · Policy version ${revision.policy_version} · Receipt ${revision.receipt_id}${revision.file_id ? ` · File ${revision.file_id}` : ''}`;
                 if (revision.file_id && revision.version === selected.version && selected.status === 'submitted') {
                     const download = document.createElement('button');
                     download.type = 'button';
                     download.className = 'btn btn-sm';
                     download.textContent = 'Download PDF';
+                    download.ariaLabel = `Download PDF of version ${revision.version}`;
                     download.addEventListener('click', async () => {
                         try {
                             const response = await fetch(base + `${path()}/${selected.id}/revisions/${revision.version}/file`, { signal: session.signal });
@@ -211,6 +228,9 @@ export function wireAuthorPortal() {
         }
         form.hidden = false;
         setBusy(busy);
+        const selectedPath = selected && `${path()}/${selected.id}`;
+        await showAuthorDecision(selectedPath, session.signal);
+        await showAuthorRebuttal(selectedPath, session.signal);
     }
 
     async function run(task) {
@@ -254,7 +274,10 @@ export function wireAuthorPortal() {
         void run(async () => {
             const coauthors = form.elements.coauthors.value.split('\n').filter(line => line.trim()).map(line => {
                 const separator = line.lastIndexOf(',');
-                if (separator < 1) throw new Error('Enter each coauthor as name, email.');
+                if (separator < 1) {
+                    markInvalid(form.elements.coauthors, status);
+                    throw new Error('Enter each coauthor as name, email.');
+                }
                 return { name: line.slice(0, separator).trim(), email: line.slice(separator + 1).trim() };
             });
             const submission = {
@@ -274,7 +297,7 @@ export function wireAuthorPortal() {
         });
     });
     withdraw.addEventListener('click', () => {
-        if (!selected || !window.confirm('Withdraw this submission?')) return;
+        if (!selected || !window.confirm('Withdraw this submission? This is final: it cannot be edited or restored. Coauthors, reviewers and chairs lose access to it.')) return;
         void run(async () => {
             await send(`${path()}/${selected.id}/withdraw`, 'POST', { requestId, version: selected.version });
             await loadSubmissions(draftId);

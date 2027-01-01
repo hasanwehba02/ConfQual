@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import db from '../config/database.js';
 import runImporter from '../importer/runImporter.js';
+import sentimentJobs from '../services/sentimentJobs.js';
 
 async function withSyntheticWorkspace(callback) {
     const id = randomUUID();
@@ -59,6 +60,21 @@ test('EasyChair XLSX imports reconcile against PostgreSQL', {
         await workbook.xlsx.writeFile(file);
         return (await runImporter(file, { name, year: 2026 })).authorSummary;
     }
+
+    await t.test('a scheduling failure after the import logs no error details', () => withSyntheticWorkspace(async () => {
+        const workbook = new ExcelJS.Workbook();
+        workbook.addWorksheet('Submissions').addRows([['Submission #', 'Title'], [1, 'Synthetic']]);
+        const schedule = mock.method(sentimentJobs, 'scheduleImportedSentiment', () => { throw new Error('private record'); });
+        const log = mock.method(console, 'error', () => {});
+        try {
+            await importWorkbook(workbook, 'Unscheduled');
+            assert.equal(schedule.mock.callCount(), 1);
+            assert.deepEqual(log.mock.calls.map(call => call.arguments), [['Could not schedule post-import sentiment analysis:', 'Error']]);
+        } finally {
+            schedule.mock.restore();
+            log.mock.restore();
+        }
+    }));
 
     await t.test('standard sheets preserve paper and author data', () => withSyntheticWorkspace(async () => {
         const workbook = new ExcelJS.Workbook();

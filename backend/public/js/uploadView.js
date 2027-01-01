@@ -58,6 +58,15 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         previewError.classList.toggle('hidden', !message);
     };
 
+    // The open drawer covers the dashboard, which conference-only accounts never see, so show results in it.
+    const placeUploadResult = () => {
+        if (uploadDrawer.classList.contains('closed')) document.getElementById('dashboard-content').prepend(uploadResult);
+        else {
+            uploadForm.before(uploadResult);
+            uploadResult.scrollIntoView({ block: 'nearest' });
+        }
+    };
+
     const setImportBusy = (busy, stage = 'Preparing import…') => {
         finalImporting = busy;
         submitBtn.classList.toggle('hidden', busy);
@@ -78,8 +87,8 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         for (const run of runs.slice(0, 5)) {
             const item = document.createElement('li');
             const totals = run.reconciliation?.totals;
-            const counts = totals ? ` · ${totals.papers} papers, ${totals.reviews} reviews` : '';
-            item.textContent = `${run.sourceName} · ${run.status} · ${run.stage}${counts}`;
+            const counts = totals ? ` · ${totals.papers} papers, ${formatReviewCount(run.reconciliation)}` : '';
+            item.textContent = `${run.sourceName} · ${run.status} · ${run.stage}${counts}${run.error ? ` · ${run.error}` : ''}`;
             list.append(item);
         }
         importHistory.append(list);
@@ -204,6 +213,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         }
         const globalIssues = Array.isArray(data.issues) ? data.issues : [];
         for (const issue of globalIssues) addSummaryLine(issue, 'import-preview-warning');
+        if (data.authorWarning) addSummaryLine(`Warning: ${data.authorWarning}`, 'import-preview-warning');
         for (const sheet of data.sheets || []) {
             const section = document.createElement('section');
             section.dataset.sheet = sheet.key;
@@ -464,6 +474,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         uploadResult.classList.add('hidden');
         uploadResult.textContent = '';
         uploadResult.setAttribute('role', 'status');
+        placeUploadResult();
 
         try {
             const response = await fetch(`${importBase()}/process-conference`, {
@@ -490,7 +501,8 @@ export function wireUploadView({ sharedOnly = false } = {}) {
                 updateDropZoneText();
                 clearPreview();
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatReconciliation(result);
+                showImportReport(uploadResult, result);
+                placeUploadResult();
                 await loadImportHistory();
                 return;
             }
@@ -498,18 +510,21 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             uploadDrawer.classList.add('closed');
             document.getElementById('empty-state').classList.add('hidden');
             document.getElementById('dashboard-content').classList.remove('hidden');
+            document.getElementById('dashboard-content').prepend(uploadResult);
             document.getElementById('triage-sidebar').classList.remove('hidden');
             // Refresh conference list and reload with newest conference
             await loadConferences();
             await loadDashboardData();
             if (result) {
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatReconciliation(result);
+                showImportReport(uploadResult, result);
+                placeUploadResult();
             }
             await loadImportHistory();
 
         } catch (error) {
             showUploadError(uploadResult, error);
+            placeUploadResult();
             console.error(error);
         } finally {
             activeImportId = null;
@@ -552,6 +567,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         uploadDrawer.classList.remove('closed');
         uploadDrawer.classList.add('open');
         fileInput.focus();
+        document.getElementById('browse-btn')?.focus();
     });
 
     if (sharedOnly) {
@@ -570,15 +586,18 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             uploadDrawer.classList.remove('closed');
             uploadDrawer.classList.add('open');
             setImportBusy(true, active.stage);
+            placeUploadResult();
             try {
                 const result = await pollImport(`/api/analytics/import-status/${active.id}`);
                 uploadResult.classList.remove('hidden');
-                uploadResult.textContent = formatReconciliation(result);
+                showImportReport(uploadResult, result);
+                placeUploadResult();
                 await loadConferences();
                 await loadDashboardData();
             } catch (error) {
                 uploadResult.classList.remove('hidden');
                 uploadResult.textContent = error.message;
+                placeUploadResult();
             } finally {
                 activeImportId = null;
                 setImportBusy(false);
@@ -659,6 +678,7 @@ function customFieldEditor(columns, standardColumns, selected, requiredControls,
         remove.type = 'button';
         remove.className = 'btn';
         remove.textContent = 'Remove field';
+        remove.ariaLabel = `Remove field ${legend.textContent}`;
         remove.addEventListener('click', () => {
             selected.splice(selected.indexOf(field), 1);
             card.remove();
@@ -688,9 +708,13 @@ function customFieldEditor(columns, standardColumns, selected, requiredControls,
 
 function formatAuthorSummary(summary) {
     if (summary === null) return 'Import complete. The workbook did not include an Authors sheet.';
-    const { rows, linksAdded, duplicateLinks, skipped } = summary;
+    const { linksAdded, duplicateLinks, skipped } = summary;
+    const rows = summary.rows - skipped.blankRow;
+    if (!rows) {
+        const empty = skipped.blankRow ? ` (${skipped.blankRow} empty rows)` : '';
+        return `The Authors sheet has no author details${empty}, so no paper–author links were added.`;
+    }
     const reasons = [
-        [skipped.blankRow, 'blank'],
         [skipped.missingSubmissionId, 'missing submission number'],
         [skipped.missingPersonId, 'missing person number'],
         [skipped.unknownSubmission, 'submission not found'],
@@ -701,10 +725,51 @@ function formatAuthorSummary(summary) {
     return reasons.length ? `${totals} Skipped rows (${reasons.join(', ')}).` : totals;
 }
 
+// Reports saved before the breakdown existed only hold the total of every stored version.
+function formatReviewCount({ totals, reviews }) {
+    if (!reviews) return `${totals.reviews} review records, counting every version`;
+    const parts = [`${reviews.current} current`, `${reviews.superseded} superseded`];
+    if (reviews.onDeletedPapers) parts.push(`${reviews.onDeletedPapers} on deleted papers`);
+    return `${totals.reviews} review records (${parts.join(', ')})`;
+}
+
+const sheetLabels = {
+    programCommittee: 'committee members', assignments: 'assignments', bids: 'bids', conflicts: 'conflicts',
+    reviews: 'reviews', supersededReviews: 'superseded reviews', comments: 'comments', metareviews: 'metareviews',
+    pcTopics: 'committee topics', submissionTopics: 'submission topics'
+};
+
+function formatSheetRows(sheets) {
+    const list = count => Object.entries(sheetLabels)
+        .map(([key, label]) => [sheets[key] ? count(sheets[key]) : 0, label])
+        .filter(([rows]) => rows > 0).map(([rows, label]) => `${label} (${rows})`).join(', ');
+    const skipped = list(sheet => sheet.skipped);
+    const repeated = list(sheet => sheet.rows - sheet.stored - sheet.skipped);
+    const renamed = list(sheet => sheet.nameMismatches);
+    return (skipped ? ` Not imported because details are missing or the submission or person is not in this edition: ${skipped}.` : '') +
+        (repeated ? ` Repeated rows ignored: ${repeated}.` : '') +
+        (renamed ? ` Check these rows, whose member name differs from the committee list (the member number was used): ${renamed}.` : '');
+}
+
+function showImportReport(element, result) {
+    element.textContent = formatReconciliation(result);
+    const warning = result?.reconciliation?.authorWarning;
+    if (!warning) return;
+    const line = document.createElement('strong');
+    line.className = 'import-preview-warning';
+    line.textContent = ` Warning: ${warning}`;
+    element.append(line);
+}
+
 function formatReconciliation(result) {
-    const totals = result.reconciliation?.totals;
-    const counts = totals
-        ? `Imported ${totals.papers} papers, ${totals.participants} participants, ${totals.reviews} reviews, and ${totals.comments} comments.`
-        : 'Import complete.';
+    const { totals, reviews, deletedPapers, sheets } = result.reconciliation ?? {};
+    let counts = 'Import complete.';
+    if (totals) {
+        const deleted = deletedPapers ? ` (${deletedPapers} marked deleted)` : '';
+        counts = `Imported ${totals.papers} papers${deleted}, ${totals.participants} participants, ` +
+            `${formatReviewCount(result.reconciliation)}, and ${totals.comments} comments.`;
+        if (reviews && reviews.current !== totals.reviews) counts += ' Compare and Shared conferences count current reviews only.';
+        if (sheets) counts += formatSheetRows(sheets);
+    }
     return result.authorSummary === undefined ? counts : `${counts} ${formatAuthorSummary(result.authorSummary)}`;
 }

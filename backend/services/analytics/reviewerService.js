@@ -41,7 +41,7 @@ function enrichReviewerBias(reviewers) {
         const peersAvg = reviewer.conf_mean !== null && reviewer.conf_mean !== undefined
             ? parseFloat(reviewer.conf_mean)
             : null;
-        reviewer.bias_label = deriveBiasLabel(avgScoreGiven, peersAvg, totalReviews);
+        reviewer.bias_label = deriveBiasLabel(avgScoreGiven, peersAvg, reviewer.scored_reviews ?? totalReviews);
     });
 
     return reviewers;

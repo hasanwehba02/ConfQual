@@ -7,14 +7,18 @@ async function importPaperParticipantRows(sheet, editionId, context, mapRow, ins
     const paperMap = context.paperMap ?? await paperRepository.getIdMap(editionId);
     // Outside runImporter there is no committee to look in, so member numbers are taken as person numbers.
     if (!context.members) context = { ...context, participantMap: await participantRepository.getParticipantIdMap(editionId) };
-    const participantFor = memberLookup(sheet, context, memberPosition, memberLabels);
+    const members = memberLookup(sheet, context, memberPosition, memberLabels);
     const rows = [];
     const unmatchedPaperIds = new Set(); // rows naming a known paper but no known person
+    let populated = 0;
     let skipped = 0;
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
-        const dto = mapRow(sheet.getRow(rowNumber));
+        const row = sheet.getRow(rowNumber);
+        if (!row.hasValues) continue;
+        populated++;
+        const dto = mapRow(row);
         const paperId = paperMap[externalId(dto?.externalSubmissionId)];
-        const participantId = dto?.externalPersonId && participantFor(dto.externalPersonId);
+        const participantId = dto?.externalPersonId && members.participantFor(dto.externalPersonId, row);
         if (!paperId || !participantId) {
             skipped++;
             if (paperId) unmatchedPaperIds.add(paperId);
@@ -25,12 +29,12 @@ async function importPaperParticipantRows(sheet, editionId, context, mapRow, ins
         rows.push({ ...dto, paperId, participantId });
     }
 
-    let imported = 0;
+    let stored = 0;
     const chunkSize = 500;
     for (let offset = 0; offset < rows.length; offset += chunkSize) {
-        imported += await insertRows(rows.slice(offset, offset + chunkSize));
+        stored += await insertRows(rows.slice(offset, offset + chunkSize));
     }
-    return { imported, skipped, unmatchedPaperIds: [...unmatchedPaperIds] };
+    return { counts: { rows: populated, stored, skipped, ...members.mismatches() }, unmatchedPaperIds: [...unmatchedPaperIds] };
 }
 
 module.exports = importPaperParticipantRows;

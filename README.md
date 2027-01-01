@@ -1,8 +1,11 @@
 # ConfQual
 
-ConfQual is a local analytics tool for academic Program Chairs, Track Chairs, and Steering Committees. It provides statistical insights, reviewer calibration analysis, and quality auditing from peer-review data exported by systems like EasyChair.
+ConfQual helps the chairs of academic conferences do two things:
 
-> Technical architecture, database schemas, and API documentation are available in the [System Architecture Guide](docs/ARCHITECTURE.md) — recently updated for `participant_topic` expertise, corrected `paper.decision_category` (`desk_reject`), shared normalization CTEs (`AVG` vs `ADJ AVG`), and `202` async import with `GET /import-status` polling.
+- **Check the quality of peer review.** Import an EasyChair export and see harsh or lenient reviewers, disagreements, conflicts of interest, missing reviews and changes between editions.
+- **Run a conference.** Take submissions, invite reviewers, assign papers, collect reviews, discuss, decide, and publish the program.
+
+> The [system architecture guide](docs/ARCHITECTURE.md) describes the components, roles, access rules, data model and API, and the [changelog](CHANGELOG.md) lists what changed. ConfQual has been tested only with synthetic and anonymized data and is not yet in production use.
 
 ---
 
@@ -10,9 +13,13 @@ ConfQual is a local analytics tool for academic Program Chairs, Track Chairs, an
 
 - **Reviewer Calibration & Bias Correction**: Calculates variance and z-score normalized grades to identify consistently harsh or lenient reviewers.
 - **Local Text Sentiment Analysis**: Runs an in-process quantized MiniLM transformer model via `@huggingface/transformers` (ONNX on CPU) as a heuristic signal for contradictions between review text and numerical scores.
-- **Multi-Edition Tracking & Scoped Notes**: Groups annual editions under a parent conference series, tracks returning researchers, and manages chair notes across years.
-- **Configurable Alert Thresholds**: Evaluates under-reviewed submissions, high score spreads, missing discussions, and unassigned submissions based on edition configuration.
-- **Reviewer Dossier Export**: Compiles reviewer performance metrics, calibration stats, and private notes into downloadable PDF reports.
+- **Multi-Edition Tracking & Scoped Notes**: Groups annual editions under a parent conference series, and tracks returning researchers. Conference notes appear in every edition, edition notes only in their own. Only chairs can read notes.
+- **Configurable Alert Thresholds**: Evaluates under-reviewed submissions, high score spreads, missing discussions, and unassigned submissions. Limits, such as the number of reviews expected per paper, are set for each edition. Chairs get a follow-up queue.
+- **Sample Conference**: Opens a made-up conference in seconds, separate from real data, to try the analytics without an export.
+- **Guided EasyChair Import**: Previews a workbook before saving, reuses column mappings, and reports what was imported and skipped. See the [import format](IMPORT_FORMATS.md).
+- **Conference Management**: Research and invited demo tracks, submissions, reviewer invitations, bidding, assignment suggestions, reviews, subreviewers, discussion, author responses, decisions and release, program, camera-ready files, registration, archive and export.
+- **Access Control**: Workspaces, per-conference roles, conflict-of-interest rules and MFA for chairs and reviewers.
+- **Reviewer Dossier Export**: Compiles reviewer performance metrics, and calibration stats into downloadable PDF reports. Private notes are included for chairs only.
 - **Local analysis**: Sentiment processing does not use a cloud AI API. Authentication uses the configured Supabase service, which may be hosted externally.
 
 ---
@@ -59,8 +66,11 @@ handoff through a separate trusted channel. Workspace memberships hold
 `admin`, `chair`, or `viewer` roles. Conference invitation access is separate
 from workspace membership.
 
-ConfQual keeps each browser session in memory. Closing the tab or reloading
-the app requires signing in again.
+ConfQual keeps each browser session in the tab's `sessionStorage`. Reloading
+keeps the session and asks the server for current permissions again. Signing
+out clears it. Closing the tab normally does too, although a browser that
+reopens closed tabs may restore it. Password reset sessions and support grant
+tokens stay in memory only.
 
 Invited viewers need no MFA. Chairs, workspace admins, and support operators
 use a short-lived, single-use activation code issued by a live invitation,
@@ -136,48 +146,55 @@ For password recovery, allowlist the deployment's exact HTTPS
 An enrolled MFA factor is still required to reset the password.
 
 ### 2. Database Setup
-Initialize the consolidated schema:
+With `DATABASE_URL` set to an empty PostgreSQL 16 or 17 database, install the
+schema and every migration (needs `psql`):
 
 ```bash
-psql "$DATABASE_URL" -f database/confqual_schema.sql
-psql "$DATABASE_URL" -f database/migrations/001_workspaces_up.sql
-psql "$DATABASE_URL" -f database/migrations/002_support_access_up.sql
-psql "$DATABASE_URL" -f database/migrations/003_preserve_support_audit_up.sql
-psql "$DATABASE_URL" -f database/migrations/004_revoke_data_api_access_up.sql
-psql "$DATABASE_URL" -f database/migrations/005_saved_import_mappings_up.sql
-psql "$DATABASE_URL" -f database/migrations/006_submission_custom_fields_up.sql
-psql "$DATABASE_URL" -f database/migrations/007_import_runs_up.sql
-psql "$DATABASE_URL" -f database/migrations/008_chair_action_queue_up.sql
-psql "$DATABASE_URL" -f database/migrations/009_local_sentiment_up.sql
-psql "$DATABASE_URL" -f database/migrations/010_conference_members_up.sql
-psql "$DATABASE_URL" -f database/migrations/011_conference_member_changes_up.sql
-psql "$DATABASE_URL" -f database/migrations/012_conference_invitations_up.sql
-psql "$DATABASE_URL" -f database/migrations/013_conference_drafts_up.sql
-psql "$DATABASE_URL" -f database/migrations/014_draft_track_policies_up.sql
-psql "$DATABASE_URL" -f database/migrations/015_draft_policy_templates_up.sql
-psql "$DATABASE_URL" -f database/migrations/016_native_publications_up.sql
-psql "$DATABASE_URL" -f database/migrations/017_native_author_invitations_up.sql
-psql "$DATABASE_URL" -f database/migrations/018_native_submissions_up.sql
-psql "$DATABASE_URL" -f database/migrations/019_native_chair_access_up.sql
-psql "$DATABASE_URL" -f database/migrations/020_native_import_continuation_up.sql
-psql "$DATABASE_URL" -f database/migrations/021_native_reviewers_up.sql
-psql "$DATABASE_URL" -f database/migrations/022_trusted_activation_proofs_up.sql
-psql "$DATABASE_URL" -f database/migrations/023_invitation_created_at_up.sql
-psql "$DATABASE_URL" -f database/migrations/024_import_conflict_snapshot_up.sql
+database/migrate.sh new
 ```
 
-To upgrade an existing database, back it up, apply the migrations it is missing
-in order, and only then deploy this version. Sign-in reads tables created by
-migrations 010-022, so deploying first makes every sign-in fail. Accepting
-invitations also needs migration 023, and imports and revoking reviewers need 024. Invitations sent before migration 023 count
+To upgrade an existing database:
+
+1. Stop writes to the application and read the [changelog](CHANGELOG.md).
+2. Take an encrypted backup and check that it restores. See the [backup and recovery guide](docs/BACKUP_AND_RECOVERY.md).
+3. Run the migrations it is missing, giving the number of the first one. For a
+   database that has 001-012:
+
+   ```bash
+   database/migrate.sh 013
+   ```
+
+4. Only then deploy the new version, and check sign-in and one conference before
+   you allow writes again.
+
+The database does not record which migrations it has. Keep that number with your
+deployment notes. Each migration is one transaction. If one fails, the script stops,
+that migration leaves nothing behind, and the message gives the number to continue
+from after you fix the cause.
+
+Sign-in reads tables created by migrations 010-022, so deploying first makes every
+sign-in fail. Accepting invitations also needs migration 023, and imports and
+revoking reviewers need 024. Invitations sent before migration 023 count
 as older than any recorded removal, so a member who was removed and invited again
-before the upgrade needs a new invitation. These migrations have no downgrade scripts. To roll back, redeploy the previous version and leave
-the new tables in place. The previous version requires operator approval for
+before the upgrade needs a new invitation.
+
+Chair pages need migration 040. From then on every address a chair uses in a conference counts
+in conflict checks, starting with their first chair request after the upgrade. An address they
+stopped using before that is unknown, unless they proved it another way, such as by accepting an
+invitation with it. Such a chair should declare the conflict on the paper. An archived conference
+records addresses only after it is reopened. After the upgrade, reviewers can read discussions and
+change a submitted review only once a chair opens the discussion stage of the track under
+**Decisions**, so open it for conferences already in discussion.
+
+These migrations have no downgrade scripts. To roll back, redeploy the previous
+version and leave the new tables in place. Restore a backup only if data was
+damaged, because a restore loses everything saved since that backup. The previous
+version requires operator approval for
 everyone, including viewers and people who enrolled with an activation code. It
 does not recognize conference-only access, and it creates an admin workspace for
 anyone who signs in without one. Turn off public signup before rolling back.
 
-The tables added by migrations 010-022 use forced row-level security without
+The private tables added since migration 010 use forced row-level security without
 policies. The base role in `DATABASE_URL` must be able to bypass row-level
 security, as Supabase's `postgres` role can. `confqual_app` cannot read them.
 
@@ -225,9 +242,14 @@ npm start
 
 The application runs at `http://localhost:3000`.
 
+To run it as a container, follow [docs/CONTAINER.md](docs/CONTAINER.md).
+
 ## Private deployment posture
 
 ConfQual contains confidential conference-review data and is intentionally not a public, indexable website. Production pages send `noindex` metadata and `robots.txt` blocks crawlers. The project intentionally does not publish a sitemap, public structured data, Open Graph promotion metadata, or `llms.txt`. Add canonical or social-preview metadata only if a stable custom domain and a separate public landing page are introduced.
+
+For uptime monitoring, `GET /health` answers `ok` (200) or `unavailable` (503) without sign-in,
+depending on whether the database responds.
 
 ### 4. Running Tests
 ```bash
@@ -242,22 +264,30 @@ npm run lint
 
 ```text
 conference-quality-poc/
-├── docs/
-│   └── ARCHITECTURE.md          # Detailed architecture & API reference
+├── docs/                        # Architecture, container, backup, export format and access guides
 ├── backend/
 │   ├── app.js                   # Express application setup
 │   ├── server.js                # Server entry point
-│   ├── config/                  # Database pool & alert defaults
-│   ├── controllers/             # HTTP route handlers
-│   ├── importer/                # Excel streaming parser and importers
-│   ├── public/                  # Frontend static files (HTML, CSS, JS)
-│   ├── repositories/            # SQL queries & database access
-│   ├── routes/                  # Express route definitions
-│   ├── services/                # Analytics math & PDF reporting
-│   ├── tests/                   # Automated test suite
-│   └── utils/                   # Sentiment engine & statistical math
+│   ├── config/                  # Database pool and alert defaults
+│   ├── controllers/             # Analytics and settings handlers
+│   ├── importer/                # Workbook reader, mappers and importers
+│   ├── middleware/              # Authentication, MFA, workspace and upload checks
+│   ├── models/                  # Bundled sentiment model
+│   ├── public/                  # Frontend (HTML, CSS, JS)
+│   ├── repositories/            # SQL for analytics data
+│   ├── routes/                  # API routes, including conference management
+│   ├── scripts/                 # Provisioning and operator tools
+│   ├── services/                # Analytics, access rules and reports
+│   ├── tests/                   # Automated tests
+│   └── utils/                   # Sentiment engine and statistics
 ├── database/
-│   └── confqual_schema.sql      # Consolidated database schema
+│   ├── confqual_schema.sql      # Base schema
+│   ├── migrations/              # Incremental changes
+│   └── migrate.sh               # Install or upgrade
+├── CHANGELOG.md
+├── IMPORT_FORMATS.md
+├── Dockerfile
+├── operator                     # Starts the local operator console (macOS)
 ├── LICENSE                      # MIT License
 └── README.md
 ```

@@ -90,6 +90,21 @@ test('requireAuth rejects a revoked session even when claims are valid', async (
     assert.equal(nextCalled, false);
 });
 
+test('requireAuth denies with 503 instead of ending the session while the provider is unavailable', async () => {
+    const claims = async () => ({ data: { claims: { sub: 'user-123', session_id: '11111111-1111-4111-8111-111111111111' } }, error: null });
+    const offline = Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 });
+    for (const error of [offline, Object.assign(new Error('limited'), { status: 429 }), Object.assign(new Error('broken'), { status: 500 })]) {
+        for (const middleware of [
+            createAuthMiddleware(async () => ({ data: null, error }), async () => assert.fail('claims were not verified')),
+            createAuthMiddleware(claims, async () => ({ data: { user: null }, error }))
+        ]) {
+            const res = response();
+            await middleware(request({ authorization: 'Bearer token' }), res, () => assert.fail('must not continue'));
+            assert.equal(res.statusCode, 503);
+        }
+    }
+});
+
 test('requireAuth rejects a provider user that does not match verified claims', async () => {
     const middleware = createAuthMiddleware(
         async () => ({ data: { claims: { sub: 'user-123', session_id: '11111111-1111-4111-8111-111111111111' } }, error: null }),

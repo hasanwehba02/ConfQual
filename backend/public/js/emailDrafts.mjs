@@ -10,11 +10,11 @@ export function buildEmailDraft(kind, ctx = {}) {
       : 'the paper in question';
     return {
       to: ctx.recipientEmail || '',
-      subject: `Assignment conflict — ${paperRef}`,
+      subject: `${ctx.reviewed ? 'Review' : 'Assignment'} conflict — ${paperRef}`,
       body: `Dear ${name},\n\n`
-        + `Our records show that you are currently assigned to review ${paperRef}, `
+        + `Our records show that you ${ctx.reviewed ? 'reviewed' : 'are currently assigned to review'} ${paperRef}, `
         + `for which you previously declared a conflict of interest.\n\n`
-        + `Could you please let us know so we can reassign the paper and remove you `
+        + `Could you please let us know so we can ${ctx.reviewed ? 'decide whether the review may be used' : 'reassign the paper'} and remove you `
         + `from its discussion? If you believe this is an error on our side, just reply `
         + `and we will correct it.${SIGNOFF(label)}`,
     };

@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const source = (await readFile(new URL('../public/js/login.js', import.meta.url), 'utf8'))
-    .replace("import { getSupabase, getWorkspaceAccount } from './auth.js';", '')
+    .replace(/^import .*;$/gm, '')
     .replaceAll('export async function ', 'async function ')
     .replaceAll('export function ', 'function ');
 const context = vm.createContext({ URL, URLSearchParams });

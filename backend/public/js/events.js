@@ -1,14 +1,14 @@
 import { state } from './state.js';
-import { clearFilters } from './filters.js';
+import { clearFilters, switchToTab } from './filters.js';
 import { loadComparisonTab } from './comparisonView.js';
 import { wireFilterMenu } from './filterMenu.js';
+import { announce } from './a11y.js';
 
 export function wireEvents() {
     wireFilterMenu('paper-filter', () => window.fetchPapers());
     wireFilterMenu('reviewer-filter', () => window.fetchReviewers());
     wireFilterMenu('submission-filter', () => window.fetchSubmissions());
     const tabBtns = document.querySelectorAll('.tab-btn');
-    const tabContents = document.querySelectorAll('.tab-content');
     const uploadBtn = document.getElementById('upload-btn');
     const uploadDrawer = document.getElementById('upload-drawer');
     const closeUploadDrawer = document.getElementById('close-upload-drawer');
@@ -16,19 +16,15 @@ export function wireEvents() {
 
     tabBtns.forEach(btn => {
         btn.addEventListener('click', () => {
-            tabBtns.forEach(b => b.classList.remove('active'));
-            tabContents.forEach(c => c.classList.add('hidden'));
-
-            btn.classList.add('active');
             const targetId = btn.getAttribute('data-target');
-            document.getElementById(targetId).classList.remove('hidden');
+            switchToTab(targetId);
 
             if (targetId === 'tab-papers') {
                 window.clearFilters('paper');
             } else if (targetId === 'tab-reviewers') {
                 window.clearFilters('reviewer');
             } else if (targetId === 'tab-comparison') {
-                loadComparisonTab();
+                void loadComparisonTab().then(() => announce('Conference comparison loaded.'));
             }
         });
     });
@@ -68,11 +64,11 @@ export function wireEvents() {
     const filterCustom = () => window.renderPapersTable(state.allPapers);
     document.getElementById('paper-custom-field')?.addEventListener('change', filterCustom);
     document.getElementById('paper-custom-value')?.addEventListener('input', filterCustom);
-    document.getElementById('paper-search')?.addEventListener('keyup', () => window.handlePaperSearch());
+    document.getElementById('paper-search')?.addEventListener('input', () => window.handlePaperSearch());
     document.getElementById('paper-sort')?.addEventListener('change', () => window.fetchPapers());
     document.getElementById('paper-clear-filter')?.addEventListener('click', () => window.clearFilters('paper'));
 
-    document.getElementById('reviewer-search')?.addEventListener('keyup', () => window.handleReviewerSearch());
+    document.getElementById('reviewer-search')?.addEventListener('input', () => window.handleReviewerSearch());
     document.getElementById('reviewer-sort')?.addEventListener('change', () => window.fetchReviewers());
     document.getElementById('reviewer-clear-filter')?.addEventListener('click', () => window.clearFilters('reviewer'));
 

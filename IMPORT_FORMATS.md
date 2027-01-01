@@ -14,13 +14,21 @@ ConfQual supports the EasyChair XLSX layout described here. Verification covers 
 - **Chairs and admins** is the default visibility. **Workspace members** also includes viewers. Paper Explorer displays the permitted fields as columns and offers a **Contains** filter. Its CSV exports the displayed rows and permitted columns. Anonymized workspaces and support sessions omit custom fields. Reimporting a field with the same name replaces its values for that edition.
 - Workbook writes run in one PostgreSQL transaction. A failed import rolls them back. An existing paper in the same edition is matched by submission ID, and the import updates its decision category. An existing paper–author link is counted as a duplicate and left as stored.
 
+## Without an EasyChair export
+
+Download the empty template from the upload panel (`/import-template.xlsx`), fill it in and import it like an export. Only `Submissions` with a number and a title for each paper is required; leave the sheets you do not need empty. Use the same member number for a person in every sheet. Scores are numbers, and a conflict is one row with a member number and a submission number.
+
 ## Repeat, failure, and cancellation policy
 
 - ConfQual records the original file name, SHA-256 source fingerprint, requested conference metadata, mapping signature, timestamps, status, and final reconciliation inside the owning workspace. Temporary workbooks are removed after processing. **Purge Data** clears import history for that workspace along with conference data.
 - The conference name and year identify the import target. An exact repeat with the original workbook, mapping, and metadata reuses the earlier report. To replace a populated edition, choose another edition or delete it first. This also applies to editions imported before import history was available.
 - Failed, cancelled, and interrupted runs can be retried with the same workbook. Every importer stage uses one database transaction, so a failure or acknowledged cancellation rolls back that run instead of leaving a partial edition. Cancellation is checked between stages; the currently executing database statement may finish before rollback begins.
 - Active progress and the latest stage are stored in PostgreSQL and restored after a browser refresh. If an import worker stops updating its progress for 90 seconds, the next status check marks the run interrupted. Upload the workbook again to retry it.
-- The completed report reconciles stored papers, participants, author links, assignments, bids, conflicts, reviews, comments, and metareviews. Author rows additionally report new links, duplicates, and skips by reason. Recent runs remain visible in the upload drawer.
+- The completed report reconciles stored papers, participants, author links, assignments, bids, conflicts, reviews, comments, and metareviews. For every other sheet it lists the populated rows that were not imported and the repeated rows that were ignored. Author rows additionally report new links, duplicates, and skips by reason. Recent runs, including the reason for a failure, remain visible in the upload drawer.
+- **Review counts.** The report counts every stored review record and splits the total into current reviews, superseded reviews, and current reviews on papers marked deleted. Compare, Shared conferences, and the dashboard count current reviews only. In the anonymized export below, 207 stored records are 174 current and 33 superseded reviews.
+- **Repeated rows.** The preview lists a repeated submission number as an excluded row. A repeated author link, committee member, assignment, bid, conflict, or topic is ignored after its first valid row. ConfQual stores one metareview per paper, so further metareviews for that paper are counted as repeated. Rows in `Reviews`, `Superseded reviews`, and `Comments` are all stored, including repeats, so remove repeated reviews from the workbook before importing.
+- **Empty rows.** Formatted rows without any value are ignored. They are not counted as skipped data. An Authors sheet with only empty rows adds no author links, and the report says so.
+- If a sheet holds a number, date, or text that cannot be stored, the import fails, names the sheet, and saves no conference data.
 
 ## Foundational sheets
 
@@ -60,13 +68,13 @@ Recognized sheet names are `Authors`, `authors`, `Author`, `author`, and `Author
 
 Recognized headers select the column. If a header is absent or renamed, keep the data in its fallback position. Keep each submission's author rows together and in author order. A submission number and person number are required to create a link. The submission must match an imported paper, and the person must resolve to a participant in the edition. A checkmark (`✔`), `yes`, or a spreadsheet Boolean true marks the author as corresponding.
 
-Use the same person number for the same person across the workbook. Guided preview flags author rows when the same number identifies a different person in Program committee. Correct the workbook and preview it again to keep those links, or explicitly confirm importing without the excluded rows.
+Use the same person number for the same person across the workbook. Guided preview flags author rows when the same number identifies a different person in Program committee, and warns when the workbook has no author details. Correct the workbook and preview it again to keep those links, or explicitly confirm importing without the excluded rows.
 
-The upload screen and completed import-status response show checked rows, new and duplicate links, and skip counts by reason. Submission skip counts appear in server logs.
+The upload screen and completed import-status response show checked rows, new and duplicate links, and skip counts by reason. In the response, `rows` includes empty rows and `blankRow` counts them. The preview shows excluded submission rows, and server logs record their count.
 
 ## Other supported sheets
 
-These sheets are optional. Rows that reference missing papers or people are skipped.
+These sheets are optional. Rows that reference missing papers or people are skipped and counted per sheet in the import report.
 
 | Type | Recognized names / primary sheet | Main columns for the documented layout |
 | --- | --- | --- |
@@ -89,8 +97,9 @@ Reviews store the score fields from the workbook. The import does not infer a sc
 - `Member #` in assignments, bids, conflicts, reviews, comments, meta-reviews, and PC topics refers to the committee's `#` column.
 - `Person #` in those sheets, author numbers in `Authors`, and `Reviewer Person #` in reviews refer to the committee's `Person #` column.
 - A committee sheet with only one of the two columns uses it for both.
-- Without a `Program committee` sheet, `Member #` rows cannot be matched and are skipped.
+- Without a `Program committee` sheet, `Member #` rows cannot be matched and are counted as skipped.
 - When a review names a `Reviewer Person #` other than the member's own, that person is stored as the subreviewer.
+- If a row's `Member name` shares no word with the committee's name for that number, the number is used and the report counts the row for checking. An export with replaced names can report many such rows.
 - Different person numbers in one edition stay different people when emails are hidden, even with the same name. An email address shared by people with different last names is treated as hidden.
 
 ## Verified fixtures
@@ -110,6 +119,6 @@ The [submission and author tests](backend/tests/easyChairImport.test.mjs), [memb
 
 The importer skips optional unrecognized sheets, including workbook form definitions, submission file metadata, and keyphrases. If the submission sheet has another name, rename it to `Submissions` before uploading. Use the preview to select the submission ID and title columns when they differ from the recognized layout. Other fields follow the tables above. ConfQual checks workbook layouts and does not detect EasyChair release versions.
 
-The anonymized EasyChair export had an empty Authors sheet, so author rows are verified with the mock workbook and generated fixtures only. Without author rows, papers have no authors, and reviewers who are also authors cannot be recognised.
+The anonymized EasyChair export had an empty Authors sheet, so author rows are verified with the mock workbook and generated fixtures only. Without author rows, papers have no authors, and reviewers who are also authors cannot be recognised. The preview, the import report, the dashboard, Shared conferences and import readiness then warn that author conflicts could not be checked, with the number of papers, for as long as authors are missing.
 
 Editions imported before `Member #` was matched to the committee's `#` can hold related rows under the wrong person. Uploading the same workbook again returns the earlier report. To correct such an edition, delete it and import the workbook again. Deleting an edition also deletes the work stored with it.

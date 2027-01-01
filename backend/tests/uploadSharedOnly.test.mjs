@@ -30,6 +30,9 @@ class Element {
     close() { this.closed = true; }
     click() { return this.handlers.click?.(); }
     setAttribute() {}
+    add() {}
+    before(...nodes) { this.placedBefore = nodes; }
+    scrollIntoView() {}
 }
 
 const source = fs.readFileSync(
@@ -85,4 +88,63 @@ test('default upload still loads legacy import history on initialization', async
     }, { sharedOnly: false });
     await flush();
     assert.deepEqual(requests, ['/api/analytics/import-status']);
+});
+
+for (const [outcome, run] of [
+    ['report', { status: 'done', reconciliation: { totals: { papers: 5, participants: 7, reviews: 9, comments: 1 } } }],
+    ['failure', { status: 'error', error: 'The Reviews sheet has a value that cannot be stored.' }]
+]) {
+    test(`a chair without the dashboard sees the import ${outcome} in the upload drawer`, async () => {
+        const { elements, window } = setup(async url => {
+            if (url.endsWith('/preview-import')) return response({ canImport: true, sheets: [], mapping: {}, savedMappings: [] });
+            if (url.endsWith('/process-conference')) return response({ importId: '1', pollUrl: '/poll' });
+            return response(url === '/poll' ? run : { runs: [] });
+        });
+        window.Option = Element;
+        window['open-conference-upload']({ detail: { id: '7', name: 'Selected conference' } });
+        elements.get('excelFile').files = [{ name: 'synthetic.xlsx' }];
+        const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
+        await submit();
+        await submit();
+        const result = elements.get('upload-result');
+        assert.match(result.textContent, outcome === 'report' ? /Imported 5 papers/ : /Reviews sheet/);
+        // The dashboard that holds this element by default stays hidden for this chair.
+        assert.deepEqual(elements.get('upload-form').placedBefore, [result]);
+    });
+}
+
+test('a failed shared import reports its error inside the open drawer', async () => {
+    const { elements, window } = setup(async url => {
+        if (url.endsWith('/preview-import')) return response({ canImport: true, sheets: [], mapping: {}, savedMappings: [] });
+        if (url.endsWith('/process-conference')) return { ok: false, json: async () => ({ error: 'Synthetic failure' }) };
+        return response({ runs: [] });
+    });
+    window.Option = Element;
+    window['open-conference-upload']({ detail: { id: 'conference-7', name: 'Selected conference' } });
+    elements.get('excelFile').files = [new Blob(['x'])];
+    const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
+    await submit();
+    await submit();
+    assert.equal(elements.get('upload-result').textContent, 'Synthetic failure');
+    assert.deepEqual(elements.get('upload-form').placedBefore, [elements.get('upload-result')]);
+});
+
+test('the drawer warns about missing author details and reports contradicting member names', async () => {
+    const run = { status: 'done', reconciliation: {
+        totals: { papers: 5, participants: 7, reviews: 9, comments: 1 },
+        sheets: { reviews: { rows: 9, stored: 9, skipped: 0, nameMismatches: 2 }, comments: { rows: 1, stored: 1, skipped: 0 } }
+    } };
+    const { elements, window } = setup(async url => {
+        if (url.endsWith('/preview-import')) return response({ canImport: true, authorWarning: 'This import has no author list.', sheets: [], mapping: {}, savedMappings: [] });
+        if (url.endsWith('/process-conference')) return response({ importId: '1', pollUrl: '/poll' });
+        return response(url === '/poll' ? run : { runs: [] });
+    });
+    window.Option = Element;
+    window['open-conference-upload']({ detail: { id: '7', name: 'Selected conference' } });
+    elements.get('excelFile').files = [{ name: 'synthetic.xlsx' }];
+    const submit = () => elements.get('upload-form').handlers.submit({ preventDefault() {} });
+    await submit();
+    assert.match(elements.get('import-preview-summary').children.map(line => line.textContent).join(' '), /^Warning: This import has no author list\./);
+    await submit();
+    assert.match(elements.get('upload-result').textContent, /member name differs from the committee list .*: reviews \(2\)\./);
 });

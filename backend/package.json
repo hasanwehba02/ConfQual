@@ -23,6 +23,7 @@
     "@phosphor-icons/web": "2.1.2",
     "@supabase/supabase-js": "^2.117.2",
     "chart.js": "4.6.1",
+    "compression": "^1.8.2",
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",

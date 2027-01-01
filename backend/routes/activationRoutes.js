@@ -5,6 +5,7 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError } = require('../utils/appError');
 const { staleConferenceInvitation, staleChairInvitation, staleReviewerInvitation } = require('../services/staleInvitation');
 const { createActivationProofService } = require('../services/activationProofService');
+const { approverIsChair, subreviewerAccess } = require('../services/nativeDelegation');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -88,6 +89,12 @@ async function liveScope(client, scope, email, subjectUserId) {
                   ))
                 FOR SHARE OF i, owner`;
             params = [scope.scope_id, email, subjectUserId, scope.issuer_user_id];
+            break;
+        case 'native_review_delegation':
+            sql = `SELECT dg.id, dg.approved_by AS issuer_user_id ${subreviewerAccess()}
+                  AND dg.id = $3 AND dg.email = $2 AND dg.approved_by = $4 AND ${approverIsChair}
+                FOR SHARE OF dg, m`;
+            params = [subjectUserId, email, scope.scope_id, scope.issuer_user_id];
             break;
         case 'workspace_provision':
             // This scope is issued only by the trusted local provisioning CLI.

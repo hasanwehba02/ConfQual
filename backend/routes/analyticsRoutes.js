@@ -1,10 +1,25 @@
 const express = require("express");
+const db = require("../config/database");
 const analyticsController = require("../controllers/analyticsController");
 const { requireRole } = require('../middleware/auth');
+const { asyncHandler } = require('../middleware/errorHandler');
+const { createSample, removeSample } = require('../services/sampleConference');
 
 const router = express.Router();
 
 const uploadWorkbook = require('../middleware/workbookUpload');
+
+router.use(db.withRememberedReads);
+
+// Creates or resets the caller's own sample conference, in a workspace of its own.
+router.post('/sample-conference', requireRole('admin', 'chair'), asyncHandler(async (req, res) => {
+    await createSample(req.user.sub);
+    res.status(201).json({ created: true });
+}));
+router.delete('/sample-conference', requireRole('admin', 'chair'), asyncHandler(async (req, res) => {
+    await removeSample(req.user.sub);
+    res.status(204).end();
+}));
 
 router.get("/conference-health", analyticsController.getConferenceHealth);
 router.use('/local-sentiment', require('./sentimentRoutes'));
@@ -52,7 +67,8 @@ router.get("/action-queue-assignees", requireRole('admin', 'chair'), analyticsCo
 router.get("/action-queue/:id/history", requireRole('admin', 'chair'), analyticsController.getActionQueueHistory);
 router.patch("/action-queue/:id", requireRole('admin', 'chair'), analyticsController.updateActionQueueItem);
 
-router.get("/notes", analyticsController.listNotes);
+// Private notes of the chairs. Viewers and support operators do not get them, here or in reports.
+router.get("/notes", requireRole('admin', 'chair'), analyticsController.listNotes);
 router.post("/notes", requireRole('admin', 'chair'), analyticsController.createNote);
 router.put("/notes/:id", requireRole('admin', 'chair'), analyticsController.updateNote);
 router.delete("/notes/conference/:id", requireRole('admin', 'chair'), analyticsController.deleteNotesByConference);

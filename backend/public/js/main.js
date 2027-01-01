@@ -12,6 +12,7 @@ import './comparisonView.js';
 import './dashboardView.js';
 import './projector.js';
 import './tooltip.js';
+import './a11yPage.js';
 
 import { wireDetailDrawerClose } from './drawers.js';
 import { wireSavePresetPopover } from './papersView.js';
@@ -20,7 +21,13 @@ import { wireUploadView } from './uploadView.js';
 import { wireSettingsView } from './settingsView.js';
 import { wireChairPortal } from './chairPortal.js';
 import { wireReviewerPortal } from './reviewerPortal.js';
+import { wireDecisionPortal } from './decisionPortal.js';
+import { wireDiscussionPortal } from './discussionPortal.js';
+import { wireDelegationPortal } from './delegationPortal.js';
 import { wireAuthorPortal } from './authorPortal.js';
+import { wireProgramView } from './programView.js';
+import { wireRecordsView } from './recordsView.js';
+import { wireOperationsView, wireSuggestionsView } from './operationsView.js';
 import { wireConferenceSetup } from './conferenceSetup.js';
 import { wireMembersView } from './membersView.js';
 import { wireSharedConferences } from './sharedConferences.js';
@@ -28,12 +35,16 @@ import { wireProjectorModalClose } from './projector.js';
 import { wireEvents } from './events.js';
 import { attachSortHeaders } from './sortHeaders.js';
 import { checkExistingData } from './dashboardView.js';
-import { getWorkspaceAccount, installAuthenticatedFetch, needsMfa, signOut } from './auth.js';
-import { wireLogin } from './login.js';
+import { forgetSession, getSession, getSupabase, getWorkspaceAccount, hasStoredSession, installAuthenticatedFetch, isTransient, needsMfa, signOut } from './auth.js';
+import { consumeAuthCallback, wireLogin } from './login.js';
 import { initializeMfa } from './mfa.js';
 import { wireSupportPortal } from './supportPortal.js';
+import { wireDialogs } from './dialogs.js';
+import { wireHeaderMenu } from './headerMenu.js';
+import { wireSampleConference } from './sampleConference.js';
 
 installAuthenticatedFetch();
+const restoreView = document.getElementById('restore-view');
 const loginView = document.getElementById('login-view');
 const mfaView = document.getElementById('mfa-view');
 const workspaceView = document.getElementById('workspace-view');
@@ -48,30 +59,100 @@ window.onerror = function(message, source, lineno, colno, error) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'error', message, lineno, colno, stack: error ? error.stack : '' })
-    });
+    }).catch(() => {}); // an unhandled failure here would report itself forever
 };
 window.addEventListener('unhandledrejection', function(event) {
     fetch('/api/analytics/log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'unhandledrejection', message: event.reason ? event.reason.message : 'Unknown' })
-    });
+    }).catch(() => {});
 });
 
-document.title = 'Sign in | ConfQual';
-wireLogin(async (session, account) => {
-    if (!needsMfa(account)) {
-        showWorkspace(session, account);
-    } else {
-        loginView.hidden = true;
-        mfaView.hidden = false;
-        window.history.replaceState(null, '', '/mfa.html');
-        document.title = 'Verify sign-in | ConfQual';
-        await initializeMfa(account,
-            async session => showWorkspace(session, await getWorkspaceAccount(session)),
-            () => showWorkspace(session, account));
+const sessionOver = 'Your session has ended. Sign in again.';
+const notices = new Map([
+    ['expired', sessionOver],
+    ['unconfirmed', 'You are signed out in this tab, but the sign-in service could not confirm it. If you suspect misuse, reset your password.']
+]);
+
+function showOnly(view) {
+    for (const candidate of [restoreView, loginView, mfaView]) candidate.hidden = candidate !== view;
+}
+
+function showLogin(message = '') {
+    showOnly(loginView);
+    window.history.replaceState(null, '', '/login.html');
+    document.title = 'Sign in | ConfQual';
+    document.getElementById('login-message').textContent = message;
+}
+
+async function sessionFailed(error) {
+    if (isTransient(error)) {
+        showOnly(restoreView);
+        document.getElementById('restore-message').textContent = error.status
+            ? error.message
+            : 'ConfQual could not be reached. Check your connection and try again.';
+        document.getElementById('restore-actions').hidden = false;
+        return;
     }
-});
+    await forgetSession('local');
+    showLogin(error.status === 403 ? error.message : sessionOver);
+}
+
+// Every way in ends here, so the server's current answer always decides what opens.
+async function openSession(session) {
+    let account;
+    try {
+        account = await getWorkspaceAccount(session);
+    } catch (error) {
+        await sessionFailed(error);
+        return;
+    }
+    const awaitingApproval = account.mfaSetupAuthorized && !account.approvedFactorVerified;
+    if (!needsMfa(account) && !awaitingApproval) {
+        showWorkspace(session, account);
+        return;
+    }
+    showOnly(mfaView);
+    window.history.replaceState(null, '', '/mfa.html');
+    document.title = 'Verify sign-in | ConfQual';
+    await initializeMfa(account, openSession, () => showWorkspace(session, account));
+}
+
+async function start() {
+    const url = new URL(window.location.href);
+    // The provider falls back to its site address when the reset page is not an allowed redirect.
+    if (new URLSearchParams(url.hash.slice(1)).get('type') === 'recovery') {
+        window.location.replace(`/reset-password.html${url.hash}`);
+        return;
+    }
+    showOnly(restoreView);
+    const notice = hasStoredSession() ? sessionOver : notices.get(url.searchParams.get('reason'));
+    let session;
+    try {
+        const supabase = await getSupabase();
+        try {
+            session = await consumeAuthCallback(supabase, url.href, () => {
+                window.history.replaceState(null, '', '/login.html');
+            });
+        } catch (error) {
+            showLogin(error.message || 'Email confirmation failed.');
+            return;
+        }
+        session ??= await getSession();
+    } catch (error) {
+        await sessionFailed(error);
+        return;
+    }
+    if (session) await openSession(session);
+    else showLogin(notice);
+}
+
+wireLogin(openSession);
+// The auth client remembers a failed refresh for a minute, so retry with a new page.
+document.getElementById('restore-retry').addEventListener('click', () => window.location.reload());
+document.getElementById('restore-signout').addEventListener('click', signOut);
+start();
 
 // Leaving the support view signs out, so customer data never mixes with the operator's own workspace.
 function showSupport() {
@@ -83,8 +164,7 @@ function showSupport() {
 }
 
 function showWorkspace(session, account) {
-    loginView.hidden = true;
-    mfaView.hidden = true;
+    showOnly(null);
     if (account.supportOnly) {
         showSupport();
         return;
@@ -102,9 +182,18 @@ function showWorkspace(session, account) {
     if (userLabel) userLabel.textContent = session.user.email || 'Signed in';
     document.getElementById('logout-btn')?.addEventListener('click', signOut);
 
+    wireDialogs();
+    wireHeaderMenu();
     wireAuthorPortal();
     wireChairPortal();
     wireReviewerPortal();
+    wireDecisionPortal();
+    wireProgramView();
+    wireDiscussionPortal();
+    wireDelegationPortal();
+    wireRecordsView();
+    wireOperationsView();
+    wireSuggestionsView();
     wireSharedConferences();
     if (account.conferenceOnly) {
         wireMembersView({ conferenceOnly: true });
@@ -117,6 +206,7 @@ function showWorkspace(session, account) {
         return;
     }
 
+    wireSampleConference({ canCreate: ['admin', 'chair'].includes(account.role) });
     wireEvents();
 
     attachSortHeaders({ tableSelector: '#tab-papers table', selectId: 'paper-sort', tabId: 'tab-papers', fetchFn: () => window.fetchPapers() });

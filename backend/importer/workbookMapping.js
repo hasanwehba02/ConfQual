@@ -3,6 +3,7 @@ const mapAuthor = require('./mappers/authorMapper');
 const mapCommitteeMember = require('./mappers/programCommitteeMapper');
 const { extractValue } = require('../utils/excelHelper');
 const { ValidationError } = require('../utils/appError');
+const { authorWarning } = require('../utils/authorWarning');
 const { createHash } = require('node:crypto');
 const { ValueType } = require('exceljs');
 
@@ -255,6 +256,8 @@ function inspectWorkbook(workbook, requested = {}) {
     let papers = new Map();
     let authorHeaders;
     const conflictingAuthorRows = new Set();
+    const papersWithAuthors = new Set();
+    let authorRows = 0;
 
     for (const [key, sheet] of sourceSheets) {
         if (!sheet) continue;
@@ -278,6 +281,7 @@ function inspectWorkbook(workbook, requested = {}) {
             ready = papers.size;
             if (ready === 0) sheetIssues.push('No rows have a valid submission number and title.');
         }
+        if (key === 'authors') authorRows = populated;
         if (key === 'authors' && complete) {
             const selectedIndexes = Object.values(selected);
             authorHeaders = Object.fromEntries(Object.entries(headers).filter(([, index]) => !selectedIndexes.includes(index)));
@@ -295,6 +299,7 @@ function inspectWorkbook(workbook, requested = {}) {
                         exclude(number, `Person number ${personId} belongs to a different person in Program committee`);
                     } else {
                         ready++;
+                        papersWithAuthors.add(submissionId);
                     }
                 }
             });
@@ -316,7 +321,12 @@ function inspectWorkbook(workbook, requested = {}) {
     if (!paperSheet) issues.push('Name the paper worksheet Submissions and preview the workbook again.');
     const otherSheets = workbook.worksheets.filter(sheet => sheet !== paperSheet && sheet !== authorSheet).map(sheet => sheet.name);
     const canImport = issues.length === 0 && sheets.every(sheet => sheet.issues.length === 0);
-    return { preview: { sheets, issues, otherSheets, mapping, canImport }, papers, authorHeaders, conflictingAuthorRows, customFields };
+    const livePapers = [...papers.values()].filter(paper => !paper.isDeleted);
+    const warning = canImport ? authorWarning({
+        papers: livePapers.filter(paper => !papersWithAuthors.has(paper.externalSubmissionId)).length, total: livePapers.length,
+        sheet: !authorSheet ? 'missing' : authorRows ? undefined : 'empty'
+    }) : null;
+    return { preview: { sheets, issues, otherSheets, mapping, canImport, authorWarning: warning }, papers, authorHeaders, conflictingAuthorRows, customFields };
 }
 
 module.exports = { AUTHOR_SHEETS, parseMapping, externalId, chosenAuthorIds, personIdentity, inspectWorkbook, workbookSignature };

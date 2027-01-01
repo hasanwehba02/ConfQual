@@ -10,6 +10,7 @@ function ensureTip() {
     if (!tipEl) {
         tipEl = document.createElement('div');
         tipEl.id = 'app-tooltip';
+        tipEl.setAttribute('role', 'tooltip');
         tipEl.style.cssText = [
             'position: fixed',
             'z-index: 9999',
@@ -64,6 +65,7 @@ function hideTip() {
     clearTimeout(showTimer);
     currentTarget = null;
     if (tipEl) tipEl.style.opacity = '0';
+    document.querySelector('[aria-describedby="app-tooltip"]')?.removeAttribute('aria-describedby');
 }
 
 document.addEventListener('mouseover', (e) => {
@@ -89,6 +91,26 @@ document.addEventListener('mouseout', (e) => {
     if (findTipTarget(e.relatedTarget) === target) return;
     hideTip();
 });
+
+// The same text for keyboard users. One control opens a table row, so it also shows the row's other notes.
+function focusTip(target) {
+    if (target.localName === 'canvas') return target.ariaLabel;
+    const row = target.closest('tbody tr');
+    const holders = row && target.matches('.row-open') ? [...row.querySelectorAll('[data-tip]')] : [findTipTarget(target)];
+    return holders.map(holder => holder?.getAttribute('data-tip')).filter(Boolean).join('\n');
+}
+
+document.addEventListener('focusin', ({ target }) => {
+    hideTip();
+    const text = target.matches(':focus-visible') && focusTip(target);
+    if (!text) return;
+    const box = target.getBoundingClientRect();
+    positionTip(box.left, box.bottom, text);
+    ensureTip().style.opacity = '1';
+    if (!target.hasAttribute('aria-describedby') && target.localName !== 'canvas') target.setAttribute('aria-describedby', 'app-tooltip');
+});
+document.addEventListener('focusout', hideTip);
+document.addEventListener('keydown', event => { if (event.key === 'Escape') hideTip(); });
 
 document.addEventListener('mousemove', (e) => {
     const el = tipEl;

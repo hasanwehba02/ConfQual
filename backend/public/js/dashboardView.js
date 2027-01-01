@@ -3,6 +3,8 @@ import { setPaperCustomFields, renderPapersTable, renderReviewersTable, renderSu
          renderQualityProfile, renderAlerts, renderStatsAndScorecard,
          renderAwardsTab } from './tables.js';
 import { renderAnalyticsCharts } from './charts.js';
+import { switchToTab } from './filters.js';
+import { announce, showAuthorWarning, showDashboardError } from './a11y.js';
 import { renderPresetChips, applyHashToControls } from './papersView.js';
 import { PAPERS_DEFAULT } from './viewState.mjs';
 import { loadConferences } from './conferences.js';
@@ -31,6 +33,9 @@ let dashboardRequestSeq = 0;
 export async function loadDashboardData() {
     const requestSeq = ++dashboardRequestSeq;
     const requestedId = state.activeConferenceId;
+    showDashboardError();
+    showAuthorWarning('author-warning');
+    announce('Loading conference data…');
     try {
         document.getElementById('loading-indicator')?.classList.remove('hidden');
         document.getElementById('dashboard-content').classList.add('hidden');
@@ -55,11 +60,12 @@ export async function loadDashboardData() {
         // Visually clear alerts so the user knows it's updating
         const alertsList = document.getElementById('alerts-list');
         if (alertsList) {
-            alertsList.innerHTML = '<div class="text-muted" style="padding: 1rem; text-align: center;"><i class="ph ph-spinner ph-spin"></i> Loading...</div>';
+            alertsList.innerHTML = '<div class="text-muted" style="padding: 1rem; text-align: center;"><i class="ph ph-spinner ph-spin" aria-hidden="true"></i> Loading...</div>';
         }
 
         const qs = requestedId ? `?conferenceId=${requestedId}` : '';
         const res = await fetch(`/api/analytics/dashboard${qs}`);
+        if (!res.ok) throw new Error('Dashboard request failed');
         const data = await res.json();
 
         // Guard: ignore stale responses if user switched conference while fetching
@@ -85,6 +91,7 @@ export async function loadDashboardData() {
 
         state.isCurrentAnonymized = !!data.is_anonymized;
         showSentimentStatus(data.conferenceId);
+        showAuthorWarning('author-warning', data.authorWarning);
         renderAlerts(data.alerts, state.isCurrentAnonymized, data.actionQueueAssignees || []);
 
         if (data.conferenceId && !data.is_anonymized) {
@@ -116,8 +123,10 @@ export async function loadDashboardData() {
         renderAwardsTab(data.systemAnalytics);
 
         renderPresetChips();
+        announce(['Conference data loaded.', data.authorWarning && `Warning: ${data.authorWarning}`].filter(Boolean).join(' '));
     } catch (error) {
         console.error("Error loading dashboard data:", error);
+        if (requestSeq === dashboardRequestSeq) showDashboardError('The conference data could not be loaded. Reload the page to try again.');
     } finally {
         document.getElementById('loading-indicator')?.classList.add('hidden');
         document.getElementById('dashboard-content')?.classList.remove('hidden');
@@ -125,13 +134,6 @@ export async function loadDashboardData() {
 }
 
 window.loadDashboardData = loadDashboardData;
-
-export function activateTabViaClasses(targetId) {
-    const tabBtns = document.querySelectorAll('.tab-btn');
-    const tabContents = document.querySelectorAll('.tab-content');
-    tabBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-target') === targetId));
-    tabContents.forEach(c => c.classList.toggle('hidden', c.id !== targetId));
-}
 
 export async function checkExistingData() {
     const dashboardContent = document.getElementById('dashboard-content');
@@ -151,7 +153,7 @@ export async function checkExistingData() {
                 || restored.sortBy !== PAPERS_DEFAULT.sortBy
                 || restored.sortOrder !== PAPERS_DEFAULT.sortOrder
                 || restored.searchText)) {
-                activateTabViaClasses('tab-papers');
+                switchToTab('tab-papers');
                 await window.fetchPapers();
             }
         }

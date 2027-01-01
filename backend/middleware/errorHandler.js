@@ -13,6 +13,8 @@ async function errorHandler(err, req, res, next) {
     if (req.file?.path) {
         await fs.unlink(req.file.path).catch(() => {});
     }
+    // Raised by the refuse_archived_write trigger, whichever route made the change.
+    if (err?.code === 'CQ001') err = new AppError('This conference is archived and read-only. The lead chair can reopen it.', 409);
     const isUploadLimit = err?.name === 'MulterError';
     const status = err instanceof AppError
         ? err.statusCode

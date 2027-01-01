@@ -155,6 +155,23 @@ async function getComparisonMetrics() {
  */
 async function deleteEdition(editionId) {
     return await client.withTransaction(async () => {
+        // Background scoring takes this lock before it updates reviews.
+        await client.query('SELECT 1 FROM edition WHERE id = $1 FOR UPDATE', [editionId]);
+        // Notes block the deletion of what they are about, so the edition's own notes go first.
+        await client.query(`DELETE FROM note n WHERE NOT EXISTS (SELECT 1 FROM conference_note c WHERE c.note_id = n.id) AND (
+            n.edition_id = $1 OR n.id IN (
+                SELECT note_id FROM edition_note WHERE edition_id = $1
+                UNION SELECT x.note_id FROM paper_note x JOIN paper p ON p.id = x.paper_id WHERE p.edition_id = $1
+                UNION SELECT x.note_id FROM decision_note x JOIN paper p ON p.id = x.paper_id WHERE p.edition_id = $1
+                UNION SELECT x.note_id FROM review_note x JOIN review r ON r.id = x.review_id JOIN paper p ON p.id = r.paper_id WHERE p.edition_id = $1
+                UNION SELECT x.note_id FROM comment_note x JOIN comment c ON c.id = x.comment_id JOIN paper p ON p.id = c.paper_id WHERE p.edition_id = $1
+                UNION SELECT x.note_id FROM assignment_note x JOIN assignment a ON a.id = x.assignment_id JOIN paper p ON p.id = a.paper_id WHERE p.edition_id = $1
+                UNION SELECT x.note_id FROM participant_note x JOIN participant p ON p.id = x.participant_id WHERE p.edition_id = $1
+                UNION SELECT x.note_id FROM author_note x JOIN participant p ON p.id = x.author_participant_id WHERE p.edition_id = $1))`, [editionId]);
+        // Conference-wide notes, and notes of other editions, stay: only their links to this one go.
+        await client.query('UPDATE note SET author_participant_id = NULL WHERE author_participant_id IN (SELECT id FROM participant WHERE edition_id = $1)', [editionId]);
+        await client.query('UPDATE note SET edition_id = NULL WHERE edition_id = $1', [editionId]);
+
         // Delete papers first (which cascades to reviews, assignments, etc.)
         await client.query(`DELETE FROM paper WHERE edition_id = $1`, [editionId]);
 

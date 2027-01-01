@@ -33,19 +33,19 @@ function buildReportFilename(reviewer, fallbackId = 'report') {
     return `${safeName || `Reviewer_${fallbackId}`}_report.pdf`;
 }
 
-async function buildReportData(reviewerId, conferenceId = null) {
+async function buildReportData(reviewerId, conferenceId = null, { includeNotes = false } = {}) {
     const reviewer = await analyticsRepository.getReviewerDetails(reviewerId, conferenceId);
     if (!reviewer) return null;
     const stats = await analyticsRepository.getReviewerStatsById(reviewerId);
     const biasLabel = scoreNormalization.deriveBiasLabel(
         stats.avg_score_given,
         stats.conf_mean,
-        stats.total_reviews_completed
+        stats.scored_reviews ?? stats.total_reviews_completed
     );
     // Private notes for this reviewer (participant) and for their assigned papers
     let notes = [];
     let paperNotes = {};
-    try {
+    if (includeNotes) try {
         const noteRepo = require('../repositories/noteRepository');
         notes = await noteRepo.listNotes({ participantId: reviewerId });
         // Also fetch paper notes for each assigned paper

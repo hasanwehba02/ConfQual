@@ -8,12 +8,13 @@ const conflictRepository = require("../../repositories/conflictRepository");
 async function importConflictsForSheet(sheet, edition, context = {}) {
     if (!sheet) return;
     const headerMap = getHeaderMap(sheet);
-    const { imported, skipped, unmatchedPaperIds } = await importPaperParticipantRows(
+    const { counts, unmatchedPaperIds } = await importPaperParticipantRows(
         sheet, edition.id, context, row => mapConflict(row, headerMap), conflictRepository.bulkCreateConflicts, 1
     );
     await paperRepository.markConflictsIncomplete(unmatchedPaperIds);
-    console.log(`Imported conflicts: ${imported}`);
-    console.log(`Skipped conflict rows: ${skipped}`);
+    console.log(`Imported conflicts: ${counts.stored}`);
+    console.log(`Skipped conflict rows: ${counts.skipped}`);
+    return { conflicts: counts };
 }
 
 async function importConflicts(edition, context = {}) {
@@ -24,11 +25,11 @@ async function importConflicts(edition, context = {}) {
     ];
     const sheet = findWorksheet(workbook, candidateSheets);
     if (sheet) {
-        await importConflictsForSheet(sheet, edition, context);
+        const counts = await importConflictsForSheet(sheet, edition, context);
         console.log('Conflicts imported successfully.\n');
-    } else {
-        console.log("No conflicts sheet found. Skipping.\n");
+        return counts;
     }
+    console.log("No conflicts sheet found. Skipping.\n");
 }
 
 module.exports = importConflicts;

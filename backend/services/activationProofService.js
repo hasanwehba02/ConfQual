@@ -5,6 +5,7 @@ const ACTIVATION_SCOPES = Object.freeze([
     'conference_invitation',
     'native_chair_invitation',
     'native_reviewer_invitation',
+    'native_review_delegation',
     'workspace_provision',
     'support_grant'
 ]);

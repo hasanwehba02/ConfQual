@@ -147,9 +147,7 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
                 AND i.accepted_by = $1 AND i.status = 'accepted') AS invited
             FROM conference_publication p JOIN conference_draft d ON d.id = p.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
-            JOIN draft_track_policy t ON t.draft_id = p.draft_id AND
-                ((t.track = 'research' AND t.version = p.research_version) OR
-                 (t.track = 'demos' AND t.version = p.demos_version))
+            JOIN native_published_track t ON t.draft_id = p.draft_id
             WHERE t.template->>'admission' = 'open' OR EXISTS (SELECT 1 FROM native_author_invitation i
                 WHERE i.draft_id = p.draft_id AND i.accepted_by = $1 AND i.status = 'accepted') OR
                 EXISTS (SELECT 1 FROM native_submission s WHERE s.draft_id = p.draft_id AND s.track = t.track
@@ -288,4 +286,4 @@ function createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }) {
     return router;
 }
 
-module.exports = { createNativeSubmissionRouter };
+module.exports = { createNativeSubmissionRouter, validPdf };

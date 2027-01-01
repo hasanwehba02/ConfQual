@@ -131,7 +131,8 @@ const getReviewerReport = asyncHandler(async (req, res) => {
     const rawInclude = String(req.query.includeReviewText || '').toLowerCase();
     const includeReviewText = rawInclude === '1' || rawInclude === 'true';
 
-    const data = await reportService.buildReportData(req.params.id, req.query.conferenceId);
+    const data = await reportService.buildReportData(req.params.id, req.query.conferenceId,
+        { includeNotes: ['admin', 'chair'].includes(req.workspaceRole) });
     if (!data) throw new NotFoundError("Reviewer not found");
 
     const html = reportService.buildReportHtml(data, { includeReviewText });
@@ -454,7 +455,7 @@ const updateConference = asyncHandler(async (req, res) => {
     res.json(updated);
 });
 
-const { resolveRequestedEditionId } = require("../repositories/analytics/helpers");
+const { resolveEditionId, resolveRequestedEditionId } = require("../repositories/analytics/helpers");
 const db = require("../config/database");
 
 const getAlertRules = asyncHandler(async (req, res) => {
@@ -527,7 +528,7 @@ const listNotes = asyncHandler(async (req, res) => {
         editionId: editionId ? parseInt(editionId, 10) : undefined,
         reviewId: reviewId ? parseInt(reviewId, 10) : undefined,
         commentId: commentId ? parseInt(commentId, 10) : undefined,
-        conferenceId: conferenceId ? parseInt(conferenceId, 10) : undefined,
+        conferenceId: conferenceId ? (await requireEdition(conferenceId)).conference_id : undefined,
         editionNoteId: editionNoteId ? parseInt(editionNoteId, 10) : undefined,
         topicId: topicId ? parseInt(topicId, 10) : undefined,
         targetAuthorId: targetAuthorId ? parseInt(targetAuthorId, 10) : undefined,
@@ -538,20 +539,26 @@ const listNotes = asyncHandler(async (req, res) => {
     res.json(notes);
 });
 
+const { getEditionById } = require("../repositories/editionRepository");
+// The browser names the open edition `conferenceId`. An edition that is gone is an error, never a
+// reason to use another one.
+async function requireEdition(...candidates) {
+    const id = candidates.find(value => value);
+    if (!id) throw new ValidationError('editionId required');
+    const edition = await getEditionById(await resolveEditionId(id));
+    if (!edition) throw new NotFoundError('Edition not found');
+    return edition;
+}
+
 const configRepo = require("../repositories/configurationRepository");
 const getConfiguration = asyncHandler(async (req, res) => {
-    const cfg = await configRepo.getConfig(req.query.editionId || req.query.conferenceId || stateActiveConferenceId(req));
-    res.json(cfg || {});
+    const named = req.query.editionId || req.query.conferenceId;
+    res.json((named && await configRepo.getConfig((await requireEdition(named)).id)) || {});
 });
-function stateActiveConferenceId(req) {
-    // try to get from query, fallback to null (repo will resolve most recent)
-    return req.query.editionId || req.query.conferenceId || null;
-}
 const updateConfiguration = asyncHandler(async (req, res) => {
     const eid = req.query.editionId || req.body.editionId || req.query.conferenceId || req.body.conferenceId;
     if (!eid) throw new ValidationError('editionId required');
-    const cfg = await configRepo.upsertConfig(eid, req.body);
-    res.json(cfg);
+    res.json(await configRepo.upsertConfig(eid, req.body));
 });
 const createNote = asyncHandler(async (req, res) => {
     const {
@@ -573,29 +580,18 @@ const createNote = asyncHandler(async (req, res) => {
 
     if (!text || !text.trim()) throw new ValidationError('text required');
 
-    const edition = editionId || req.query.editionId || editionNoteId;
-    let authorId = authorParticipantId ? parseInt(authorParticipantId, 10) : null;
-    if (!authorId && edition) {
-        const participant = await db.query(
-            'SELECT id FROM participant WHERE edition_id = $1 LIMIT 1',
-            [parseInt(edition, 10)]
-        );
-        authorId = participant.rows[0]?.id || null;
-    }
-    if (!authorId) {
-        const participantAny = await db.query('SELECT id FROM participant LIMIT 1');
-        authorId = participantAny.rows[0]?.id || 1;
-    }
+    const namedEdition = editionId || req.query.editionId || editionNoteId || conferenceId;
+    const conference = conferenceId ? await requireEdition(conferenceId) : null;
 
     const note = await noteRepo.createNote({
         text: text.trim(),
-        authorParticipantId: authorId,
-        editionId: edition ? parseInt(edition, 10) : undefined,
+        authorParticipantId: authorParticipantId ? parseInt(authorParticipantId, 10) : null,
+        editionId: namedEdition ? (await requireEdition(namedEdition)).id : null,
         paperId: paperId ? parseInt(paperId, 10) : null,
         participantId: participantId ? parseInt(participantId, 10) : null,
         reviewId: reviewId ? parseInt(reviewId, 10) : null,
         commentId: commentId ? parseInt(commentId, 10) : null,
-        conferenceId: conferenceId ? parseInt(conferenceId, 10) : null,
+        conferenceId: conference?.conference_id,
         editionNoteId: editionNoteId ? parseInt(editionNoteId, 10) : null,
         topicId: topicId ? parseInt(topicId, 10) : null,
         targetAuthorId: targetAuthorId ? parseInt(targetAuthorId, 10) : null,
@@ -626,16 +622,12 @@ const deleteNote = asyncHandler(async (req, res) => {
 });
 
 const deleteNotesByEdition = asyncHandler(async (req, res) => {
-    const eid = req.query.editionId || req.query.conferenceId;
-    if (!eid) throw new ValidationError('editionId required');
-    await noteRepo.deleteNotesByEdition(parseInt(eid, 10));
+    await noteRepo.deleteNotesByEdition((await requireEdition(req.query.editionId, req.query.conferenceId)).id);
     res.json({ ok: true });
 });
 
 const deleteNotesByConference = asyncHandler(async (req, res) => {
-    const cid = req.params.id || req.query.conferenceId;
-    if (!cid) throw new ValidationError('conferenceId required');
-    await noteRepo.deleteNotesByConferenceSeries(parseInt(cid, 10));
+    await noteRepo.deleteNotesByConferenceSeries((await requireEdition(req.params.id)).conference_id);
     res.json({ ok: true });
 });
 

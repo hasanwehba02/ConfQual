@@ -1,3 +1,4 @@
+import { showAuthorWarning } from './a11y.js';
 import { renderAlerts } from './tables.js';
 
 export function wireSharedConferences() {
@@ -29,6 +30,7 @@ export function wireSharedConferences() {
         actionCenter.open = false;
         alerts.replaceChildren();
         summary.hidden = true;
+        showAuthorWarning('shared-author-warning');
         papers.textContent = '';
         reviews.textContent = '';
         explorer.hidden = true;
@@ -92,13 +94,15 @@ export function wireSharedConferences() {
         papers.textContent = data.total_papers;
         reviews.textContent = data.total_reviews;
         summary.hidden = false;
+        showAuthorWarning('shared-author-warning', data.author_warning);
         actionCenter.hidden = conference.selectedOptions[0]?.dataset.role === 'viewer';
         explorer.hidden = false;
         next = paperPage.next;
         firstPage.disabled = page === 0;
         nextPage.disabled = next === null;
         exportPapers.disabled = paperPage.papers.length === 0;
-        return paperPage.papers.length ? '' : 'There are no papers on this page.';
+        return [data.author_warning && 'Warning: author conflicts not checked. See the notice below.',
+            !paperPage.papers.length && 'There are no papers on this page.'].filter(Boolean).join(' ');
     }
 
     actionCenter.addEventListener('toggle', async () => {
@@ -154,14 +158,13 @@ export function wireSharedConferences() {
         after = 0;
         load(showSummary);
     });
-    firstPage.addEventListener('click', () => {
-        after = 0;
-        load(showSummary);
-    });
-    nextPage.addEventListener('click', () => {
-        after = next;
-        load(showSummary);
-    });
+    async function showPage(start) {
+        after = start;
+        await load(showSummary);
+        if (!explorer.hidden) body.closest('.shared-paper-table').focus();
+    }
+    firstPage.addEventListener('click', () => showPage(0));
+    nextPage.addEventListener('click', () => showPage(next));
     exportPapers.addEventListener('click', () => load(async read => {
         const message = await showSummary(read);
         if (!exportPapers.disabled) window.exportTableToCSV(body.id, `edition-${edition.value}-papers.csv`);

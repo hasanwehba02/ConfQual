@@ -10,12 +10,15 @@ ENV NODE_ENV=production \
 
 WORKDIR /app/backend
 COPY backend/package.json backend/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && rm -rf /root/.npm /tmp/node-compile-cache
 
 COPY IMPORT_FORMATS.md /app/
 COPY backend/ ./
 
 USER node
 EXPOSE 3000
+# Reports whether the server answers. It does not check the database or Auth.
+HEALTHCHECK --start-period=20s CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT || 3000}/robots.txt`).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["node", "server.js"]

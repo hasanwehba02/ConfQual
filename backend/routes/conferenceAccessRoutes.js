@@ -6,13 +6,25 @@ const actionQueue = require('../services/actionQueueService');
 const analytics = require('../services/analyticsService');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleConferenceInvitation, staleAuthorInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { trackTemplates, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
+const { trackTemplates, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
 const imports = require('../controllers/analyticsController');
 const { createImportReadinessRouter } = require('./importReadinessRoutes');
 const { createImportContinuationRouter } = require('./importContinuationRoutes');
 const { createNativeSubmissionRouter } = require('./nativeSubmissionRoutes');
+const { createNativeDeadlineRouter } = require('./nativeDeadlineRoutes');
 const { createNativeChairRouter } = require('./nativeChairRoutes');
 const { createNativeReviewerRouter } = require('./nativeReviewerRoutes');
+const { createNativeDecisionRouter } = require('./nativeDecisionRoutes');
+const { createNativeReviewRouter } = require('./nativeReviewRoutes');
+const { createNativeProgramRouter } = require('./nativeProgramRoutes');
+const { createNativeReviewerPoolRouter } = require('./nativeReviewerPoolRoutes');
+const { createNativeDiscussionRouter } = require('./nativeDiscussionRoutes');
+const { createNativeOperationsRouter } = require('./nativeOperationsRoutes');
+const { createNativeSuggestionRouter } = require('./nativeSuggestionRoutes');
+const { createNativeRecordsRouter } = require('./nativeRecordsRoutes');
+const { createNativeDelegationRouter } = require('./nativeDelegationRoutes');
+const { recordChairAddress } = require('../services/nativeAccess');
+const { getMissingAuthors } = require('../repositories/analytics/integrityQueries');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 
@@ -58,10 +70,13 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         next();
     }), requirePrivilegedMfa, (req, res) => res.json(req.conferenceGrants));
 
-    function requireCreatorMfa(req, res, next) {
+    const requireCreatorMfa = [(req, res, next) => {
         req.workspaceRole = 'admin';
         return requirePrivilegedMfa(req, res, next);
-    }
+    }, asyncHandler(async (req, _res, next) => {
+        if (/^\/(drafts|native-chair)\//.test(req.path)) await recordChairAddress(req.params.draftId, req.user.sub, verifiedEmail(req));
+        next();
+    })];
 
     router.use(createImportReadinessRouter(requireCreatorMfa));
 
@@ -183,6 +198,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             }
             return { publication, created: true };
         });
+        // The check before this route found no conference yet.
+        await recordChairAddress(req.params.draftId, req.user.sub, verifiedEmail(req));
         res.status(result.created ? 201 : 200).json(result.publication);
     }));
 
@@ -193,10 +210,9 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             JOIN conference_draft d ON d.id = p.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id
                 AND m.role = 'admin'
-            JOIN draft_track_policy t ON t.draft_id = p.draft_id AND t.track = $2
-                AND t.version = CASE WHEN $2 = 'research' THEN p.research_version ELSE p.demos_version END
+            JOIN native_published_track t ON t.draft_id = p.draft_id AND t.track = $2
             WHERE p.draft_id = $1 FOR SHARE OF m`, [draftId, track]);
-        if (!policy) throw new NotFoundError('Published native track not found');
+        if (!policy) throw new NotFoundError('Published track not found');
         return policy;
     }
 
@@ -298,7 +314,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     router.get('/native-author/:draftId/tracks/:track/admission', asyncHandler(async (req, res) => {
         if (!verifiedEmail(req)) throw new AppError('A verified email is required.', 403);
         const { draftId, track } = req.params;
-        if (!uuid.test(draftId) || !Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Published native track not found');
+        if (!uuid.test(draftId) || !Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Published track not found');
         const result = await db.withTransaction(async client => {
             const policy = await readPublishedTrack(client, draftId, track);
             const { rowCount } = await client.query(`SELECT 1 FROM native_author_invitation
@@ -312,8 +328,18 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
     }));
 
     router.use('/native-author', createNativeSubmissionRouter({ verifiedEmail, readPublishedTrack }));
+    router.use(createNativeDeadlineRouter({ verifiedEmail, requireCreatorMfa }));
     router.use(createNativeChairRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
     router.use(createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeReviewRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeProgramRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeReviewerPoolRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeOperationsRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeSuggestionRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeDelegationRouter({ verifiedEmail, requireCreatorMfa }));
+    router.use(createNativeRecordsRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft }));
     router.use(createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }));
 
     router.get('/drafts/:draftId/tracks/:track/rehearsal', requireCreatorMfa, asyncHandler(async (req, res) => {
@@ -334,10 +360,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Track template not found');
         const template = trackTemplates[track];
         const { version, deadline, timeZone } = req.body ?? {};
-        const instant = typeof deadline === 'string' ? new Date(deadline) : new Date(NaN);
         if (!Number.isInteger(version) || version < 0 || version >= 2147483647 ||
-            !Number.isFinite(instant.getTime()) || instant.toISOString() !== deadline ||
-            !/^[1-9]\d{3}-/.test(deadline) || typeof timeZone !== 'string' ||
+            !isUtcInstant(deadline) || typeof timeZone !== 'string' ||
             !/^[A-Za-z_]+(?:[\w+/-]*)$/.test(timeZone) || timeZone.length > 100) {
             throw new ValidationError('Enter a valid UTC deadline and IANA time zone');
         }
@@ -348,7 +372,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         }
         const policy = await withOwnedDraft(req, async (client, draftId) => {
             if (await readPublication(client, draftId)) {
-                throw new AppError('Published native setup policies are locked.', 409);
+                throw new AppError('Policies are locked once the conference setup is published.', 409);
             }
             const { rows: [current] } = await client.query(`
                 SELECT version, deadline, time_zone, template FROM draft_track_policy
@@ -594,7 +618,11 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
                 SELECT email FROM conference_invitation
                 WHERE workspace_id = $1 AND conference_id = $2 AND accepted_by = $3 AND status = 'accepted'
             ) RETURNING id`, target);
-        for (const { id } of rows) {
+        // An unfinished code from an accepted invitation must not work again after a later promotion.
+        const { rows: accepted } = await client.query(`
+            SELECT id FROM conference_invitation
+            WHERE workspace_id = $1 AND conference_id = $2 AND accepted_by = $3 AND status = 'accepted'`, target);
+        for (const { id } of [...rows, ...accepted]) {
             await activationProofService.revokeScope({ scopeKind: 'conference_invitation', scopeId: id }, client);
         }
     }
@@ -818,7 +846,8 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
             WHERE m.user_id = $1 AND m.conference_id = $2 AND e.id = $3 AND m.role = $4`,
         [req.user.sub, conferenceId, editionId, role]);
         if (!edition) throw new NotFoundError('Conference edition not found');
-        res.json(edition);
+        const { message } = await getMissingAuthors(editionId);
+        res.json({ ...edition, ...(message ? { author_warning: message } : {}) });
     }));
 
     return router;

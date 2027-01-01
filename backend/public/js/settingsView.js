@@ -1,5 +1,7 @@
 import { state } from './state.js';
 import { loadDashboardData } from './dashboardView.js';
+import { saveNote } from './api.js';
+import { announce } from './a11y.js';
 
 function escapeHtml(str) {
     if (!str) return '';
@@ -63,7 +65,7 @@ export function wireSettingsView() {
                 const row = document.createElement('div');
                 row.style.cssText = 'display:flex;align-items:center;gap:8px;';
                 row.setAttribute('data-tip', tip);
-                row.innerHTML = `<label style="flex:1;font-size:0.85rem;">${label}</label><input data-cfg="${key}" type="${type}" value="${escapeHtml(display)}" style="flex:1;padding:4px;border:1px solid var(--border);border-radius:var(--radius);max-width:180px;">`;
+                row.innerHTML = `<label for="config-${key}" style="flex:1;font-size:0.85rem;">${label}</label><input id="config-${key}" data-cfg="${key}" type="${type}" value="${escapeHtml(display)}" style="flex:1;padding:4px;border:1px solid var(--control-border);border-radius:var(--radius);max-width:180px;">`;
                 list.appendChild(row);
             }
         } catch (e) {
@@ -94,7 +96,7 @@ export function wireSettingsView() {
 
         const contextText = noteContext(n);
         const contextHtml = hasNav
-            ? `<span data-note-nav='${escapeHtml(navData)}' role="button" tabindex="0" style="cursor:pointer;color:var(--primary);text-decoration:underline;" title="Open details">${escapeHtml(contextText)}</span>`
+            ? `<button type="button" data-note-nav='${escapeHtml(navData)}' style="padding:0;border:none;background:none;font:inherit;text-align:start;cursor:pointer;color:var(--primary);text-decoration:underline;" title="Open details">${escapeHtml(contextText)}</button>`
             : `<span>${escapeHtml(contextText)}</span>`;
 
         return `
@@ -102,8 +104,8 @@ export function wireSettingsView() {
                 <small class="text-muted">${new Date(n.created_at).toLocaleString()} · ${contextHtml}</small>
                 <div class="note-content" style="margin-top:2px;font-size:0.85rem;white-space:pre-wrap;">${escapeHtml(n.text)}</div>
                 <div style="margin-top:4px;display:flex;gap:6px;">
-                    <button type="button" data-note-edit="${n.id}" class="btn btn-outline btn-sm" style="font-size:0.7rem;">Edit</button>
-                    <button type="button" data-note-delete="${n.id}" class="btn btn-outline btn-sm" style="font-size:0.7rem;color:var(--alert-crimson);">Delete</button>
+                    <button type="button" data-note-edit="${n.id}" aria-label="Edit note: ${escapeHtml(n.text.slice(0, 60))}" class="btn btn-outline btn-sm" style="font-size:0.7rem;">Edit</button>
+                    <button type="button" data-note-delete="${n.id}" aria-label="Delete note: ${escapeHtml(n.text.slice(0, 60))}" class="btn btn-outline btn-sm" style="font-size:0.7rem;color:var(--danger);">Delete</button>
                 </div>
             </div>
         `;
@@ -129,6 +131,7 @@ export function wireSettingsView() {
             const qs = cid ? `?editionId=${cid}` : '';
             const edRes = await fetch(`/api/analytics/notes${qs}`);
             const allNotes = edRes.ok ? await edRes.json() : [];
+            const hidden = edRes.status === 403 && '<span class="text-muted">Only chairs can see notes.</span>';
 
             // Edition notes exclude series-level notes to prevent duplicates
             const editionNotes = allNotes.filter(n => !n.conference_id);
@@ -136,17 +139,22 @@ export function wireSettingsView() {
             if (list) {
                 list.innerHTML = confNotes.length
                     ? confNotes.map(renderNote).join('')
-                    : '<span class="text-muted">No conference notes yet.</span>';
+                    : hidden || '<span class="text-muted">No conference notes yet.</span>';
             }
             if (editionList) {
                 editionList.innerHTML = editionNotes.length
                     ? editionNotes.map(renderNote).join('')
-                    : '<span class="text-muted">No edition notes yet.</span>';
+                    : hidden || '<span class="text-muted">No edition notes yet.</span>';
             }
         } catch (e) {
             if (list) list.innerHTML = `<span class="text-danger">${escapeHtml(e.message)}</span>`;
             if (editionList) editionList.innerHTML = `<span class="text-danger">${escapeHtml(e.message)}</span>`;
         }
+    }
+
+    async function changeNotes(path, options) {
+        const res = await fetch(`/api/analytics/notes${path}`, options).catch(() => null);
+        if (!res?.ok) window.alert('The notes could not be changed. Try again.');
     }
 
     function closeSettingsDrawerHelper() {
@@ -168,7 +176,7 @@ export function wireSettingsView() {
             const newText = prompt('Edit note:', current);
             if (newText === null || !newText.trim()) return;
             (async () => {
-                await fetch(`/api/analytics/notes/${id}`, {
+                await changeNotes(`/${id}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text: newText.trim() })
@@ -185,7 +193,7 @@ export function wireSettingsView() {
             if (!confirm('Delete this note? This cannot be undone.')) return;
             const id = delBtn.getAttribute('data-note-delete');
             (async () => {
-                await fetch(`/api/analytics/notes/${id}`, { method: 'DELETE' });
+                await changeNotes(`/${id}`, { method: 'DELETE' });
                 await loadConferenceNotes();
             })();
             return;
@@ -303,11 +311,11 @@ export function wireSettingsView() {
                 row.setAttribute('data-tip', tip);
                 row.innerHTML = `
                     <label class="toggle" style="margin-right:4px;">
-                        <input type="checkbox" data-enabled="${r.key}" ${r.enabled ? 'checked' : ''} ${canManage ? '' : 'disabled'}>
+                        <input type="checkbox" aria-label="Enable: ${escapeHtml(r.label || r.name || r.key)}" data-enabled="${r.key}" ${r.enabled ? 'checked' : ''} ${canManage ? '' : 'disabled'}>
                         <span class="toggle-slider"></span>
                     </label>
-                    <label style="flex:1;">${escapeHtml(r.label || r.name || r.key)}</label>
-                    <input type="number" min="${r.min}" max="${r.max}" step="${r.step}" value="${r.value}" data-key="${r.key}" ${canManage ? '' : 'disabled'} style="width:80px;padding:4px;border:1px solid var(--border);border-radius:var(--radius);">
+                    <label for="threshold-${r.key}" style="flex:1;">${escapeHtml(r.label || r.name || r.key)}</label>
+                    <input type="number" id="threshold-${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${r.value}" data-key="${r.key}" ${canManage ? '' : 'disabled'} style="width:80px;padding:4px;border:1px solid var(--control-border);border-radius:var(--radius);">
                 `;
                 list.appendChild(row);
             }
@@ -366,10 +374,11 @@ export function wireSettingsView() {
         if (res.ok) {
             const btn = document.getElementById('save-thresholds');
             const orig = btn.innerHTML;
-            btn.innerHTML = '<i class="ph ph-check"></i> Saved!';
+            btn.innerHTML = '<i class="ph ph-check" aria-hidden="true"></i> Saved!';
             setTimeout(() => { btn.innerHTML = orig; }, 1500);
             await loadThresholds();
             await loadDashboardData();
+            announce('Alert rules saved.');
         } else {
             const body = await res.json().catch(() => ({}));
             window.alert(body.error || 'Unable to save alert rules');
@@ -404,8 +413,11 @@ export function wireSettingsView() {
         if (res.ok) {
             const btn = document.getElementById('save-config');
             const orig = btn.innerHTML;
-            btn.innerHTML = '<i class="ph ph-check"></i> Saved!';
+            btn.innerHTML = '<i class="ph ph-check" aria-hidden="true"></i> Saved!';
             setTimeout(() => { btn.innerHTML = orig; }, 1500);
+            announce('Configuration saved.');
+        } else {
+            window.alert('The configuration could not be saved. Try again.');
         }
     });
 
@@ -418,11 +430,7 @@ export function wireSettingsView() {
         if (!cid && state.loadedConferences && state.loadedConferences.length > 0) {
             cid = state.loadedConferences[0].id;
         }
-        await fetch('/api/analytics/notes', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, conferenceId: cid, editionId: cid })
-        });
+        if (!await saveNote({ text, conferenceId: cid, editionId: cid })) return;
         if (confNoteInput) confNoteInput.value = '';
         await loadConferenceNotes();
     };
@@ -446,11 +454,7 @@ export function wireSettingsView() {
         if (!cid && state.loadedConferences && state.loadedConferences.length > 0) {
             cid = state.loadedConferences[0].id;
         }
-        await fetch('/api/analytics/notes', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, editionNoteId: cid, editionId: cid })
-        });
+        if (!await saveNote({ text, editionNoteId: cid, editionId: cid })) return;
         if (edNoteInput) edNoteInput.value = '';
         await loadConferenceNotes();
     };
@@ -472,7 +476,7 @@ export function wireSettingsView() {
             cid = state.loadedConferences[0].id;
         }
         if (!cid || !confirm('Delete all conference notes for this conference series? This cannot be undone.')) return;
-        await fetch(`/api/analytics/notes/conference/${cid}`, { method: 'DELETE' });
+        await changeNotes(`/conference/${cid}`, { method: 'DELETE' });
         await loadConferenceNotes();
     });
 
@@ -483,7 +487,7 @@ export function wireSettingsView() {
             cid = state.loadedConferences[0].id;
         }
         if (!cid || !confirm('Delete all notes for this edition? This cannot be undone.')) return;
-        await fetch(`/api/analytics/notes?editionId=${cid}`, { method: 'DELETE' });
+        await changeNotes(`?editionId=${cid}`, { method: 'DELETE' });
         await loadConferenceNotes();
     });
 

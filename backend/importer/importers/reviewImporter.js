@@ -13,22 +13,25 @@ async function importReviewsForSheet(workbook, sheetName, edition, isSuperseded 
     if (!sheet) return;
     const paperMap = context.paperMap ?? await paperRepository.getIdMap(edition.id);
     const participantMap = context.participantMap ?? await participantRepository.getParticipantIdMap(edition.id);
-    const participantFor = memberLookup(sheet, context, 3, []);
+    const members = memberLookup(sheet, context, 3, []);
     const headers = getHeaderMap(sheet);
     const reviewerColumn = !headers['subreviewer person #'] && !headers['subreviewer #'] && headers['reviewer person #'];
     let imported = 0;
+    let populated = 0;
     let skipped = 0;
     const dtos = [];
 
     for (let i = 2; i <= sheet.rowCount; i++) {
         const row = sheet.getRow(i);
+        if (!row.hasValues) continue;
+        populated++;
         const dto = mapReview(row);
         if (!dto.externalSubmissionId || !dto.externalPersonId) {
             skipped++;
             continue;
         }
         dto.paperId = paperMap[dto.externalSubmissionId];
-        dto.participantId = participantFor(dto.externalPersonId);
+        dto.participantId = members.participantFor(dto.externalPersonId, row);
         if (!dto.paperId || !dto.participantId) {
             skipped++;
             continue;
@@ -90,13 +93,15 @@ async function importReviewsForSheet(workbook, sheetName, edition, isSuperseded 
         imported += results.length;
     }
     console.log(`Imported reviews: ${imported}, skipped: ${skipped}`);
+    return { [isSuperseded ? 'supersededReviews' : 'reviews']: { rows: populated, stored: imported, skipped, ...members.mismatches() } };
 }
 
 async function importReviews(edition, context = {}) {
     const workbook = await readWorkbook();
-    await importReviewsForSheet(workbook, "Reviews", edition, false, context);
-    await importReviewsForSheet(workbook, "Superseded reviews", edition, true, context);
+    const current = await importReviewsForSheet(workbook, "Reviews", edition, false, context);
+    const superseded = await importReviewsForSheet(workbook, "Superseded reviews", edition, true, context);
     console.log("Review imported successfully.\n");
+    return { ...current, ...superseded };
 }
 
 module.exports = importReviews;

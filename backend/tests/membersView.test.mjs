@@ -145,3 +145,55 @@ test('promoting a member to chair displays the activation code they need', async
     assert.match(elements.get('members-status').textContent, new RegExp(code));
     assert.match(elements.get('members-status').textContent, /separate trusted channel/);
 });
+
+test('reopening Members keeps the chosen conference and names it on each invitation', async () => {
+    const requests = [];
+    const elements = setup(async url => {
+        requests.push(url);
+        if (url === '/api/conference-access') return response([
+            { id: 1, name: 'First', role: 'lead_chair' }, { id: 2, name: 'Second', role: 'lead_chair' }
+        ]);
+        if (url.endsWith('/2/invitations')) return response([
+            { id: 'invitation-9', email: 'chair@example.test', role: 'chair', expires_at: '2027-01-01T00:00:00.000Z' }
+        ]);
+        return response([]);
+    });
+    const picker = elements.get('members-conference');
+    let selected = '';
+    Object.defineProperty(picker, 'value', {
+        get: () => selected,
+        set(value) {
+            selected = String(value);
+            picker.selectedOptions = picker.children.filter(option => String(option.value) === selected);
+        }
+    });
+    await elements.get('members-btn').click();
+    picker.value = 2;
+    await elements.get('members-btn').click();
+    await flush();
+
+    assert.equal(picker.value, '2');
+    assert.equal(requests.filter(url => url.endsWith('/members')).at(-1), '/api/conference-access/2/members');
+    assert.match(elements.get('members-pending-list').children[0].children[0], /^chair@example\.test · Chair of Second · /);
+});
+
+test('a refused invitation reloads the list and keeps the reason visible', async () => {
+    let offered = true;
+    const elements = setup(async (url, options = {}) => {
+        if (options.method === 'POST') {
+            offered = false;
+            return { status: 409, ok: false, json: async () => ({ error: 'Ask the chair for a new one.' }) };
+        }
+        if (url === '/api/conference-access/invitations') return response(offered
+            ? [{ id: 'invitation-7', conference_name: 'Other', role: 'viewer' }] : []);
+        return response([]);
+    });
+    await elements.get('members-btn').click();
+    await flush();
+    const row = elements.get('members-incoming-list').children[0];
+    assert.equal(row.children[0], 'Other · Viewer · Imported conference');
+    await row.children[2].click();
+    assert.equal(elements.get('members-incoming-list').children.length, 0);
+    assert.equal(elements.get('members-incoming').hidden, false);
+    assert.equal(elements.get('members-incoming-status').textContent, 'Ask the chair for a new one.');
+});

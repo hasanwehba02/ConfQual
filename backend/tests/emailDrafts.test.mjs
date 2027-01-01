@@ -8,6 +8,12 @@ const coiCtx = {
   conferenceLabel: "CONF '26",
 };
 
+test('a conflict draft about a written review does not call it an assignment', () => {
+  const d = buildEmailDraft('coi', { recipientName: 'X Y', paperId: 2, reviewed: true });
+  assert.match(d.body, /you reviewed Paper #2/);
+  assert.doesNotMatch(d.subject + d.body, /assign/i);
+});
+
 test('coi draft fills subject, to, and body', () => {
   const d = buildEmailDraft('coi', coiCtx);
   assert.equal(d.to, 'ada@example.com');

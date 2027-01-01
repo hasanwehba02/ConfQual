@@ -6,10 +6,11 @@ const assignmentRepository = require("../../repositories/assignmentRepository");
 
 async function importAssignmentsForSheet(sheet, edition, context = {}) {
     if (!sheet) return;
-    const { imported, skipped } = await importPaperParticipantRows(
+    const { counts } = await importPaperParticipantRows(
         sheet, edition.id, context, mapAssignment, assignmentRepository.bulkCreateAssignments, 1, []
     );
-    console.log(`Imported assignments: ${imported}, skipped: ${skipped}`);
+    console.log(`Imported assignments: ${counts.stored}, skipped: ${counts.skipped}`);
+    return { assignments: counts };
 }
 
 async function importAssignments(edition, context = {}) {
@@ -20,11 +21,11 @@ async function importAssignments(edition, context = {}) {
     ];
     const sheet = findWorksheet(workbook, candidateSheets);
     if (sheet) {
-        await importAssignmentsForSheet(sheet, edition, context);
+        const counts = await importAssignmentsForSheet(sheet, edition, context);
         console.log('Assignments imported successfully.\n');
-    } else {
-        console.log("No assignments sheet found. Skipping.\n");
+        return counts;
     }
+    console.log("No assignments sheet found. Skipping.\n");
 }
 
 module.exports = importAssignments;
