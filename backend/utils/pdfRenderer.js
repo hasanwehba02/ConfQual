@@ -1,4 +1,5 @@
 const puppeteer = require('puppeteer');
+const { createSlots } = require('./slots');
 const fs = require('fs');
 const path = require('path');
 
@@ -58,7 +59,11 @@ async function getBrowser() {
     return browser;
 }
 
-async function renderPdf(html) {
+// Every render opens a page in Chromium, which takes a lot of memory.
+const inSlot = createSlots({ limit: 2, waiting: 10 });
+const renderPdf = html => inSlot(() => renderPage(html));
+
+async function renderPage(html) {
     const browser = await getBrowser();
     const page = await browser.newPage();
     let timeoutId;

@@ -31,6 +31,9 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- Signing in and creating an account are two sides of one switch.
+- Pages open faster: the dashboard waits for far fewer database round trips, and page files are kept by the browser until the next release.
+- Uploads, PDF reports and reminder emails have limits, so one account or conference cannot slow down the others.
 - The request limit now counts each sign-in instead of each network address, so many people at one university can work at the same time.
 - The dashboard, alerts and other analytics load several times faster when the database is on another server, and pages are about seven times smaller to download.
 - During discussion, reviewers can read the other reviewers' scores and comments, once their own review is submitted.
@@ -45,6 +48,8 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Fixed
 
+- With hidden names turned on, reviewer names no longer appear in conflict alerts and expertise mismatches, and a request can no longer switch the setting off for itself.
+- An import can no longer be mixed into the analytics of a conference run in ConfQual.
 - The header shows the name of a conference that has no short name, instead of only its year.
 - The dashboard no longer hangs right after an import into a database that already holds other conferences.
 - PDF reports work again in the read-only container with current Chromium versions.

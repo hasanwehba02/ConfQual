@@ -46,7 +46,7 @@ function createConferenceAccessRouter(requirePrivilegedMfa) {
         req.workspaceRole = 'admin';
         return requirePrivilegedMfa(req, res, next);
     }, asyncHandler(async (req, _res, next) => {
-        if (/^\/(drafts|native-chair)\//.test(req.path)) await recordChairAddress(req.params.draftId, req.user.sub, verifiedEmail(req.authUser));
+        if (/^\/(drafts|native-chair)\//i.test(req.path)) await recordChairAddress(req.params.draftId, req.user.sub, verifiedEmail(req.authUser));
         next();
     })];
 

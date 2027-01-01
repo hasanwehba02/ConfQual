@@ -8,8 +8,11 @@ const { trackTemplates, evaluateTrackPolicy } = require('../services/trackPolicy
 const { pdfNamesAuthor } = require('../utils/pdfAuthor');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { emailPattern, uuid } = require('../utils/patterns');
+const { paperUploads } = require('../utils/slots');
 const { readPublishedTrack } = require('../services/conferenceDraft');
 
+// Every version is kept, so the number of them needs an end.
+const MAX_FILES = 50;
 const upload = multer({
     storage: multer.memoryStorage(),
     preservePath: true,
@@ -213,6 +216,8 @@ function createNativeSubmissionRouter() {
                 throw new ValidationError('A PDF is required for Research Papers.');
             }
             if (request.file) {
+                const { rows: [{ files }] } = await client.query('SELECT count(*)::int AS files FROM native_submission_file WHERE submission_id = $1', [submission.id]);
+                if (files >= MAX_FILES) throw new AppError(`A paper can have at most ${MAX_FILES} uploaded PDF versions. You can still change its text.`, 409);
                 const { rows: [file] } = await client.query(`INSERT INTO native_submission_file
                     (submission_id, content) VALUES ($1, $2) RETURNING id`, [submission.id, request.file.buffer]);
                 fileId = file.id;
@@ -235,8 +240,8 @@ function createNativeSubmissionRouter() {
         res.status(result.created ? 201 : 200).json({ ...result.receipt, access: 'owner', pdf_names_author: pdfNamesYou });
     }
 
-    router.post(submissionPath, upload, asyncHandler((req, res) => mutate(req, res, 'create')));
-    router.put(itemPath, upload, asyncHandler((req, res) => mutate(req, res, 'edit')));
+    router.post(submissionPath, paperUploads, upload, asyncHandler((req, res) => mutate(req, res, 'create')));
+    router.put(itemPath, paperUploads, upload, asyncHandler((req, res) => mutate(req, res, 'edit')));
     router.post(`${itemPath}/withdraw`, asyncHandler((req, res) => mutate(req, res, 'withdraw')));
 
     router.get(`${itemPath}/revisions/:version/file`, asyncHandler(async (req, res) => {

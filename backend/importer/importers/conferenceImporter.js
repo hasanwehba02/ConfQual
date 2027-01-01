@@ -60,6 +60,9 @@ async function importConference(meta = {}) {
         conferenceId: series.id,
         year: year
     });
+    if (edition.native_draft_id && !meta.fromConference) {
+        throw new ImportFormatError('This edition shows a conference run in ConfQual. Use another name or year for the import.');
+    }
 
     console.log('Conference imported');
 

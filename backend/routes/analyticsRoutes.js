@@ -12,6 +12,7 @@ const { createSample, removeSample } = require('../services/sampleConference');
 const router = express.Router();
 
 const uploadWorkbook = require('../middleware/workbookUpload');
+const { createSlots } = require('../utils/slots');
 
 router.post("/preview-import", requireRole('admin', 'chair'), uploadWorkbook, importController.previewUpload);
 router.post("/import-mappings", requireRole('admin', 'chair'), uploadWorkbook, importController.saveImportMapping);
@@ -23,9 +24,12 @@ router.post("/log", (_req, res) => res.sendStatus(200));
 // Everything below can read an edition.
 router.use(hideNativeEditions, db.withRememberedReads);
 
+// It imports two workbooks, so one is made at a time.
+const sampleSlot = createSlots({ limit: 1, waiting: 5 });
+
 // Creates or resets the caller's own sample conference, in a workspace of its own.
 router.post('/sample-conference', requireRole('admin', 'chair'), asyncHandler(async (req, res) => {
-    await createSample(req.user.sub);
+    await sampleSlot(() => createSample(req.user.sub));
     res.status(201).json({ created: true });
 }));
 router.delete('/sample-conference', requireRole('admin', 'chair'), asyncHandler(async (req, res) => {

@@ -10,6 +10,8 @@ const { validPdf } = require('./nativeSubmissionRoutes');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { uuid } = require('../utils/patterns');
 
+const { paperUploads } = require('../utils/slots');
+
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 100, parts: 2 }
@@ -63,7 +65,7 @@ function createNativeOperationsRouter({ requireCreatorMfa }) {
     }));
     router.get('/native-camera-ready/:draftId/:submissionId/:version', verifiedRoute, asyncHandler((req, res) =>
         withMember(req, (client, draftId) => sendFile(client, res, req, ownSql, [draftId, req.user.sub]))));
-    router.post('/native-camera-ready/:draftId/:submissionId', verifiedRoute, upload, asyncHandler(async (req, res) => {
+    router.post('/native-camera-ready/:draftId/:submissionId', verifiedRoute, paperUploads, upload, asyncHandler(async (req, res) => {
         const { submissionId } = req.params;
         if (!uuid.test(submissionId)) throw new NotFoundError('Accepted paper not found');
         if (!/^\d{1,9}$/.test(req.body?.version ?? '')) throw new ValidationError('Provide the current camera-ready version.');
@@ -74,6 +76,7 @@ function createNativeOperationsRouter({ requireCreatorMfa }) {
             if (!rowCount) throw new NotFoundError('Accepted paper not found');
             const { rows: [current] } = await client.query('SELECT COALESCE(max(version), 0) AS version FROM native_camera_ready WHERE submission_id = $1', [submissionId]);
             if (current.version !== Number(req.body.version)) throw new AppError('A newer version was uploaded. Reload before uploading again.', 409);
+            if (current.version >= 50) throw new AppError('A paper can have at most 50 final versions.', 409);
             const { rows: [saved] } = await client.query(`INSERT INTO native_camera_ready (submission_id, version, content, uploaded_by)
                 VALUES ($1, $2, $3, $4) RETURNING version, uploaded_at`, [submissionId, current.version + 1, req.file.buffer, req.user.sub]);
             return saved;

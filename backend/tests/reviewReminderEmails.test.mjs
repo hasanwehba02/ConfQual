@@ -102,6 +102,9 @@ test('chairs preview and send reminder emails, and each reviewer gets them once'
 
     // A new deadline allows new emails. Nothing is sent for a review that is no longer due.
     await due('6 days');
+    assert.deepEqual((await post()).body, { queued: 0 }, 'not right after the last email');
+    const age = () => db.query("UPDATE native_review_reminder_email SET created_at = created_at - INTERVAL '21 hours' WHERE draft_id = $1", [draft]);
+    await age();
     assert.equal((await call(url)).body.daysBefore, 7, 'moving the deadline keeps the plan');
     await plan(null);
     assert.deepEqual((await post()).body, { queued: 1 });

@@ -134,6 +134,8 @@ function maskNames(rows, settings, idKey = 'id') {
                 if ('reviewer_name' in newRow) newRow.reviewer_name = `${newRow.first_name} ${newRow.last_name}`;
                 if ('reviewer_email' in newRow) newRow.reviewer_email = newRow.email;
             }
+            if ('reviewer_first_name' in newRow) newRow.reviewer_first_name = newRow.first_name;
+            if ('reviewer_last_name' in newRow) newRow.reviewer_last_name = newRow.last_name;
         } else {
             if (newRow.first_name) newRow.first_name = shortenSubName(newRow.first_name);
             if (newRow.last_name) newRow.last_name = shortenSubName(newRow.last_name);

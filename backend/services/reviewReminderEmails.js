@@ -7,6 +7,8 @@ const { renderNotification } = require('./notificationTemplates');
 // shortcut: a fixed share of Brevo's 300 free emails a day, raise it with a paid plan. The rest is
 // left for sign-in email from the same account.
 const DAILY_LIMIT = 250;
+// One conference cannot use up the share of the others.
+const CONFERENCE_LIMIT = 150;
 const MAX_ATTEMPTS = 8;
 
 // Reviews that are still missing and can still be sent in.
@@ -19,6 +21,10 @@ const isMissing = `a.revoked_at IS NULL AND submitted.version IS NULL AND due.de
     AND (SELECT status FROM native_submission_revision WHERE submission_id = s.id ORDER BY version DESC LIMIT 1) = 'submitted'`;
 const reviewerMayReview = `NOT ${conflictSql('s', 'p.reviewer_id', 'i.email')}`;
 const notArchived = alias => `NOT EXISTS (SELECT 1 FROM native_conference_archive z WHERE z.draft_id = ${alias}.draft_id AND z.reopened_at IS NULL)`;
+
+// Moving a deadline allows a new email, but not right after the last one.
+const notJustSent = automatic => `NOT EXISTS (SELECT 1 FROM native_review_reminder_email sent WHERE sent.appointment_id = p.id AND sent.automatic = ${automatic}
+    AND sent.status IN ('waiting', 'sending', 'sent', 'unclear') AND sent.created_at > clock_timestamp() - INTERVAL '20 hours')`;
 
 function renderReminder({ name, year, reviews, deadline }, url) {
     return renderNotification('review_reminder', {
@@ -52,7 +58,7 @@ async function queueReminders(client, draftId, track, actorId, actorEmail, appoi
     const { rowCount } = await client.query(`INSERT INTO native_review_reminder_email (draft_id, appointment_id, deadline, automatic, requested_by)
         SELECT DISTINCT a.draft_id, p.id, due.deadline, false, $2::uuid FROM ${missingReviews}
         WHERE a.draft_id = $1 AND a.track = $4 AND p.id = ANY ($5::uuid[]) AND ${isMissing}
-            AND NOT ${conflictSql('s')} AND ${reviewerMayReview}
+            AND NOT ${conflictSql('s')} AND ${reviewerMayReview} AND ${notJustSent(false)}
         ON CONFLICT DO NOTHING`, [draftId, actorId, actorEmail, track, appointments]);
     return rowCount;
 }
@@ -63,7 +69,7 @@ async function queueAutomatic() {
         SELECT DISTINCT a.draft_id, p.id, due.deadline, true FROM ${missingReviews}
         JOIN conference_draft d ON d.id = a.draft_id
         JOIN workspace_member lead ON lead.workspace_id = d.workspace_id AND lead.user_id = d.lead_user_id AND lead.role = 'admin'
-        WHERE track_deadline.email_days_before IS NOT NULL AND ${isMissing} AND ${notArchived('a')}
+        WHERE track_deadline.email_days_before IS NOT NULL AND ${isMissing} AND ${notArchived('a')} AND ${notJustSent(true)}
             AND due.deadline <= clock_timestamp() + track_deadline.email_days_before * INTERVAL '1 day'
         ON CONFLICT DO NOTHING`);
 }
@@ -73,8 +79,9 @@ async function sendNext(send, settings) {
     const { rows: [job] } = await db.query(`UPDATE native_review_reminder_email SET status = 'sending', attempts = attempts + 1, tried_at = clock_timestamp()
         WHERE id = (SELECT e.id FROM native_review_reminder_email e WHERE e.status = 'waiting' AND e.next_attempt_at <= clock_timestamp() AND ${notArchived('e')}
             AND (SELECT count(*) FROM native_review_reminder_email WHERE status IN ('sending', 'sent', 'unclear') AND tried_at > clock_timestamp() - INTERVAL '1 day') < $1
+            AND (SELECT count(*) FROM native_review_reminder_email own WHERE own.draft_id = e.draft_id AND own.status IN ('sending', 'sent', 'unclear') AND own.tried_at > clock_timestamp() - INTERVAL '1 day') < $2
             ORDER BY e.next_attempt_at, e.id LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING id, attempts`, [DAILY_LIMIT]);
+        RETURNING id, attempts`, [DAILY_LIMIT, CONFERENCE_LIMIT]);
     if (!job) return false;
     // A submitted, withdrawn or reassigned review and a moved deadline drop out here.
     const { rows: [current] } = await db.query(`SELECT i.email, c.name, c.year, due.deadline, count(*)::int AS reviews

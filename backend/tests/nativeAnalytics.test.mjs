@@ -163,7 +163,7 @@ test('who can read the analytics of a conference run here', { skip }, async t =>
         const { id } = await one("INSERT INTO conference_series (workspace_id, name) VALUES ($1, 'Free') RETURNING id", [f.workspace]);
         await db.query('INSERT INTO edition (workspace_id, conference_id, year) VALUES ($1, $2, 2028)', [f.workspace, id]);
         const refused = await f.call('lead', `/drafts/${taken}/analytics`, {});
-        assert.match(refused.body.error, /already has another edition/);
+        assert.match(refused.body.error, /already show an imported edition/);
     });
 
     await t.test('deleting it or emptying the workspace leaves the conference alone', async () => {
