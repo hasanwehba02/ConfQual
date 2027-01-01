@@ -28,7 +28,12 @@
 
     <main id="login-view" class="auth-card" hidden>
         <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
-        <h1>Sign in</h1>
+        <div class="auth-switch" role="tablist" aria-label="Sign in or create an account">
+            <button id="login-tab" type="button" role="tab" aria-controls="login-panel" aria-selected="true">Sign in</button>
+            <button id="signup-tab" type="button" role="tab" aria-controls="signup-panel" aria-selected="false" tabindex="-1">Sign up</button>
+        </div>
+        <h1 id="login-title">Sign in</h1>
+        <section id="login-panel" role="tabpanel" aria-labelledby="login-tab">
         <p class="text-muted">Use your invited conference account.</p>
         <form id="login-form" class="auth-form" method="post">
             <label>Email
@@ -40,7 +45,9 @@
             <p id="login-message" class="auth-error" role="alert"></p>
             <button type="submit" class="btn btn-primary w-full" disabled>Sign in</button>
         </form>
-        <h2 class="mt-4">Create an account</h2>
+        <p class="mt-4"><a href="/forgot-password.html">Forgot your password?</a></p>
+        </section>
+        <section id="signup-panel" role="tabpanel" aria-labelledby="signup-tab" hidden>
         <p class="text-muted">Registration creates a sign-in identity. A chair must still invite you to a conference.</p>
         <form id="signup-form" class="auth-form" method="post">
             <label>Email
@@ -55,9 +62,9 @@
             <details class="policy-text"><summary>Read the AI-use policy</summary><ul data-ai-policy></ul></details>
             <label class="checkbox-label"><input type="checkbox" name="aiPolicy" required> I have read and accept the AI-use policy</label>
             <p id="signup-message" class="text-muted" role="status" aria-live="polite"></p>
-            <button type="submit" class="btn btn-outline w-full">Create account</button>
+            <button type="submit" class="btn btn-primary w-full">Create account</button>
         </form>
-        <p class="mt-4"><a href="/forgot-password.html">Forgot your password?</a></p>
+        </section>
     </main>
 
     <main id="mfa-view" class="auth-card" hidden>
