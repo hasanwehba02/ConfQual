@@ -170,4 +170,54 @@ test('import continuation requires explicit verified claims and confirmation wit
     await db.query('UPDATE paper SET is_deleted=true WHERE id=$1', [paperIds[0]]);
     assert.equal((await request(chairSubmission, 'lead')).status, 404);
     assert.equal((await db.query('SELECT id FROM native_import_continuation WHERE id=$1', [pending.id])).rowCount, 1);
+
+    // An imported conference can be set up under its own name, for the year of the import only.
+    const publishAs = async (name, year) => {
+        const { rows: [created] } = await db.query(`INSERT INTO conference_draft (id,workspace_id,lead_user_id,name,year)
+            VALUES ($1,$2,$3,$4,$5) RETURNING id`, [randomUUID(), workspace, actors.lead, name, year]);
+        for (const [track, days] of [['research', 1], ['demos', 2]]) {
+            await db.query(`INSERT INTO draft_track_policy (draft_id, track,version,deadline,time_zone,template)
+                VALUES ($1,$2,1,clock_timestamp() + $3 * INTERVAL '1 day','UTC',$4)`, [created.id, track, days, policyModule.trackTemplates[track]]);
+        }
+        const response = await request(`/drafts/${created.id}/publication`, 'lead', 'POST', { researchVersion: 1, demosVersion: 1 });
+        return { id: created.id, status: response.status };
+    };
+    assert.equal((await publishAs('Synthetic source', 2031)).status, 409);
+    const same = await publishAs('synthetic Source', 2030);
+    assert.equal(same.status, 201);
+
+    // Nominating everybody takes each paper with exactly one corresponding author, and no others.
+    const addPaper = async (externalId, people) => {
+        const { rows: [paper] } = await db.query(`INSERT INTO paper (workspace_id,edition_id,external_submission_id,title)
+            VALUES ($1,$2,$3,'Synthetic imported paper') RETURNING id`, [workspace, edition.id, externalId]);
+        for (const person of people) await db.query(`INSERT INTO paper_author_new (workspace_id,paper_id,participant_id,is_corresponding)
+            VALUES ($1,$2,$3,true)`, [workspace, paper.id, person]);
+        return paper.id;
+    };
+    const other = await participant('outsider');
+    const ready = [await addPaper(41, [author]), await addPaper(42, [other])];
+    await addPaper(43, [author, other]);
+    await addPaper(44, []);
+    const conflicted = await addPaper(45, [author]);
+    await db.query('INSERT INTO conflict (workspace_id,paper_id,participant_id) VALUES ($1,$2,$3)', [workspace, conflicted, lead]);
+    const own45 = await addPaper(46, [lead]);
+    const allPath = `/drafts/${same.id}/import-continuations/all`;
+    const everybody = { editionId: edition.id, track: 'research' };
+    assert.equal((await request(allPath, 'lead', 'POST', everybody, { 'x-mfa': 'no' })).status, 403);
+    assert.equal((await request(allPath, 'outsider', 'POST', everybody)).status, 404);
+    assert.equal((await request(allPath, 'lead', 'POST', { ...everybody, track: 'other' })).status, 400);
+    const active = async () => (await db.query(`SELECT paper_id, nominated_email FROM native_import_continuation
+        WHERE draft_id = $1 AND status = 'nominated' ORDER BY paper_id`, [same.id])).rows;
+    const all = await request(allPath, 'lead', 'POST', everybody);
+    assert.equal(all.status, 200);
+    const { nominated } = await all.json();
+    const rows = await active();
+    assert.equal(rows.length, nominated);
+    for (const [index, address] of [email('author'), email('outsider')].entries()) {
+        assert.equal(rows.find(row => row.paper_id === ready[index]).nominated_email, address);
+    }
+    assert.ok(!rows.some(row => [conflicted, own45].includes(row.paper_id) || paperIds.includes(row.paper_id) && row.paper_id !== paperIds[1]));
+    assert.deepEqual(await (await request(allPath, 'lead', 'POST', everybody)).json(), { nominated: 0 });
+    await db.query("UPDATE native_import_continuation SET expires_at = clock_timestamp() - INTERVAL '1 second' WHERE draft_id = $1", [same.id]);
+    assert.deepEqual(await (await request(allPath, 'lead', 'POST', everybody)).json(), { nominated });
 });

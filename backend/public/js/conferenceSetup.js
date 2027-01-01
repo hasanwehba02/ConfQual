@@ -1,3 +1,5 @@
+import { state } from './state.js';
+
 const rehearsalReasons = {
     deadline_closed: 'Submission deadline reached',
     invitation_required: 'Invitation required',
@@ -290,14 +292,15 @@ export function wireConferenceSetup() {
             const paperList = readiness.querySelector('ul');
             const readinessPath = `/drafts/${draftId}/import-readiness`;
             const continuation = document.createElement('section');
-            continuation.innerHTML = '<h3>Continue imported submissions</h3><form class="auth-form"><label>Imported paper <select name="paperId" required></select></label><label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label><label>Corresponding author email <input name="email" type="email" maxlength="254" required></label><button class="btn btn-primary">Nominate verified author</button></form><p role="status"></p><ul></ul>';
+            continuation.innerHTML = '<h3>Continue imported submissions</h3><form class="auth-form"><label>Imported paper <select name="paperId" required></select></label><label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label><label>Corresponding author email <input name="email" type="email" maxlength="254" required></label><button class="btn btn-primary">Nominate verified author</button><button type="button" class="btn" data-nominate-all>Nominate all authors named in the import</button></form><p role="status"></p><ul></ul>';
             const continuationForm = continuation.querySelector('form');
             const continuationStatus = continuation.querySelector('p');
             const continuationList = continuation.querySelector('ul');
             const continuationPath = `/drafts/${draftId}/import-continuations`;
             const sourcePaper = continuationForm.elements.paperId;
             const nominate = continuationForm.querySelector('button');
-            nominate.disabled = true;
+            const nominateAll = continuationForm.querySelector('[data-nominate-all]');
+            nominate.disabled = nominateAll.disabled = true;
             let continued = new Map();
             let papers = [];
 
@@ -307,7 +310,7 @@ export function wireConferenceSetup() {
                 const open = papers.filter(paper => !continued.has(paper.paperId));
                 sourcePaper.replaceChildren(...open.map(paper =>
                     new window.Option(`${paper.sourceSubmissionId ?? paper.paperId} · ${paper.title}`, String(paper.paperId))));
-                nominate.disabled = !sourcePaper.value;
+                nominate.disabled = nominateAll.disabled = !sourcePaper.value;
                 paperList.replaceChildren(...papers.map(paper => {
                     const active = continued.get(paper.paperId);
                     const state = active ?? paper;
@@ -390,6 +393,20 @@ export function wireConferenceSetup() {
                     nominate.disabled = !sourcePaper.value;
                 }
             });
+            nominateAll.addEventListener('click', async () => {
+                const { track } = continuationForm.elements;
+                if (!window.confirm(`Nominate the corresponding author of every paper of ${edition.selectedOptions[0].textContent} for ${track.selectedOptions[0].textContent}? Each author sees it in ConfQual for seven days. Papers without exactly one corresponding author stay in the list.`)) return;
+                nominateAll.disabled = true;
+                try {
+                    const { nominated } = await send(`${continuationPath}/all`, signal, 'POST', { editionId: Number(edition.value), track: track.value });
+                    await loadContinuations();
+                    continuationStatus.textContent = `${nominated} ${nominated === 1 ? 'paper' : 'papers'} nominated. ConfQual sends no email: tell the authors to sign in with the address in the import.`;
+                } catch (error) {
+                    if (!signal.aborted) continuationStatus.textContent = error.message;
+                } finally {
+                    nominateAll.disabled = !sourcePaper.value;
+                }
+            });
             async function loadReadiness() {
                 papers = [];
                 readinessWarning.textContent = '';
@@ -426,6 +443,8 @@ export function wireConferenceSetup() {
                 const result = await send(readinessPath, signal);
                 edition.replaceChildren(...result.editions.map(item =>
                     new window.Option(`${item.name} (${item.year})`, String(item.id))));
+                const own = [...edition.options].find(option => option.text === draftSelect.selectedOptions[0]?.text);
+                if (own) own.selected = true;
                 if (result.editions.length) await loadReadiness();
                 else readinessStatus.textContent = 'No imported editions match this workspace and year.';
                 if (result.truncated) readinessStatus.textContent += ' Edition list limited to 100 matches.';
@@ -457,6 +476,13 @@ export function wireConferenceSetup() {
             draftSelect.replaceChildren(...drafts.map(item => new window.Option(`${item.name} (${item.year})`, item.id)));
             if (drafts.some(item => item.id === previous)) draftSelect.value = previous;
             createForm.hidden = createCard.hidden = !workspaces.length;
+            const source = state.loadedConferences?.find(item => item.id == state.activeConferenceId);
+            const isNew = source?.year && !drafts.some(item => item.year === Number(source.year) && item.name.toLowerCase() === source.conference_name.toLowerCase());
+            if (!createForm.dataset.dirty) {
+                createForm.elements.name.value = isNew ? source.conference_name : '';
+                createForm.elements.year.value = isNew ? source.year : '';
+            }
+            document.getElementById('conference-draft-source').hidden = !isNew;
             createCard.open = !drafts.length;
             draftLabel.hidden = !drafts.length;
             status.textContent = workspaces.length ? '' : 'Workspace administrator access is required.';

@@ -317,6 +317,7 @@ test('revoked chair access returns only through a new invitation', {
             'POST /drafts/:draftId/reviewer-invitations': { track: 'demos', email },
             'POST /drafts/:draftId/publication': { researchVersion: 1, demosVersion: 1 },
             'POST /drafts/:draftId/import-continuations': { editionId: imported.edition, paperId: imported.paper, track: 'research', email },
+            'POST /drafts/:draftId/import-continuations/all': { editionId: imported.edition, track: 'research' },
             'PUT /drafts/:draftId/tracks/:track': { version: 1, deadline: soon, timeZone: 'UTC' },
             'POST /drafts/:draftId/tracks/:track/deadline-extension': { currentDeadline: soon, deadline: later },
             'POST /native-chair/:draftId/decision-preview': { submissionIds: [paper] },

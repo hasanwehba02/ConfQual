@@ -640,7 +640,8 @@
 
         <main class="empty-state" id="empty-state">
             <h2 style="font-family: 'Roboto Mono', monospace;">Get started</h2>
-            <p>Open your submissions or reviews above, or import a conference dataset.</p>
+            <p id="start-text">Open your submissions or reviews above, or import a conference dataset.</p>
+            <button id="start-upload-btn" class="btn btn-primary mt-4" type="button" hidden>Upload your conference</button>
             <p id="sample-offer" hidden>No data at hand? Look around a made-up conference with 40 papers and its reviews.</p>
             <button id="sample-open-btn" class="btn btn-primary mt-4" type="button" hidden>Open the sample conference</button>
         </main>
@@ -1310,6 +1311,7 @@
         <details id="conference-create" class="settings-card" hidden>
         <summary class="settings-card-header">Create a draft edition <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
         <form id="conference-draft-form" hidden>
+            <p id="conference-draft-source" class="text-muted" hidden>Filled in from the conference you imported. Keep the name and year to continue its papers without importing again.</p>
             <label>Workspace <select name="workspaceId" required></select></label>
             <label>Conference name <input name="name" required maxlength="160"></label>
             <label>Edition year <input name="year" type="number" min="1900" max="9999" required></label>

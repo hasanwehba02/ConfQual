@@ -64,7 +64,7 @@ export function bindDraftCopyHandler() {
 
 function currentConferenceLabel() {
     const c = state.loadedConferences.find(x => x.id == state.activeConferenceId);
-    return c ? [c.short_name || c.name, c.year].filter(Boolean).join(" '") : '';
+    return c ? [c.short_name || c.conference_name, c.year].filter(Boolean).join(" '") : '';
 }
 
 window.openPaperModal = async function(externalId) {

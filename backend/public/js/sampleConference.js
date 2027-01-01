@@ -27,7 +27,7 @@ function askForSample() {
 }
 
 // Has to run before the first request for data.
-export function wireSampleConference({ canCreate }) {
+export function wireSampleConference({ canCreate, offer = canCreate }) {
     const banner = document.getElementById('sample-banner');
     const status = document.getElementById('sample-status');
     const open = document.getElementById('sample-open-btn');
@@ -36,8 +36,8 @@ export function wireSampleConference({ canCreate }) {
     const active = inSample();
     if (active) askForSample();
     banner.hidden = !active;
-    for (const button of start) button.hidden = active || !canCreate;
-    document.getElementById('sample-offer').hidden = active || !canCreate;
+    menu.hidden = active || !canCreate;
+    open.hidden = document.getElementById('sample-offer').hidden = active || !offer;
     document.getElementById('sample-reset-btn').hidden = !canCreate;
     if (active) for (const id of realData) document.getElementById(id).hidden = true;
 

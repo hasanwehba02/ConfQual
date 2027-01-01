@@ -308,10 +308,14 @@ Each application process handles one workbook at a time. Temporary files are kep
 
 ### 6.2 Continuing an Imported Edition
 
+Analytics need no conference setup: importing an export opens the dashboard directly. While a workspace has no conference setup and its administrator or chair has no chair or reviewer role elsewhere, the page starts with the upload alone, and the buttons for running a conference are under **More**. This only changes the page (`analyticsOnly` in the sign-in context), not what the person may do.
+
+The same import can become a conference later, without importing again. **Conference setup** is filled in with the name and year of the open edition. A conference may take the name of an imported one only if that one has an edition of the same year, which it then continues; otherwise publication is refused.
+
 An export holds no abstracts or PDFs, and an imported email address is not proof of an account. A lead chair continues an edition in a published conference of the same workspace:
 
 1. **Readiness** lists the imported papers and what each still lacks.
-2. The lead chair **nominates** a paper for a track with its corresponding author's email. The nomination lasts seven days.
+2. The lead chair **nominates** a paper for a track with its corresponding author's email. The nomination lasts seven days. One button nominates the author of every paper for which the import names exactly one corresponding author; papers with an unnamed conflict or a conflict of the lead chair are skipped.
 3. The author signs in with that verified address, submits a complete paper, and **claims** the nomination with it.
 4. The lead chair **confirms** the claim. Until then the paper is held: no new reviewer or subreviewer can be assigned to it.
 

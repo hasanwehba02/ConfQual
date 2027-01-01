@@ -48,6 +48,7 @@ async function getAuthContext(req, res, next) {
             email: req.authUser?.email || req.user.email || null,
             role: context.role,
             conferenceOnly: context.conferenceOnly,
+            analyticsOnly: await workspaceService.isAnalyticsOnly(context, req.user, req.authUser),
             supportOnly: context.supportOnly === true,
             supportAccess,
             accessUnavailable: context.accessUnavailable,

@@ -8,6 +8,8 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- People who only want analytics start with the upload and land on the dashboard. Nothing else has to be set up.
+- An imported conference can later be set up in ConfQual under its own name, without importing again, and all its authors can be nominated at once.
 - A warning to the author when the file properties of a PDF on a blind track seem to name someone.
 - Hints before a review is submitted, for example when it is very short. Chairs set the limits and see the same hints. They never block a review.
 - Reviewers can tell the chairs which AI tools they used for a review.
@@ -42,6 +44,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Fixed
 
+- The header shows the name of a conference that has no short name, instead of only its year.
 - The dashboard no longer hangs right after an import into a database that already holds other conferences.
 - PDF reports work again in the read-only container with current Chromium versions.
 - The warning about missing authors says that an imported edition must be deleted before importing again.

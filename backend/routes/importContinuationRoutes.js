@@ -81,6 +81,24 @@ async function lockRecord(client, req) {
     return record;
 }
 
+// Imported papers that can be nominated, one row for each corresponding author. Without a paper and
+// an address it reads the whole edition. Papers the lead chair has a conflict with are left out.
+async function nominationSources(client, req, draftId, editionId, { paperId = null, email = null } = {}) {
+    const { rows } = await client.query(`WITH source AS (
+        SELECT p.id AS paper_id, p.workspace_id, p.edition_id, e.year, p.external_submission_id,
+            person.id AS participant_id, p.title, lower(trim(r.email)) AS email, NULL::text[] AS source_conflicts
+        ${matchingAuthor}
+        JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id AND e.native_draft_id IS NULL
+        JOIN conference_publication pub ON pub.workspace_id = e.workspace_id AND pub.year = e.year
+        WHERE pub.draft_id = $1 AND p.edition_id = $2 AND ($3::int IS NULL OR p.id = $3) AND NOT COALESCE(p.is_deleted, false)
+            AND ($4::text IS NULL OR lower(trim(r.email)) = $4)
+        FOR SHARE OF p, e, a, person, r
+    ) SELECT *, ${importedUnidentified('source')} AS unidentified FROM source WHERE NOT ${importedAccountConflict('source', '$6')}
+        AND NOT EXISTS (SELECT 1 FROM ${ownAddresses('$1', '$6', '$5')} own WHERE ${importedConflict('source', 'own.address')})`,
+    [draftId, editionId, paperId, email, req.verifiedEmail, req.user.sub]);
+    return rows;
+}
+
 async function validNomination(client, record) {
     const { rowCount } = await client.query(`SELECT 1 FROM native_import_continuation c
         JOIN LATERAL (SELECT 1 ${matchingAuthor} WHERE ${currentNomination}
@@ -124,18 +142,7 @@ function createImportContinuationRouter({ requireCreatorMfa }) {
             throw new ValidationError('Select an imported paper and track and enter its corresponding author email.');
         }
         const result = await publishedDraft(req, async (client, draftId) => {
-            const { rows } = await client.query(`WITH source AS (
-                SELECT p.id AS paper_id, p.workspace_id, p.edition_id, e.year, p.external_submission_id,
-                    person.id AS participant_id, p.title, NULL::text[] AS source_conflicts
-                ${matchingAuthor}
-                JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id AND e.native_draft_id IS NULL
-                JOIN conference_publication pub ON pub.workspace_id = e.workspace_id AND pub.year = e.year
-                WHERE pub.draft_id = $1 AND p.edition_id = $2 AND p.id = $3 AND NOT COALESCE(p.is_deleted, false)
-                    AND lower(trim(r.email)) = $4
-                FOR SHARE OF p, e, a, person, r
-            ) SELECT *, ${importedUnidentified('source')} AS unidentified FROM source WHERE NOT ${importedAccountConflict('source', '$6')}
-                AND NOT EXISTS (SELECT 1 FROM ${ownAddresses('$1', '$6', '$5')} own WHERE ${importedConflict('source', 'own.address')})`,
-            [draftId, editionId, paperId, email, req.verifiedEmail, req.user.sub]);
+            const rows = await nominationSources(client, req, draftId, editionId, { paperId, email });
             if (rows.length !== 1) throw new NotFoundError(unavailable);
             const source = rows[0];
             if (source.unidentified) throw new AppError(unidentified, 409);
@@ -157,6 +164,40 @@ function createImportContinuationRouter({ requireCreatorMfa }) {
             return { status: 200, record: await chairRecord(client, req, existing.id) };
         });
         res.status(result.status).json(result.record);
+    }));
+
+    // Nominates the corresponding author of every paper the import names exactly one for. The others
+    // stay in the list, to be nominated one by one.
+    router.post(`${chairPath}/all`, ...chairAuth, asyncHandler(async (req, res) => {
+        const { editionId, track } = req.body ?? {};
+        if (!Number.isInteger(editionId) || editionId <= 0 || editionId > 2147483647 || !['research', 'demos'].includes(track)) {
+            throw new ValidationError('Select an imported edition and a track.');
+        }
+        const nominated = await publishedDraft(req, async (client, draftId) => {
+            const sources = (await nominationSources(client, req, draftId, editionId))
+                .filter(source => !source.unidentified);
+            const authors = new Map();
+            for (const source of sources) authors.set(source.paper_id, (authors.get(source.paper_id) ?? 0) + 1);
+            const ready = sources.filter(({ paper_id: id, email }) =>
+                authors.get(id) === 1 && email?.length <= 254 && emailPattern.test(email));
+            if (!ready.length) return 0;
+            const papers = ready.map(source => source.paper_id);
+            await client.query(`UPDATE native_import_continuation SET status = 'expired'
+                WHERE workspace_id = $1 AND paper_id = ANY ($2::int[]) AND status = 'nominated' AND expires_at <= clock_timestamp()`,
+            [ready[0].workspace_id, papers]);
+            const { rowCount } = await client.query(`INSERT INTO native_import_continuation
+                (draft_id, workspace_id, year, edition_id, paper_id, source_submission_id, participant_id,
+                 title, track, nominated_email, nominated_by, expires_at)
+                SELECT $1, $2, $3, $4, s.paper_id, s.submission_id, s.participant_id, s.title, $5, s.email, $6,
+                    clock_timestamp() + INTERVAL '7 days'
+                FROM unnest($7::int[], $8::int[], $9::int[], $10::text[], $11::text[])
+                    AS s(paper_id, submission_id, participant_id, title, email)
+                ON CONFLICT DO NOTHING`,
+            [draftId, ready[0].workspace_id, ready[0].year, editionId, track, req.user.sub, papers,
+                ...['external_submission_id', 'participant_id', 'title', 'email'].map(key => ready.map(source => source[key]))]);
+            return rowCount;
+        });
+        res.json({ nominated });
     }));
 
     router.get(authorPath, requireVerifiedEmail, asyncHandler(async (req, res) => {
