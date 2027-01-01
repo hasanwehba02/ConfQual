@@ -37,7 +37,6 @@ export async function loadDashboardData() {
     showAuthorWarning('author-warning');
     announce('Loading conference data…');
     try {
-        document.getElementById('loading-indicator')?.classList.remove('hidden');
         document.getElementById('dashboard-content').classList.add('hidden');
 
         // Clear any active filters so they don't carry over between conferences
@@ -128,7 +127,6 @@ export async function loadDashboardData() {
         console.error("Error loading dashboard data:", error);
         if (requestSeq === dashboardRequestSeq) showDashboardError('The conference data could not be loaded. Reload the page to try again.');
     } finally {
-        document.getElementById('loading-indicator')?.classList.add('hidden');
         document.getElementById('dashboard-content')?.classList.remove('hidden');
     }
 }

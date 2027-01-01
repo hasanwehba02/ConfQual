@@ -1,5 +1,5 @@
 const { ValidationError } = require('../utils/appError');
-const { uuid } = require('./nativeAccess');
+const { uuid } = require('../utils/patterns');
 
 function text(value, max, message, required = false) {
     const trimmed = value === undefined && !required ? '' : typeof value === 'string' ? value.trim() : null;

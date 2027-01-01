@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import appModule from '../app.js';
 import db from '../config/database.js';
-import analyticsController from '../controllers/analyticsController.js';
+import importController from '../controllers/importController.js';
 import importStatusModule from '../services/importStatusStore.js';
 
 const workspaceId = randomUUID();
@@ -368,7 +368,7 @@ test('import preview maps non-standard ID columns before an asynchronous import'
             }
             const expectRemoved = path => assert.rejects(access(path), { code: 'ENOENT' });
             const capture = () => ({ status() { return this; }, json(payload) { this.body = payload; } });
-            const { previewUpload, saveImportMapping, processUpload } = analyticsController;
+            const { previewUpload, saveImportMapping, processUpload } = importController;
             for (const [handler, body] of [[previewUpload, {}], [saveImportMapping, { name: 'Cleanup test mapping', mapping: '{}' }]]) {
                 const path = await uploadPath('preview');
                 await db.withWorkspace(workspaceId, () => handler({ file: { path }, workspaceId, body }, capture(), assert.ifError));

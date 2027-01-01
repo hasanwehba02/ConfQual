@@ -103,7 +103,7 @@ async function getSystemDistributions(editionId = null) {
     `;
 
     const scoreQuery = `
-        WITH PaperAvgs AS (
+        WITH PaperAvgs AS MATERIALIZED (
             SELECT p.id, ROUND(AVG(r.total_score)) as avg_score
             FROM review r
             JOIN paper p ON r.paper_id = p.id

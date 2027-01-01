@@ -43,6 +43,15 @@ test('the set-based conflict check finds exactly the pairs of the single check',
         VALUES ($1, $2, 2028, $3, $4, $5, 'Imported', 'research', 'coauthor-import@example.test', $6, now(), 'linked', $7, $8, now(), $6, now())`,
     [draft, workspace, edition.id, await importPaper('claimed elsewhere'), nameless.id, actors.lead, actors.coauthor, papers['claimed elsewhere']]);
     await link(await importPaper('names that person', [nameless]), await add('by account', ['coauthor']));
+    // People a chair named for a row, and for a person, that the import could not identify.
+    const gap = await importPaper('row without a person');
+    await link(gap, await add('named for a row', ['outsider']));
+    const unnamed = await person(null);
+    await link(await importPaper('person without an address', [unnamed]), await add('named for a person', ['coauthor']));
+    await db.query(`WITH gap AS (INSERT INTO import_unmatched_row (workspace_id, edition_id, paper_id) VALUES ($1, $2, $3) RETURNING id)
+        INSERT INTO import_conflict_answer (edition_id, row_id, participant_id, emails, answered_by, confirmed_by, confirmed_at)
+        SELECT $2, gap.id, NULL::int, ARRAY[$4], $5::uuid, $8::uuid, now() FROM gap UNION ALL SELECT $2, NULL, $6::int, ARRAY[$7], $5::uuid, $8::uuid, now()`,
+    [workspace, edition.id, gap, emails.outsider, actors.lead, unnamed.id, emails.coauthor, actors.assistant]);
     // A pending nomination, found by its title.
     const nominated = await nominate(await importPaper('Pending: Title', [outsider]));
     assert.equal(nominated.status, 201, nominated.text);

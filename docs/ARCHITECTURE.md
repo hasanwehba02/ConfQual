@@ -2,7 +2,7 @@
 
 ConfQual is a private web application for academic conference chairs, reviewers and authors. It does two related jobs:
 
-- **Analytics** on peer-review data imported from EasyChair workbooks: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
+- **Analytics** on peer-review data, imported from EasyChair workbooks or written in the application: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
 - **Running a conference** in the application: tracks, submissions, reviewing, decisions, the program, camera-ready files, registration, archive and export.
 
 It has been tested only with synthetic and anonymized data. It is not yet in production use.
@@ -79,7 +79,7 @@ C4Container
 `backend/server.js` starts the application built in `backend/app.js`. Requests pass through:
 
 1. **Security headers** (Helmet): a content security policy that allows scripts only from the application itself, connections only to the application and the Supabase origin, and no framing.
-2. **Limits**: 500 API requests per client per 15 minutes, 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
+2. **Limits**: 500 API requests per sign-in token per 15 minutes, so that people who share a university's address do not use up each other's limit. An address is stopped only after 500 refused sign-ins or 100,000 requests in that time. Also 1 MB JSON bodies, and `Cache-Control: no-store` on API responses. A forwarding proxy is trusted only if it is configured (`CONFQUAL_TRUST_PROXY`, or one hop on Heroku).
 3. **Authentication**: the bearer token is verified, then Supabase's user endpoint confirms that the session is still active. A provider outage gives 503, not 401, so browsers keep their session.
 4. **Scope**: workspace routes resolve the user's workspace; conference routes check the user's grant for that conference.
 5. **MFA** where the role requires it (section 4.3).
@@ -123,7 +123,7 @@ The extractor takes the evaluation section of a review where it can find one. Th
 ### 4.1 Structure
 
 - A **workspace** isolates one organisation's imported data, notes and settings.
-- A **conference series** groups annual **editions**. Imported data belongs to an edition.
+- A **conference series** groups annual **editions**. Imported data belongs to an edition. A conference run in the application gets an edition when its lead chair shows it in the analytics (section 7.1).
 - A **conference setup** (a draft) is how a workspace administrator creates a conference in the application. Publishing it fixes two **tracks**:
 
 | Track | Admission | What is submitted | Reviewers see authors |
@@ -154,7 +154,7 @@ Chairs cannot see a paper they have a conflict with, whatever their role.
 
 ### 4.3 Sign-in, MFA and Activation
 
-Anyone can create a sign-in identity; that grants no role. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
+Anyone can create a sign-in identity; that grants no role. Every account accepts the **AI-use policy** once: at registration, or at the next sign-in if it is older. The text and its version are in `backend/services/aiUsePolicy.js`, acceptances in `ai_use_policy_acceptance`. Raising the version asks everyone again. The page asks before it opens anything; the API itself does not refuse an account that has not accepted. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
 
 A second factor (TOTP) is required for workspace administrators and chairs, conference chairs, reviewers and subreviewers working on papers, and support operators. Authors, attendees and viewers do not need it. The server checks that the current session was verified with the exact factor approved for the account.
 
@@ -247,6 +247,7 @@ Uploaded PDFs are stored in the database.
 ### 5.4 Isolation, Row-Level Security and the Archive Trigger
 
 - **Workspace isolation.** Workspace requests run as the restricted role `confqual_app` with the workspace ID set for the transaction. Row-level security policies on the workspace tables limit every read and write to that workspace. Support requests also run in a read-only transaction.
+- **Hidden editions.** An edition made from a conference run in the application is readable only by the chairs of that conference. Before an analytics request reads anything, the backend works out which editions this person may not read and passes them to the transaction. A restrictive policy on every table with an edition column leaves them out of all reads, so every chart, list, export and report follows the same rule.
 - **Private tables.** Tables added for conference access and native conferences use forced row-level security without policies, so `confqual_app` cannot read them. The backend reaches them with the base database role, which must be able to bypass row-level security, and checks the user's grant in each query. Supabase Data API roles have no access.
 - **Archive.** While a conference is archived, the trigger `refuse_archived_write` rejects inserts, updates and deletes on its native rows. The one exception keeps the conflict record of an imported paper whose source is being deleted. Reopening removes the restriction and keeps the archive history.
 
@@ -275,6 +276,11 @@ Uploaded PDFs are stored in the database.
 | 036 | Notes no longer require an edition or author link |
 | 040 | Chair address history and the discussion stage |
 | 041 | Marker for sample workspaces |
+| 042 | Accepted versions of the AI-use policy |
+| 043 | Unmatched import rows and the chairs' answers to them |
+| 044 | Import runs from CSV files |
+| 045 | Editions made from conferences run in the application, and the rule that hides them |
+| 046 | AI tools reported with a review; limits for review hints |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -286,11 +292,12 @@ Numbers 025, 031, 038 and 039 are not used.
 
 The [import format](../IMPORT_FORMATS.md) is the full contract.
 
-1. **Preview** (`preview-import`) checks the `.xlsx` file and shows the column mapping, samples and excluded rows without writing anything. A mapping can be saved and reused. Up to 16 extra submission columns can be imported as custom fields.
+1. **Preview** (`preview-import`) checks the `.xlsx` file or the `.csv` files and shows the column mapping, samples and excluded rows without writing anything. A mapping can be saved and reused. Up to 16 extra submission columns can be imported as custom fields.
 2. **Process** (`process-conference`) checks the mapping again, requires an acknowledgement if rows will be excluded, and returns `202` with an import ID and a status URL.
 3. The importer streams the sheets and writes everything in **one transaction**. A failure or cancellation leaves no partial edition.
 4. Sentiment scoring starts after the commit.
 
+- **CSV files.** `middleware/workbookUpload.js` combines the CSV files of one upload into a single temporary file, one named sheet per CSV, in a fixed order. `importer/csvWorkbook.js` turns it into an in-memory workbook under the same limits, so mapping, importers, repeat detection and the report are shared with `.xlsx`. Text that is not UTF-8, unknown file names and dates with an unclear day and month are refused. The import run records the format as `csv`.
 - **Member numbers.** `Program committee` has two number columns. EasyChair's `Member #` in other sheets means the committee's `#` column, and `Person #` means the `Person #` column. They can hold the same values for different people.
 - **Deleted papers** are recognised by the optional `Deleted` column and reported separately from current data.
 - **Skipped rows.** The report shows stored totals and, for every sheet, the populated rows that were not imported and repeated rows that were ignored. Author rows are counted by skip reason. Rows naming a member whose name does not match the committee sheet are counted for checking.
@@ -320,7 +327,7 @@ A nomination can be revoked until it is confirmed. Imported conflicts carry over
 | Reviewer invitations | A chair invites an email address for one track; the person accepts or declines. Revoking a reviewer is refused while a conflict on the track would make it reveal something. |
 | Bidding | A chair opens bidding per track. Reviewers see titles and abstracts and answer `want`, `can` or `avoid`. They also set availability, capacity and expertise. |
 | Assignment | Chairs assign one at a time, or preview **suggestions** and apply them. Suggestions exclude known conflicts, fill the papers with the fewest possible reviewers first and give each the least loaded reviewer, within limits the chair sets. Bid and expertise are shown but do not affect the ranking. Applying rechecks every pair and is all or nothing. |
-| Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
+| Reviews | One versioned form: recommendation (-3 to 3), confidence (1 to 5), comments to authors, optional confidential comments to chairs, and optionally which AI tools were used, which only chairs see. Before submitting, the reviewer sees **hints** worked out in the browser (`reviewHints.js`): too few words, a strong score with little explanation, a low confidence the chairs are not told about. Chairs set the limits per track and see the same hints. Hints never block a review and never judge who wrote it. Drafts are private and saved while typing. Chairs can set a deadline per track, extend one assignment and record one reminder per deadline, shown in the reviewer's list. |
 | Subreviewers | Off unless a chair turns them on for a track, with limits per reviewer and per paper. A reviewer proposes a person, a chair approves (seven days to accept), and the subreviewer has thirty days to read the paper and submit a contribution. The reviewer remains responsible for the review. |
 | Discussion | Chairs open time windows per track for **author responses**, **discussion** and **meta-review**. Reviewers who submitted a review can read the discussion once it opens, with the other reviewers' scores and comments to authors, and post while it is open. They appear to each other by number and never see comments to chairs. A chair who reviews on a track cannot open its discussion; another chair does. |
 | Decisions | Chairs record `accept` or `reject` with a message; every change is a new version. |
@@ -328,7 +335,30 @@ A nomination can be revoked until it is confirmed. Imported conflicts carry over
 | Program | Chairs manage rooms, sessions and presentation slots of released acceptances, with clash checks, then publish a previewed version that people in the conference can read. |
 | Camera-ready | Authors of accepted papers upload versioned PDFs. |
 | Registration | Chairs open registration and set a capacity; people who already belong to the conference (chairs, reviewers, authors, coauthors, invited authors) register or cancel. |
+| Analytics | The lead chair can show the reviews in the analytics and update them later (section 7.1). |
 | Archive and export | The lead chair can make a conference read-only, reopen it, and download a tar [export](NATIVE_EXPORT.md). |
+
+### 7.1 Conferences Run Here in the Analytics
+
+The lead chair opens **Analytics, archive and export** and chooses **Show in analytics**. `services/nativeAnalytics.js` writes the conference as the sheets of an export, in memory, and passes them to the normal importer in one transaction. Every indicator is therefore calculated by the same code as for an import.
+
+| In the conference | In the analytics |
+| :--- | :--- |
+| Latest version of a paper, in order of first submission | Paper number and title |
+| Recommendation, confidence, comments to authors | Total score, scores, review text |
+| Released decision | Decision |
+| Bid `want`, `can`, `avoid` | `yes`, `maybe`, `no` |
+| Active assignments; known conflicts between reviewers and papers | Assignments, conflicts |
+| Discussion messages, latest meta-review | Comments, metareview |
+| Approved subreviewer who sent a contribution | Subreviewer of that review |
+| Active reviewers and chairs of both tracks | Program committee |
+
+- **What is left out.** A paper is included only if its latest decision is released, it is not withdrawn, and no chair of the conference has or may have a conflict with it or still has to review it. The lead chair is told how many papers were left out, not why. Review drafts, comments to chairs, decision reasons, author responses and subreviewer texts are never copied.
+- **Who can read it.** Only the lead chair and the current assisting chairs, and only if they also have access to the workspace. Other administrators, chairs and viewers of the workspace, members of the conference series and support operators do not see that the edition exists. Every request checks this again: a chair who gains a conflict with an included paper loses the whole edition until the lead chair updates it, which leaves that paper out.
+- **Authors.** Chairs do not see the authors of the anonymous track, so those appear as "Hidden author" with a number that differs for each paper. Someone who wrote two such papers, or also reviews, is counted more than once in the number of people.
+- **Not recorded here.** The application has no paper topics, countries or affiliations, so those indicators stay empty. People without a known name are shown by address.
+- **Updating** replaces the records, with their action items, changed decisions, and notes about single papers or people. Thresholds, configuration and general notes stay. It never changes the conference itself, so it also works while the conference is archived.
+- **Existing editions.** An imported edition with the same name and year is never replaced; the action is refused. Deleting the edition leaves the conference untouched.
 
 ---
 
@@ -338,10 +368,10 @@ These are enforced on the server.
 
 - **Conflicts.** An account has a conflict with a paper if it submitted it, is listed on any revision as author or coauthor, has a recorded conflict, or matches a conflict of the imported paper behind it. A conflicted chair or reviewer cannot open the paper. Settings that affect a whole track are refused to a chair with a conflict on that track (the lead chair may still extend a deadline if every other chair is conflicted too).
 - **Proved addresses.** Conflict checks use every address the account has proved in the conference (accepted invitations, submissions, coauthor claims, subreviewing, registration, chair activity) as well as the current one, so changing the account email does not remove a conflict.
-- **Imported conflicts that name nobody.** If an imported conflict, or a paper without authors, cannot be tied to a person, or the imported record was deleted, the continued paper is closed to every chair and reviewer until an operator corrects the record. Chairs are told how many papers are affected, not which conflicts.
+- **Imported conflicts that name nobody.** If an imported conflict, or a paper without authors, cannot be tied to a person, or the imported record was deleted, the continued paper is closed to every chair and reviewer. The import keeps the sheet, row and member number of each such row (`import_unmatched_row`). A chair without a known conflict with that paper sees these places and the submission number, never the paper, and answers who is meant (`import_conflict_answer`). An answer counts only after a second chair confirms it, and a chair it names can neither confirm nor undo it. The paper opens when every gap has an answer, the people named stay excluded, and undoing an answer closes it again. An assisting chair sees an import only once it is tied to their conference by a nomination or an answer of the lead chair. An operator corrects what this cannot: deleted imports, and papers imported before rows were recorded.
 - **Pending author claims.** A paper that may continue an imported one cannot receive new assignments until the claim is confirmed or the nomination revoked.
 - **Possible conflicts.** A reviewer who reports a certain conflict loses access at once. An uncertain report waits for a chair to confirm or dismiss it, and until then the reviewer cannot be assigned to that paper.
-- **Anonymity.** On the research track, reviewers and subreviewers receive no author names or addresses. The PDF is served as the author uploaded it.
+- **Anonymity.** On the research track, reviewers and subreviewers receive no author names or addresses. The PDF is served as the author uploaded it. If its file properties seem to name someone, the author gets a warning (`utils/pdfAuthor.js`); the pages themselves are not checked.
 - **Chairs who also review.** They must submit their own review before reading others or deciding the paper. They cannot end their own unsubmitted review or extend their own deadline. A person who could already read a paper's reviews as a chair cannot be assigned to review it.
 - **Review locking.** A submitted review can be changed only while the discussion of its track is open. This applies to everyone.
 - **Deadlines.** Authors can act only before the submission deadline. Reviews cannot be submitted after the review deadline; the draft is kept. Stages open only after the submission deadline.
@@ -377,13 +407,15 @@ Alert thresholds (score spread, borderline range, review length, calibration dev
 
 ---
 
+The averages are named sub-queries marked `MATERIALIZED`. Right after an import PostgreSQL has no statistics about the new edition, and without the mark it can recompute them for every row.
+
 ## 10. API Reference
 
 All routes are under `/api` and require a bearer token, except `/api/auth/config`. Errors are JSON with an `error` message.
 
 | Router (mount) | Purpose |
 | :--- | :--- |
-| `authRoutes` (`/auth`) | Public client configuration, the signed-in user's context and workspace |
+| `authRoutes` (`/auth`) | Public client configuration, the AI-use policy and its acceptance, the signed-in user's context and workspace |
 | `activationRoutes` (`/auth/activation`) | Claim an activation code and complete factor approval |
 | `supportRoutes` (`/support`) | Create, list and revoke support grants; read the audit log |
 | `analyticsRoutes` (`/analytics`) | Dashboard, papers, reviewers, comparison, quality profile, alerts and rules, action queue, notes, configuration, conferences, PDF reviewer report, decision override (when enabled), import preview, processing, status and cancellation, purge |
@@ -394,7 +426,11 @@ Everything below is under `/conference-access`, in `backend/routes/`:
 
 | Router | Purpose |
 | :--- | :--- |
-| `conferenceAccessRoutes` | Conference list, members and invitations, lead-chair claim, shared editions, imports and action queue, conference setup, track policies, rehearsal, publication, author invitations; mounts the routers below |
+| `conferenceAccessRoutes` | Conference list and the shared second-factor rule; mounts the routers below |
+| `conferenceDraftRoutes` | Conference setup, track policies, rehearsal, publication, author invitations |
+| `conferenceMemberRoutes` | Lead-chair claim, members and invitations of an imported conference |
+| `importedConferenceRoutes` | Shared editions, their papers, imports and action queue |
+| `importConflictRoutes` | Imported rows that name nobody: list, answer, confirm, undo |
 | `importReadinessRoutes`, `importContinuationRoutes` | What an imported edition lacks; nominate, claim, confirm, revoke |
 | `nativeSubmissionRoutes` (`/native-author`) | Tracks, submissions, revisions, files, coauthor claims |
 | `nativeDeadlineRoutes` | Submission deadline extensions |
@@ -402,13 +438,15 @@ Everything below is under `/conference-access`, in `backend/routes/`:
 | `nativeReviewerRoutes` | Reviewer invitations and appointments, manual assignment, import notices, assigned papers |
 | `nativeReviewerPoolRoutes` | Profiles, bidding, reviewer options, possible conflicts |
 | `nativeSuggestionRoutes` | Preview and apply assignment suggestions |
-| `nativeReviewRoutes` | Review drafts and submission, review deadlines, extensions, reminders |
+| `nativeReviewRoutes` | Review drafts and submission, review deadlines, hint limits, extensions, reminders |
 | `nativeDelegationRoutes` | Subreviewer requests, approval, policy, contributions |
 | `nativeDiscussionRoutes` | Stage windows, discussion, meta-reviews, author responses |
 | `nativeDecisionRoutes` | Decisions, preview, release, the author's view |
 | `nativeProgramRoutes` | Rooms, sessions, slots, publication, published program |
 | `nativeOperationsRoutes` | Camera-ready files and registration |
-| `nativeRecordsRoutes` | Archive, reopen, export |
+| `nativeRecordsRoutes` | Show in analytics, archive, reopen, export |
+
+**Where code belongs.** Analytics and imports go from a route to a controller (`analytics`, `import`, `alert`, `note`), then to services and repositories; only repositories hold SQL. The conference routes hold their own SQL, because each one checks the grant, takes its locks and writes in one transaction, and splitting that would hide the order that keeps it safe. A rule that more than one of them needs lives once in a service: access and conflicts in `nativeAccess` and `importedConflict`, the draft and its owner in `conferenceDraft`, decisions in `nativeDecisions`. Shared request checks are in `middleware/` (`verifiedEmail`, `auth`), shared patterns in `utils/patterns`.
 
 Outside `/api`: `GET /health` and `GET /import-formats`.
 
@@ -420,11 +458,11 @@ The frontend is plain ES modules served from `backend/public/`, with no build st
 
 | Area | Modules in `backend/public/js/` |
 | :--- | :--- |
-| Sign-in | `auth`, `login`, `mfa`, `forgotPassword`, `resetPassword`, `recovery.mjs` |
+| Sign-in | `auth`, `login`, `aiUsePolicy`, `mfa`, `forgotPassword`, `resetPassword`, `recovery.mjs` |
 | Analytics | `dashboardView`, `papersView`, `reviewersView`, `submissionsView`, `comparisonView`, `tables`, `charts`, `drawers`, `renderers`, `projector`, `sentimentView` |
 | Import and settings | `uploadView`, `settingsView`, `conferences`, `csvExport`, `emailDrafts.mjs` |
-| Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `membersView`, `sharedConferences`, `supportPortal` |
-| Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
+| Conference roles | `conferenceSetup`, `chairPortal`, `authorPortal`, `reviewerPortal`, `delegationPortal`, `discussionPortal`, `decisionPortal`, `programView`, `operationsView`, `recordsView`, `importConflictsView`, `membersView`, `sharedConferences`, `supportPortal` |
+| Shared | `api`, `state`, `events`, `filters`, `filterMenu`, `sortHeaders`, `headerMenu`, `dialogs`, `portalDialog`, `decisionDom`, `reviewHints`, `a11y`, `a11yPage`, `tooltip`, `utils`, `viewState.mjs` |
 
 The paper view keeps its filters in the URL hash and can save them as named presets in local storage. `emailDrafts.mjs` prepares draft text for the chair to send; the application sends nothing. The screens are written to be usable with a keyboard and assistive tools.
 

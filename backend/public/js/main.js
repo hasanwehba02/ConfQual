@@ -27,6 +27,7 @@ import { wireDelegationPortal } from './delegationPortal.js';
 import { wireAuthorPortal } from './authorPortal.js';
 import { wireProgramView } from './programView.js';
 import { wireRecordsView } from './recordsView.js';
+import { wireImportConflictsView } from './importConflictsView.js';
 import { wireOperationsView, wireSuggestionsView } from './operationsView.js';
 import { wireConferenceSetup } from './conferenceSetup.js';
 import { wireMembersView } from './membersView.js';
@@ -42,11 +43,13 @@ import { wireSupportPortal } from './supportPortal.js';
 import { wireDialogs } from './dialogs.js';
 import { wireHeaderMenu } from './headerMenu.js';
 import { wireSampleConference } from './sampleConference.js';
+import { askForAiUsePolicy } from './aiUsePolicy.js';
 
 installAuthenticatedFetch();
 const restoreView = document.getElementById('restore-view');
 const loginView = document.getElementById('login-view');
 const mfaView = document.getElementById('mfa-view');
+const policyView = document.getElementById('policy-view');
 const workspaceView = document.getElementById('workspace-view');
 const workspaceTitle = document.title;
 
@@ -76,7 +79,7 @@ const notices = new Map([
 ]);
 
 function showOnly(view) {
-    for (const candidate of [restoreView, loginView, mfaView]) candidate.hidden = candidate !== view;
+    for (const candidate of [restoreView, loginView, mfaView, policyView]) candidate.hidden = candidate !== view;
 }
 
 function showLogin(message = '') {
@@ -106,6 +109,12 @@ async function openSession(session) {
         account = await getWorkspaceAccount(session);
     } catch (error) {
         await sessionFailed(error);
+        return;
+    }
+    if (account.aiUsePolicyAccepted === false) {
+        showOnly(policyView);
+        document.title = 'AI-use policy | ConfQual';
+        await askForAiUsePolicy(() => openSession(session));
         return;
     }
     const awaitingApproval = account.mfaSetupAuthorized && !account.approvedFactorVerified;
@@ -152,6 +161,7 @@ wireLogin(openSession);
 // The auth client remembers a failed refresh for a minute, so retry with a new page.
 document.getElementById('restore-retry').addEventListener('click', () => window.location.reload());
 document.getElementById('restore-signout').addEventListener('click', signOut);
+document.getElementById('policy-signout').addEventListener('click', signOut);
 start();
 
 // Leaving the support view signs out, so customer data never mixes with the operator's own workspace.
@@ -191,6 +201,7 @@ function showWorkspace(session, account) {
     wireProgramView();
     wireDiscussionPortal();
     wireDelegationPortal();
+    wireImportConflictsView();
     wireRecordsView();
     wireOperationsView();
     wireSuggestionsView();

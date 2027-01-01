@@ -3,9 +3,11 @@ const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
-const { uuid, conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
+const { conflictSql, withNativeChair, requireReviewerAssignment } = require('../services/nativeAccess');
 const { text, readRequestId, readVersioned } = require('../services/requestFields');
 const { openChairPaper, readReviews, authorReviews, stageWindow, refuseTrackConflict, reviewsOnTrack, appointChair } = require('../services/nativeDecisions');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const writing = 'Write between 1 and 10,000 characters.';
 
@@ -24,13 +26,9 @@ function readWindow(body) {
     return { track, stage, version, opens: off ? null : opens, closes: off ? null : closes };
 }
 
-function createNativeDiscussionRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeDiscussionRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const verifiedRoute = (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    };
+    const verifiedRoute = requireVerifiedEmail;
     const protectedRoute = [requireCreatorMfa, verifiedRoute];
     const chairPaper = '/native-chair/:draftId/decisions/:submissionId';
     const reviewerDiscussion = '/native-reviewers/:draftId/assignments/:submissionId/discussion';

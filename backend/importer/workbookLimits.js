@@ -141,4 +141,4 @@ async function readBoundedWorkbook(filePath, bounds = limits) {
     }
 }
 
-module.exports = { limits, readBoundedWorkbook };
+module.exports = { limits, withinLimit, readBoundedWorkbook };

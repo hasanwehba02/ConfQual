@@ -1,3 +1,5 @@
+import { reviewHints } from './reviewHints.js';
+
 const base = '/api/conference-access/native-reviewers';
 const when = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
 
@@ -61,13 +63,20 @@ function wireReviewEditor() {
             control.append(new window.Option('Choose', ''), ...options.map(option => new window.Option(option.label, option.value)));
         } else {
             control.maxLength = maxLength;
-            control.rows = 8;
+            control.rows = maxLength > 1000 ? 8 : 2;
         }
         control.name = name;
         control.required = Boolean(options || required);
         wrapper.append(label, control);
         controls.set(name, control);
         return wrapper;
+    }
+
+    function showHints({ data, values }) {
+        const hints = reviewHints(values, data.hint_rules);
+        byId('-hints').replaceChildren(...hints.map(text => Object.assign(document.createElement('li'), { textContent: text })));
+        byId('-hints-section').hidden = !hints.length;
+        return hints;
     }
 
     function show(target, data) {
@@ -79,6 +88,7 @@ function wireReviewEditor() {
         controls.clear();
         byId('-fields').replaceChildren(...data.form.fields.map(addField));
         for (const [name, control] of controls) control.value = target.values[name] ?? '';
+        showHints(target);
         byId('-deadline').textContent = !data.deadline ? 'No review deadline has been set.'
             : data.open ? `Review deadline: ${when(data.deadline)}. You can submit your review until then.`
                 : `The review deadline passed on ${when(data.deadline)}. You can save a draft, but not submit it. Ask a chair for more time.`;
@@ -174,6 +184,7 @@ function wireReviewEditor() {
             const { value } = controls.get(name);
             return [name, type !== 'score' ? value : value === '' ? null : Number(value)];
         }));
+        showHints(target);
         target.dirty = true;
         window.addEventListener('beforeunload', warn);
         if (target.stale) return;
@@ -185,7 +196,8 @@ function wireReviewEditor() {
         event.preventDefault();
         const target = editor;
         if (!target || target.stale || form.inert) return;
-        if (!window.confirm('Submit this review to the chairs? You can change it afterwards only while the discussion of its track is open. Earlier versions are kept.')) return;
+        const hints = showHints(target).map(text => `${text}\n`).join('');
+        if (!window.confirm(`${hints && `Before you submit:\n${hints}\n`}Submit this review to the chairs? You can change it afterwards only while the discussion of its track is open. Earlier versions are kept.`)) return;
         form.inert = true;
         void submit(target).finally(() => { form.inert = false; });
     });

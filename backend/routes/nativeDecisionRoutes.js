@@ -3,9 +3,11 @@ const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { trackTemplates } = require('../services/trackPolicy');
-const { uuid, conflictSql, withNativeChair } = require('../services/nativeAccess');
+const { conflictSql, withNativeChair } = require('../services/nativeAccess');
 const { text, readVersioned } = require('../services/requestFields');
 const { ownReviewPendingSql, lockChairPaper, openChairPaper, readReviews, prepareRelease, queueNotifications } = require('../services/nativeDecisions');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const batchLimit = 100;
 
@@ -31,13 +33,9 @@ function readBatch(items, id) {
     return items;
 }
 
-function createNativeDecisionRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeDecisionRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const verifiedRoute = (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    };
+    const verifiedRoute = requireVerifiedEmail;
     const chairRoute = [requireCreatorMfa, verifiedRoute];
     const decisions = '/native-chair/:draftId/decisions';
 

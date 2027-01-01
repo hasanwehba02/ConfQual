@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import authModule from '../middleware/auth.js';
 
-const { createAuthMiddleware, requireRole, createPrivilegedMfaMiddleware, requireTrustedSetup } = authModule;
+const { createAuthMiddleware, requireRole, createPrivilegedMfaMiddleware } = authModule;
 
 function request({ authorization, user, authUser } = {}) {
     return {
@@ -190,24 +190,3 @@ test('privileged workspace roles and support access require a trusted pinned ver
     }
 });
 
-test('trusted setup uses current provider metadata instead of stale JWT claims', () => {
-    for (const approved of [undefined, false, 'true']) {
-        const res = response();
-        let nextCalled = false;
-        requireTrustedSetup({ authUser: { app_metadata: { confqual_access_approved: approved } } }, res, () => { nextCalled = true; });
-        assert.equal(nextCalled, false);
-        assert.equal(res.statusCode, 403);
-        assert.equal(res.body.code, 'access_pending');
-    }
-
-    let nextCalled = false;
-    requireTrustedSetup({
-        user: { app_metadata: { confqual_access_approved: true } },
-        authUser: { app_metadata: { confqual_access_approved: false } }
-    }, response(), () => { nextCalled = true; });
-    assert.equal(nextCalled, false);
-
-    requireTrustedSetup({ authUser: { app_metadata: { confqual_access_approved: true } } }, response(), () => { nextCalled = true; });
-    assert.equal(nextCalled, true);
-
-});

@@ -1,8 +1,8 @@
 const db = require('../config/database');
 const { AppError, NotFoundError } = require('../utils/appError');
 const { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified, importedWithoutAuthors, importedIdentities } = require('./importedConflict');
+const { uuid } = require('../utils/patterns');
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Every way an account proves in a conference that it owns an address: accepting an invitation,
 // submitting a paper, joining one as coauthor, helping review one, registering to attend, or
@@ -175,7 +175,7 @@ async function requireReviewerAssignment(client, req) {
     return row;
 }
 
-const importBlocked = 'No chair or reviewer can open this paper yet, because an imported conflict of interest does not say who it belongs to, the import has no author list for it, or its imported record was deleted. Ask your operator to check the record.';
+const importBlocked = 'No chair or reviewer can open this paper yet, because an imported conflict of interest does not say who it belongs to, the import has no author list for it, or its imported record was deleted. Resolve it under Unnamed imported conflicts in Chair submissions, or ask your operator.';
 const importPending = 'New reviewers cannot be assigned yet, because this paper may continue an imported paper whose author has not claimed it, or whose claim is not confirmed. Try again once the lead chair has confirmed the claim, or revoked the nomination.';
 
 // Call this before adding any review assignment, and before any other lock on the papers. It
@@ -192,6 +192,6 @@ async function requireAssignable(client, req, submissionIds) {
 }
 
 module.exports = {
-    uuid, ownAddresses, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
+    ownAddresses, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
     conflictPairsSql, importBlocked, recordChairAddress, withNativeChair, requireReviewerAssignment, requireAssignable
 };

@@ -3,10 +3,12 @@ const multer = require('multer');
 const db = require('../config/database');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
-const { uuid, conflictSql, withNativeChair } = require('../services/nativeAccess');
+const { conflictSql, withNativeChair } = require('../services/nativeAccess');
 const { eligibleSql, memberSql, conferenceSql } = require('../services/nativeProgram');
 const { ownReviewPendingSql } = require('../services/nativeDecisions');
 const { validPdf } = require('./nativeSubmissionRoutes');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { uuid } = require('../utils/patterns');
 
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -22,12 +24,9 @@ const chairSql = `${eligibleSql('s.id')} AND NOT ${conflictSql('s')} AND NOT ${o
 const ownSql = `(s.author_id = $2 OR EXISTS (SELECT 1 FROM native_submission_coauthor c WHERE c.submission_id = s.id AND c.account_id = $2))`;
 
 // Camera-ready files (P6-03) and attendee registration (P6-04).
-function createNativeOperationsRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeOperationsRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const verifiedRoute = (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    };
+    const verifiedRoute = requireVerifiedEmail;
     const chairRoute = [requireCreatorMfa, verifiedRoute];
 
     // Runs the callback for someone who belongs to the conference.

@@ -22,7 +22,7 @@ test('author import reconciles linked, duplicate, and skipped rows', async (t) =
     t.mock.method(workbookReader, 'readWorkbook', async () => workbook);
     t.mock.method(papers, 'getIdMap', async () => ({ 42: 10 }));
     t.mock.method(researchers, 'bulkFindOrCreateResearchers', async () => new Map([[0, { id: 12 }]]));
-    t.mock.method(participants, 'bulkFindOrCreateParticipants', async (items) => new Map([[items[0].externalPersonId, { id: 20 }]]));
+    t.mock.method(participants, 'bulkFindOrCreateParticipants', async (items) => new Map([[items[0].externalPersonId, { id: 20, researcher_id: 12 }]]));
     t.mock.method(participants, 'bulkCreateAuthorParticipants', async () => 1);
     const saveRelations = t.mock.method(paperAuthors, 'bulkCreatePaperAuthors', async () => 1);
     const incomplete = t.mock.method(papers, 'markConflictsIncomplete', async () => {});
@@ -35,7 +35,9 @@ test('author import reconciles linked, duplicate, and skipped rows', async (t) =
         { paperId: 10, participantId: 20, authorOrder: 1, corresponding: false },
         { paperId: 10, participantId: 20, authorOrder: 4, corresponding: false }
     ]);
-    assert.deepEqual(incomplete.mock.calls[0].arguments[0], [10], 'dropped author rows are recorded');
+    const [editionId, sheetName, dropped] = incomplete.mock.calls[0].arguments;
+    assert.deepEqual([editionId, sheetName], [1, 'Authors']);
+    assert.deepEqual(dropped.map(row => [row.rowNumber, row.paperId]).sort(), [[3, 10], [4, 10], [8, undefined]], 'dropped author rows are recorded');
     assert.deepEqual(summary, {
         rows: 7,
         linksAdded: 1,

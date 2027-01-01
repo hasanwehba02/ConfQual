@@ -14,7 +14,7 @@ test('readiness requires MFA and uses owned draft, same workspace and year witho
     };
     const app = express();
     app.use((req, _res, next) => { req.user = { sub: 'creator' }; req.authUser = { email: 'creator@example.test', email_confirmed_at: '2026-01-01' }; next(); });
-    app.use(routes.createImportReadinessRouter((req, res, next) => req.get('x-mfa') ? next() : res.sendStatus(403)));
+    app.use(routes.createImportReadinessRouter({ requireCreatorMfa: (req, res, next) => req.get('x-mfa') ? next() : res.sendStatus(403) }));
     app.use((err, _req, res, _next) => res.status(err.statusCode || 500).json({ error: err.message }));
     const server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));

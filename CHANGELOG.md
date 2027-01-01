@@ -8,6 +8,13 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- A warning to the author when the file properties of a PDF on a blind track seem to name someone.
+- Hints before a review is submitted, for example when it is very short. Chairs set the limits and see the same hints. They never block a review.
+- Reviewers can tell the chairs which AI tools they used for a review.
+- Chairs can resolve imported conflicts of interest that name nobody: one chair names the person or says that nobody is meant, and a second chair confirms it. Answers are logged and can be undone.
+- Conferences run in ConfQual can be shown in the analytics, with the same charts as imported ones. Only their chairs can see them.
+- An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
+- Import from CSV files, one for each sheet, with the same preview and report as an Excel workbook.
 - An empty Excel template for conferences without an EasyChair export.
 - A sample conference with made-up data, to try ConfQual without an export. It is separate from real data and can be reset.
 - A warning when imported papers have no author data, because author conflicts cannot then be checked.
@@ -21,6 +28,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- The request limit now counts each sign-in instead of each network address, so many people at one university can work at the same time.
 - The dashboard, alerts and other analytics load several times faster when the database is on another server, and pages are about seven times smaller to download.
 - During discussion, reviewers can read the other reviewers' scores and comments, once their own review is submitted.
 - A chair who reviews on a track can no longer open its discussion; another chair does.
@@ -34,6 +42,8 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Fixed
 
+- The dashboard no longer hangs right after an import into a database that already holds other conferences.
+- PDF reports work again in the read-only container with current Chromium versions.
 - The warning about missing authors says that an imported edition must be deleted before importing again.
 - Opening an alert lists every paper it names, including papers with fewer than two reviews.
 - Fewer interrupted requests when the application runs behind a reverse proxy.

@@ -1,4 +1,6 @@
 const client = require("../../config/database");
+const { getEditionById } = require("../editionRepository");
+const { NotFoundError, ValidationError } = require("../../utils/appError");
 
 const EDITION_KEYS = ['editionId', 'edition_id', 'conferenceId', 'conference_id'];
 
@@ -186,7 +188,18 @@ function getFilterModes(options = {}) {
     return modes;
 }
 
+// The browser names the open edition `conferenceId`. An edition that is gone is an error, never a
+// reason to use another one.
+async function requireEdition(...candidates) {
+    const id = candidates.find(value => value);
+    if (!id) throw new ValidationError('editionId required');
+    const edition = await getEditionById(await resolveEditionId(id));
+    if (!edition) throw new NotFoundError('Edition not found');
+    return edition;
+}
+
 module.exports = {
+    requireEdition,
     resolveEditionId,
     resolveRequestedEditionId,
     assertSafeNumber,

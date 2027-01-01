@@ -52,6 +52,8 @@
             <label>Confirm password
                 <input type="password" name="confirmPassword" autocomplete="new-password" required>
             </label>
+            <details class="policy-text"><summary>Read the AI-use policy</summary><ul data-ai-policy></ul></details>
+            <label class="checkbox-label"><input type="checkbox" name="aiPolicy" required> I have read and accept the AI-use policy</label>
             <p id="signup-message" class="text-muted" role="status" aria-live="polite"></p>
             <button type="submit" class="btn btn-outline w-full">Create account</button>
         </form>
@@ -91,6 +93,16 @@
         <button id="mfa-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
     </main>
 
+    <main id="policy-view" class="auth-card" hidden>
+        <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
+        <h1>AI-use policy</h1>
+        <p class="text-muted">Please read and accept this once. You are asked again only if the text changes.</p>
+        <ul class="policy-text" data-ai-policy></ul>
+        <p id="policy-message" class="auth-error" role="alert"></p>
+        <button id="policy-accept" class="btn btn-primary w-full" type="button">Accept and continue</button>
+        <button id="policy-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
+    </main>
+
     <main id="support-view" class="auth-card" hidden>
         <div class="brand auth-brand"><span class="auth-mark"></span>ConfQual</div>
         <h1>Customer-authorized support</h1>
@@ -117,11 +129,6 @@
     <!-- Global Overlays -->
     <div id="global-drag-overlay" class="global-overlay hidden">
         <h2 style="font-family: 'Roboto Mono', monospace; font-size: 2rem;">Drop dataset to import</h2>
-    </div>
-    <div id="global-loading-overlay" class="global-overlay hidden">
-        <div class="spinner" style="width: 48px; height: 48px; border-width: 4px; margin-bottom: 1rem;"></div>
-        <h2 style="font-family: 'Roboto Mono', monospace; font-size: 1.5rem;">Importing dataset...</h2>
-        <p class="text-muted">This may take a few moments</p>
     </div>
 
     <header class="app-header">
@@ -647,11 +654,11 @@
         </div>
         <div class="drawer-body">
             <form id="upload-form" novalidate>
-                <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">EasyChair workbook format</a> · <a href="/import-template.xlsx" download>Empty template to fill in</a></p>
+                <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">Import formats</a> · <a href="/import-template.xlsx" download>Empty template to fill in</a></p>
                 <div class="drop-zone" id="drop-zone">
-                    <p id="drop-zone-file" role="status">DRAG & DROP .XLSX HERE</p>
-                    <input type="file" id="excelFile" accept=".xlsx" required hidden>
-                    <button type="button" class="btn btn-outline mt-4" id="browse-btn" aria-label="Browse for an .xlsx workbook" aria-describedby="drop-zone-file">BROWSE</button>
+                    <p id="drop-zone-file" role="status">DRAG & DROP .XLSX OR .CSV FILES HERE</p>
+                    <input type="file" id="excelFile" accept=".xlsx,.csv" multiple required hidden>
+                    <button type="button" class="btn btn-outline mt-4" id="browse-btn" aria-label="Browse for an .xlsx workbook or .csv files" aria-describedby="drop-zone-file">BROWSE</button>
                 </div>
 
                 <div style="margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
@@ -921,6 +928,16 @@
                     <button type="submit" class="btn btn-outline">Extend submission deadline</button>
                 </form>
             </details>
+            <details class="settings-card">
+                <summary class="settings-card-header">Review hints <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+                <p class="text-muted">Reviewers see these hints before they submit, and you see the same ones next to each review. They never block a review. Enter 0 to turn one off.</p>
+                <form id="chair-review-hint-form" class="auth-form">
+                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label>Fewest words in the comments to authors <input name="minWords" type="number" min="0" max="2000" step="1" required></label>
+                    <label>Fewest words to explain a strong accept or strong reject <input name="strongWords" type="number" min="0" max="2000" step="1" required></label>
+                    <button type="submit" class="btn btn-outline">Save review hints</button>
+                </form>
+            </details>
             <details id="chair-invitations-section" class="settings-card">
                 <summary class="settings-card-header">Your chair invitations <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
                 <ul id="chair-invitations"></ul>
@@ -1016,6 +1033,10 @@
                 <p id="reviewer-review-deadline"></p>
                 <form id="reviewer-review-form" class="auth-form" data-saves-itself>
                     <div id="reviewer-review-fields" class="auth-form"></div>
+                    <div id="reviewer-review-hints-section" hidden>
+                        <p>Before you submit, you may want to check:</p>
+                        <ul id="reviewer-review-hints"></ul>
+                    </div>
                     <p id="reviewer-review-status" role="status" aria-live="polite"></p>
                     <div id="reviewer-review-conflict" role="group" aria-label="Choose which text to keep" hidden>
                         <p>This review was changed in another window. Nothing has been overwritten. The other version is:</p>
@@ -1159,12 +1180,39 @@
             <button id="program-publish" class="btn btn-primary" type="button" hidden>Publish this program</button>
         </section>
     </dialog>
+    <dialog id="import-conflicts-dialog" aria-labelledby="import-conflicts-title">
+        <h2 id="import-conflicts-title">Unnamed imported conflicts</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="import-conflicts-status" role="status"></p>
+        <label>Conference <select id="import-conflicts-conference"></select></label>
+        <p class="text-muted">These rows of the imported file name an author or a conflict of interest, but no person the app knows. Until each is answered, nobody can open the paper. Look the row up in the original file. A second chair has to confirm each answer.</p>
+        <form id="import-conflicts-form" class="auth-form" hidden>
+            <fieldset><legend>Waiting for an answer</legend><ul id="import-conflicts-open"></ul></fieldset>
+            <label>Email addresses of the people meant
+                <textarea name="emails" rows="2" autocomplete="off"></textarea>
+            </label>
+            <p class="text-muted">Enter every address each of these people uses. If the file lists several people under one entry, name them all. They cannot open the paper as a chair or reviewer.</p>
+            <label>Reason, required if nobody is meant
+                <textarea name="reason" rows="2" maxlength="1000"></textarea>
+            </label>
+            <div class="portal-links">
+                <button class="btn btn-primary" type="submit" value="named">Save these people</button>
+                <button class="btn btn-outline" type="submit" value="nobody">Nobody is meant</button>
+            </div>
+        </form>
+        <h3>Answers</h3>
+        <ul id="import-conflicts-answered"></ul>
+    </dialog>
     <dialog id="records-dialog" aria-labelledby="records-title">
-        <h2 id="records-title">Archive and export</h2>
+        <h2 id="records-title">Analytics, archive and export</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="records-status" role="status"></p>
         <label>Conference <select id="records-conference"></select></label>
         <section id="records-actions" aria-label="Conference records" hidden>
+            <h3>Analytics</h3>
+            <p id="records-analytics-state"></p>
+            <p class="text-muted">Shows the reviews written here with the same charts as imported conferences. Only the chairs of this conference can see them. A paper is included once its latest decision is released, unless a chair has or may have a conflict of interest with it or still has to review it.</p>
+            <button id="records-analytics" class="btn btn-outline" type="button"></button>
             <h3>Archive</h3>
             <p id="records-state"></p>
             <p class="text-muted">Archiving makes the conference read-only for everyone. Only the lead chair can archive or reopen it.</p>

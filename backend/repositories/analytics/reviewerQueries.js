@@ -55,13 +55,13 @@ async function getReviewerQuality(options = {}) {
     }
 
     const query = `
-        WITH PaperStats AS (\n            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
+        WITH PaperStats AS MATERIALIZED (\n            SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
             FROM review r
             JOIN paper p ON r.paper_id = p.id AND p.is_deleted = false
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
             GROUP BY r.paper_id
         ),
-        ReviewerCalibration AS (
+        ReviewerCalibration AS MATERIALIZED (
             SELECT
                 pt.id as participant_id,
                 ROUND(CAST(AVG(CASE WHEN ps.review_count > 1 THEN ((ps.sum_score - r.total_score)::float / (ps.review_count - 1)) END) AS numeric), 2) as peers_avg,
@@ -74,7 +74,7 @@ async function getReviewerQuality(options = {}) {
             GROUP BY pt.id
             HAVING COUNT(CASE WHEN ps.review_count > 1 THEN r.total_score END) >= 3
         ),
-        ReviewerBidding AS (
+        ReviewerBidding AS MATERIALIZED (
             SELECT
                 a.participant_id,
                 CASE
@@ -89,18 +89,18 @@ async function getReviewerQuality(options = {}) {
                 AND LOWER(b.bid) IN ('yes', 'maybe')
             GROUP BY a.participant_id
         ),
-        ReviewerComments AS (
+        ReviewerComments AS MATERIALIZED (
             SELECT participant_id, COUNT(*) as total_comments
             FROM comment
             GROUP BY participant_id
         ),
-        ConferenceStats AS (
+        ConferenceStats AS MATERIALIZED (
             SELECT AVG(r.total_score) AS conf_mean, STDDEV(r.total_score) AS conf_std
             FROM review r
             JOIN paper p ON r.paper_id = p.id
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
         ),
-        SubReviewerParent AS (
+        SubReviewerParent AS MATERIALIZED (
             SELECT DISTINCT ON (r.sub_reviewer_person_id)
                 r.sub_reviewer_person_id,
                 parent.id AS parent_participant_id,
@@ -114,7 +114,7 @@ async function getReviewerQuality(options = {}) {
             WHERE r.sub_reviewer_person_id IS NOT NULL AND r.is_superseded = false
             ORDER BY r.sub_reviewer_person_id, parent.id
         ),
-        SubCounts AS (
+        SubCounts AS MATERIALIZED (
             SELECT x.parent_participant_id,
                    COUNT(*) AS sub_reviewer_count,
                    string_agg(x.sub_name, ', ' ORDER BY x.sub_name) AS sub_reviewer_names
@@ -129,7 +129,7 @@ async function getReviewerQuality(options = {}) {
             ) x
             GROUP BY x.parent_participant_id
         ),
-        AssignStats AS (
+        AssignStats AS MATERIALIZED (
             SELECT a.participant_id,
                    COUNT(DISTINCT a.paper_id) AS total_assigned,
                    COUNT(DISTINCT rv.paper_id) AS total_delivered,
@@ -196,7 +196,7 @@ async function getReviewerQuality(options = {}) {
 
 async function getReviewerStatsById(reviewerId) {
     const query = `
-        WITH PaperStats AS (
+        WITH PaperStats AS MATERIALIZED (
             SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
             FROM review r
             JOIN paper p ON r.paper_id = p.id AND p.is_deleted = false
@@ -204,7 +204,7 @@ async function getReviewerStatsById(reviewerId) {
               AND p.edition_id = (SELECT edition_id FROM participant WHERE id = $1)
             GROUP BY r.paper_id
         ),
-        ReviewerCalibration AS (
+        ReviewerCalibration AS MATERIALIZED (
             SELECT
                 pt.id as participant_id,
                 ROUND(CAST(AVG(CASE WHEN ps.review_count > 1 THEN ((ps.sum_score - r.total_score)::float / (ps.review_count - 1)) END) AS numeric), 2) as peers_avg,
@@ -217,7 +217,7 @@ async function getReviewerStatsById(reviewerId) {
             GROUP BY pt.id
             HAVING COUNT(CASE WHEN ps.review_count > 1 THEN r.total_score END) >= 3
         ),
-        ReviewerBidding AS (
+        ReviewerBidding AS MATERIALIZED (
             SELECT
                 a.participant_id,
                 CASE
@@ -232,7 +232,7 @@ async function getReviewerStatsById(reviewerId) {
                 AND LOWER(b.bid) IN ('yes', 'maybe')
             GROUP BY a.participant_id
         ),
-        ConferenceStats AS (
+        ConferenceStats AS MATERIALIZED (
             SELECT AVG(r.total_score) AS conf_mean, STDDEV(r.total_score) AS conf_std
             FROM review r
             JOIN paper p ON r.paper_id = p.id
@@ -266,18 +266,18 @@ async function getTopReviewers(editionId = null) {
     const settings = await getAnonymizationSettings(eid);
 
     const query = `
-        WITH PaperStats AS (
+        WITH PaperStats AS MATERIALIZED (
             SELECT r.paper_id, SUM(r.total_score) as sum_score, COUNT(r.total_score) as review_count
             FROM review r
             JOIN paper p ON r.paper_id = p.id AND p.is_deleted = false
             WHERE r.is_superseded = false AND p.is_deleted = false AND p.edition_id = $1
             GROUP BY r.paper_id
         ),
-        AvgScores AS (
+        AvgScores AS MATERIALIZED (
             SELECT p.paper_id, (CAST(p.sum_score AS FLOAT) / NULLIF(p.review_count, 0)) as avg_score
             FROM PaperStats p
         ),
-        ReviewerStats AS (
+        ReviewerStats AS MATERIALIZED (
             SELECT
                 pt.id as participant_id,
                 COUNT(r.id) as reviews_done,

@@ -1,6 +1,6 @@
 # Conference export format
 
-The lead chair can download a published conference from **Archive and export**.
+The lead chair can download a published conference from **Analytics, archive and export**.
 The file is a plain tar archive that any tar tool opens. Its format name is
 `confqual-native-export` and this page describes version 1.
 

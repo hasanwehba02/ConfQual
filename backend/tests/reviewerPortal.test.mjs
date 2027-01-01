@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,10 +21,11 @@ class Element {
     showModal() {}
 }
 
+const hintSource = readFileSync(new URL('../public/js/reviewHints.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
 const source = fs.readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/js/reviewerPortal.js'),
     'utf8'
-).replaceAll('export function ', 'function ');
+).replaceAll('export function ', 'function ').replace(/^import .*$/m, hintSource);
 
 function setup(fetch) {
     const elements = new Map();

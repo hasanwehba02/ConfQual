@@ -3,7 +3,7 @@ const { ValidationError } = require('../utils/appError');
 // The one review form. A submitted review keeps the version it was written on, so any change
 // to a field or to what a score means needs a new version.
 const reviewForm = Object.freeze({
-    version: 1,
+    version: 2,
     fields: [
         { name: 'recommendation', label: 'Recommendation', type: 'score', options: [
             { value: 3, label: '3 (strong accept)' }, { value: 2, label: '2 (accept)' }, { value: 1, label: '1 (weak accept)' },
@@ -15,7 +15,8 @@ const reviewForm = Object.freeze({
             { value: 2, label: '2 (low)' }, { value: 1, label: '1 (none)' }
         ] },
         { name: 'comments_to_authors', label: 'Comments to authors', type: 'text', maxLength: 20000, required: true },
-        { name: 'comments_to_chairs', label: 'Confidential comments to chairs (optional)', type: 'text', maxLength: 20000, required: false }
+        { name: 'comments_to_chairs', label: 'Confidential comments to chairs (optional)', type: 'text', maxLength: 20000, required: false },
+        { name: 'ai_use', label: 'AI tools you used for this review, and for what (optional, only chairs see this)', type: 'text', maxLength: 1000, required: false }
     ]
 });
 
@@ -40,6 +41,16 @@ function readAnswers(body, { complete }) {
     }));
 }
 
+// The limits the browser checks a review against. See public/js/reviewHints.js.
+const HINT_DEFAULTS = { min_words: 50, strong_score_words: 100 };
+async function readHintRules(client, draftId) {
+    const { rows } = await client.query('SELECT track, min_words, strong_score_words FROM native_review_hint_rule WHERE draft_id = $1', [draftId]);
+    return Object.fromEntries(['research', 'demos'].map(track => {
+        const { min_words, strong_score_words } = rows.find(row => row.track === track) ?? HINT_DEFAULTS;
+        return [track, { min_words, strong_score_words }];
+    }));
+}
+
 // Deadline and submission state of the assignment aliased "a". Never reveals that a draft exists.
 const reviewProgressJoin = `LEFT JOIN native_review_deadline track_deadline
         ON (track_deadline.draft_id, track_deadline.track) = (a.draft_id, a.track)
@@ -57,4 +68,4 @@ const reviewLoad = (visible = 'true') => `(SELECT count(*)::int FROM native_revi
         WHERE submission_id = held_paper.id ORDER BY version DESC LIMIT 1) = 'submitted' AND ${visible})`;
 const canTakeMore = `(p.available AND (p.capacity IS NULL OR ${reviewLoad()} < p.capacity))`;
 
-module.exports = { reviewForm, readAnswers, reviewProgress, reviewProgressJoin, reviewLoad, canTakeMore };
+module.exports = { reviewForm, readAnswers, readHintRules, reviewProgress, reviewProgressJoin, reviewLoad, canTakeMore };

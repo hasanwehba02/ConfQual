@@ -112,4 +112,4 @@ function templateWorkbook() {
     return workbook;
 }
 
-module.exports = { sampleWorkbook, templateWorkbook };
+module.exports = { headers, sampleWorkbook, templateWorkbook };

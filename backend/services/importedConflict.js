@@ -26,10 +26,24 @@ const involvedPerson = source => `${involvedPeople(source)} named
                     AND person.workspace_id = ${source}.workspace_id AND person.edition_id = ${source}.edition_id
                 JOIN researcher r ON (r.workspace_id, r.id) = (person.workspace_id, person.researcher_id)`;
 
+// A person the import gave no address and who claimed no imported paper. For use with involvedPerson.
+const withoutIdentity = `COALESCE(lower(trim(r.email)), '') IN ('', 'hidden')
+                    AND NOT EXISTS (SELECT 1 FROM native_import_continuation claim
+                        JOIN participant claimant ON claimant.id = claim.participant_id
+                        WHERE claimant.researcher_id = r.id AND claim.workspace_id = r.workspace_id AND claim.status IN ('claimed', 'linked'))`;
+
+// Everyone a chair named for a row or person of this paper that the import could not identify.
+const namedByChair = source => `(SELECT unnest(said.emails) AS address FROM import_conflict_settled said
+            LEFT JOIN import_unmatched_row dropped ON dropped.id = said.row_id
+            WHERE said.edition_id = ${source}.edition_id AND (dropped.paper_id = ${source}.paper_id
+                OR (dropped.id IS NOT NULL AND dropped.paper_id IS NULL) OR said.participant_id IN ${involvedPeople(source)}))`;
+
 function importedConflict(source, email) {
-    // The second part covers a person an operator identified in the kept record.
+    // The last part covers a person an operator identified in the kept record.
     return `(EXISTS (
         SELECT 1 FROM ${involvedPerson(source)} WHERE lower(trim(r.email)) = ${email}
+    ) OR EXISTS (
+        SELECT 1 FROM ${namedByChair(source)} said WHERE said.address = ${email}
     ) OR EXISTS (
         SELECT 1 FROM native_import_continuation kept WHERE kept.workspace_id = ${source}.workspace_id
             AND kept.paper_id = ${source}.paper_id AND kept.source_conflicts IS NOT NULL AND import_conflict_key(kept.id, ${email}) = ANY (kept.source_conflicts)
@@ -55,6 +69,7 @@ function importedAccountConflict(source, account) {
 // Everyone the two functions above find in the live import, as one list of addresses and account
 // IDs. For checking many people at once: join it instead of testing each pair.
 const importedIdentities = source => `(SELECT lower(trim(r.email)) AS identity FROM ${involvedPerson(source)}
+    UNION ALL SELECT said.address FROM ${namedByChair(source)} said
     UNION ALL SELECT claim.claimed_by::text FROM ${involvedPerson(source)}
         JOIN participant claimant ON (claimant.workspace_id, claimant.researcher_id) = (person.workspace_id, person.researcher_id)
         JOIN native_import_continuation claim ON (claim.workspace_id, claim.participant_id) = (claimant.workspace_id, claimant.id)
@@ -73,22 +88,20 @@ function importedWithoutAuthors(source) {
 
 // True when the record does not say who one of its conflicts belongs to, or nothing is left of
 // it. The source needs a source_conflicts column. What was kept or corrected there settles the
-// question, then a correction made for an earlier nomination, and then the live import, read by
-// the same rule as import_conflict_keys in migration 024.
+// question, then a correction made for an earlier nomination, and then the live import with the
+// answers of its chairs, read by the same rule as import_conflict_keys in migration 043.
 function importedUnidentified(source) {
     return `(CASE WHEN ${source}.source_conflicts IS NOT NULL
         THEN array_to_string(${source}.source_conflicts, ' ') LIKE '%unknown:%'
         ELSE (NOT EXISTS (SELECT 1 FROM paper sound WHERE sound.workspace_id = ${source}.workspace_id
-                AND sound.id = ${source}.paper_id AND sound.conflicts_complete)
+                AND sound.id = ${source}.paper_id AND (sound.conflicts_complete OR import_rows_settled(sound.id)))
             OR NOT EXISTS (SELECT 1 FROM paper_author_new a WHERE a.workspace_id = ${source}.workspace_id AND a.paper_id = ${source}.paper_id)
             OR EXISTS (SELECT 1 FROM ${involvedPerson(source)}
-                WHERE COALESCE(lower(trim(r.email)), '') IN ('', 'hidden')
-                    AND NOT EXISTS (SELECT 1 FROM native_import_continuation claim
-                        JOIN participant claimant ON claimant.id = claim.participant_id
-                        WHERE claimant.researcher_id = r.id AND claim.workspace_id = r.workspace_id AND claim.status IN ('claimed', 'linked'))))
+                WHERE ${withoutIdentity}
+                    AND NOT EXISTS (SELECT 1 FROM import_conflict_settled said WHERE said.participant_id = person.id)))
             AND NOT EXISTS (SELECT 1 FROM native_import_continuation settled WHERE settled.workspace_id = ${source}.workspace_id
                 AND settled.paper_id = ${source}.paper_id AND array_to_string(settled.source_conflicts, ' ') NOT LIKE '%unknown:%')
         END)`;
 }
 
-module.exports = { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified, importedWithoutAuthors, importedIdentities };
+module.exports = { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified, importedWithoutAuthors, importedIdentities, involvedPerson, withoutIdentity };

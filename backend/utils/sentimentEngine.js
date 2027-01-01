@@ -103,36 +103,6 @@ function analyzeReviewSentimentSync(text) {
 }
 
 /**
- * Analyzes review sentiment using local deep learning ONNX model.
- * Sentiment is a heuristic signal, not a definitive assessment of review quality or recommendation.
- * Returns a normalized score from -10.00 (strong negative) to +10.00 (strong positive).
- * @param {string} text
- * @returns {Promise<number>}
- */
-async function analyzeReviewSentimentAsync(text) {
-    const targetText = extractEvaluationText(text);
-    if (!targetText || typeof targetText !== 'string' || targetText.length === 0) {
-        return 0;
-    }
-    if (isModelDisabled()) return analyzeReviewSentimentSync(targetText);
-
-    try {
-        const classifier = await getClassifier();
-        // Truncate to 128 tokens for fast, robust evaluation inference
-        const results = await classifier(targetText.slice(0, 500), { truncation: true, max_length: 128 });
-        if (!results || results.length === 0) return 0;
-
-        const { label, score } = results[0];
-        const scaled = (score || 0) * 10;
-        const normalized = label === 'POSITIVE' ? scaled : -scaled;
-        return parseFloat(normalized.toFixed(2));
-    } catch {
-        console.warn('Local Transformers.js analysis unavailable; using local rule-based sentiment.');
-        return analyzeReviewSentimentSync(targetText);
-    }
-}
-
-/**
  * Batch analyzes review sentiment for multiple reviews.
  * @param {string[]} texts
  * @returns {Promise<number[]>}
@@ -188,8 +158,7 @@ module.exports = {
     isModelDisabled,
     setClassifierFactoryForTests,
     extractEvaluationText,
-    analyzeReviewSentimentAsync,
     analyzeReviewSentimentSync,
     scoreSentimentBatch,
-    batchAnalyzeReviewSentiment,
+    batchAnalyzeReviewSentiment
 };

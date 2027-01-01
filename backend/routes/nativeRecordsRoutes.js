@@ -4,20 +4,22 @@ const express = require('express');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError } = require('../utils/appError');
 const { collectExport, exportTar } = require('../services/nativeExport');
+const { withOwnedDraft } = require('../services/conferenceDraft');
+const { readShown, showInAnalytics } = require('../services/nativeAnalytics');
+const { scheduleImportedSentiment } = require('../services/sentimentJobs');
+const dashboardCache = require('../utils/dashboardCache');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 
-// Archive, reopen and export. Only the lead chair passes withOwnedDraft.
-function createNativeRecordsRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft }) {
+// Analytics, archive, reopen and export. Only the lead chair passes withOwnedDraft.
+function createNativeRecordsRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const leadRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    }];
+    const leadRoute = [requireCreatorMfa, requireVerifiedEmail];
 
     // Holding the conference row waits for writes in progress and keeps new ones out until the commit.
-    const withLockedConference = (req, callback) => withOwnedDraft(req, async (client, draftId) => {
+    const withLockedConference = (req, callback) => withOwnedDraft(req, async (client, draftId, enterWorkspace) => {
         const { rowCount } = await client.query('SELECT 1 FROM conference_publication WHERE draft_id = $1 FOR UPDATE', [draftId]);
         if (!rowCount) throw new NotFoundError('Published conference not found');
-        return callback(client, draftId);
+        return callback(client, draftId, enterWorkspace);
     });
     async function readArchive(client, draftId) {
         const { rows } = await client.query(`SELECT archived_at, reopened_at FROM native_conference_archive
@@ -43,6 +45,18 @@ function createNativeRecordsRouter({ verifiedEmail, requireCreatorMfa, withOwned
             if (!rowCount) throw new AppError('This conference is not archived.', 409);
             return readArchive(client, draftId);
         }));
+    }));
+
+    router.get('/drafts/:draftId/analytics', ...leadRoute, asyncHandler(async (req, res) => {
+        res.json({ shown: await withLockedConference(req, readShown) });
+    }));
+    // Writes nothing to the conference itself, so it also works while the conference is archived.
+    router.post('/drafts/:draftId/analytics', ...leadRoute, asyncHandler(async (req, res) => {
+        const { workspaceId, leftOut, ...shown } = await withLockedConference(req, (client, draftId, enterWorkspace) =>
+            showInAnalytics(client, draftId, req, enterWorkspace));
+        dashboardCache.del();
+        scheduleImportedSentiment(workspaceId, shown.edition_id);
+        res.json({ shown, leftOut });
     }));
 
     router.get('/drafts/:draftId/export', ...leadRoute, asyncHandler(async (req, res) => {

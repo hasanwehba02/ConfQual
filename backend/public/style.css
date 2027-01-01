@@ -58,13 +58,11 @@ th, .metric-value, .brand {
 .text-danger { color: var(--danger); }
 .text-warning { color: var(--warning-text); }
 .text-muted { color: var(--text-muted); }
-.text-success { color: var(--text-main); font-weight: 600; }
 
 .hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .mt-4 { margin-top: 1rem; }
 .mb-4 { margin-bottom: 1rem; }
-.mb-2 { margin-bottom: 0.5rem; }
 .w-full { width: 100%; }
 
 .auth-page {
@@ -89,6 +87,9 @@ th, .metric-value, .brand {
 .auth-form { display: grid; gap: 1rem; margin-top: 1.5rem; }
 [hidden] { display: none !important; }
 .auth-card code { overflow-wrap: anywhere; }
+.auth-form .checkbox-label { display: flex; align-items: baseline; }
+.policy-text { font-size: 0.875rem; }
+ul.policy-text, .policy-text ul { display: grid; gap: 0.5rem; margin-top: 0.75rem; padding-left: 1.25rem; }
 .auth-form label { display: grid; gap: 0.4rem; font-size: 0.875rem; font-weight: 500; }
 .auth-form input {
     width: 100%;
@@ -152,7 +153,7 @@ dialog .settings-card { margin-block: 0.75rem; padding: 0.75rem 1rem; }
 dialog .settings-card > summary { flex-wrap: nowrap; }
 dialog .settings-card .ph-caret-down { margin-inline-start: auto; }
 dialog .settings-card[open] > summary .ph-caret-down { transform: rotate(180deg); }
-dialog .auth-form input[type="checkbox"] { width: auto; }
+.auth-form input[type="checkbox"] { width: auto; }
 dialog label:has(> input[type="checkbox"]) { display: flex; align-items: baseline; gap: 0.5rem; }
 dialog label > input[type="checkbox"] { order: -1; flex: none; }
 dialog input[type="file"] { max-width: 100%; }
@@ -1157,8 +1158,6 @@ th.sort-active {
 }
 .settings-rule-history-item time { font-size: 0.66rem; }
 
-.action-queue-resolved { opacity: 0.7; }
-.action-queue-resolved :is(p, .action-queue-meta) { color: var(--text-main); }
 .action-queue-meta {
     display: flex;
     align-items: center;

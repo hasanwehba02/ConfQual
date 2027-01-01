@@ -40,7 +40,9 @@ const als = new AsyncLocalStorage();
 // One message instead of several: a hosted database is a network round trip away, and a page
 // can need dozens of queries. The role and workspace end with the transaction, as before.
 function scopeSql(connection, workspaceId) {
-    return `SET LOCAL ROLE confqual_app; SELECT set_config('app.current_workspace_id', ${connection.escapeLiteral(String(workspaceId))}, true)`;
+    const hidden = als.getStore()?.hiddenEditions;
+    return `SET LOCAL ROLE confqual_app; SELECT set_config('app.current_workspace_id', ${connection.escapeLiteral(String(workspaceId))}, true)` +
+        (hidden?.length ? `, set_config('app.hidden_editions', ${connection.escapeLiteral(`{${hidden.join(',')}}`)}, true)` : '');
 }
 
 async function applyWorkspaceScope(connection, workspaceId) {
@@ -209,6 +211,16 @@ const clientProxy = new Proxy(pool, {
                 const parentStore = als.getStore();
                 return als.run({ ...parentStore, workspaceId, readOnly: true }, callback);
             };
+        }
+        if (prop === 'withHiddenEditions') {
+            // Row-level security keeps these editions out of everything the callback reads.
+            return function (hiddenEditions, callback) {
+                return als.run({ ...als.getStore(), hiddenEditions }, callback);
+            };
+        }
+        if (prop === 'queryUnscoped') {
+            // For access checks on tables that the workspace role cannot read.
+            return (...args) => target.query(...args);
         }
         if (prop === 'getWorkspaceId') {
             return function () {

@@ -4,14 +4,12 @@ const { AppError, NotFoundError, ValidationError } = require('../utils/appError'
 const { withNativeChair } = require('../services/nativeAccess');
 const { refuseTrackConflict } = require('../services/nativeDecisions');
 const { trackTemplates, isUtcInstant, validatePublicationPolicies } = require('../services/trackPolicy');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 
 // The published policy itself is never edited. An extension only moves its deadline later.
-function createNativeDeadlineRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeDeadlineRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const chairRoute = [requireCreatorMfa, (req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        next(req.verifiedEmail ? undefined : new AppError('A verified email is required.', 403));
-    }];
+    const chairRoute = [requireCreatorMfa, requireVerifiedEmail];
 
     async function readTracks(client, draftId) {
         const { rows } = await client.query(`SELECT t.track, t.version, t.deadline, t.time_zone, ARRAY(

@@ -4,11 +4,12 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { ownAddresses, importBlocked } = require('../services/nativeAccess');
 const { importedConflict, importedAccountConflict, importedSourceMissing, importedUnidentified } = require('../services/importedConflict');
+const { readPublication, withOwnedDraft } = require('../services/conferenceDraft');
+const { emailPattern, uuid } = require('../utils/patterns');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const unavailable = 'Import continuation unavailable. An eligible lead chair and verified corresponding author are required.';
-const unidentified = 'This imported paper cannot be nominated yet, because an imported conflict of interest does not say who it belongs to. Ask your operator to correct the record.';
+const unidentified = 'This imported paper cannot be nominated yet, because an imported conflict of interest does not say who it belongs to. Resolve it under Unnamed imported conflicts in Chair submissions, or ask your operator.';
 const chairPath = '/drafts/:draftId/import-continuations';
 const authorPath = '/native-author/import-continuations';
 
@@ -101,14 +102,9 @@ async function submittedRecord(client, record, submissionId, authorId) {
     }
 }
 
-function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, withOwnedDraft, readPublication }) {
+function createImportContinuationRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    function requireEmail(req, _res, next) {
-        req.verifiedEmail = verifiedEmail(req)?.trim().toLowerCase();
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    }
-    const chairAuth = [requireCreatorMfa, requireEmail];
+    const chairAuth = [requireCreatorMfa, requireVerifiedEmail];
     async function publishedDraft(req, callback) {
         return withOwnedDraft(req, async (client, draftId) => {
             if (!await readPublication(client, draftId)) throw new NotFoundError('Published conference not found');
@@ -132,7 +128,7 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
                 SELECT p.id AS paper_id, p.workspace_id, p.edition_id, e.year, p.external_submission_id,
                     person.id AS participant_id, p.title, NULL::text[] AS source_conflicts
                 ${matchingAuthor}
-                JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id
+                JOIN edition e ON e.id = p.edition_id AND e.workspace_id = p.workspace_id AND e.native_draft_id IS NULL
                 JOIN conference_publication pub ON pub.workspace_id = e.workspace_id AND pub.year = e.year
                 WHERE pub.draft_id = $1 AND p.edition_id = $2 AND p.id = $3 AND NOT COALESCE(p.is_deleted, false)
                     AND lower(trim(r.email)) = $4
@@ -163,7 +159,7 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
         res.status(result.status).json(result.record);
     }));
 
-    router.get(authorPath, requireEmail, asyncHandler(async (req, res) => {
+    router.get(authorPath, requireVerifiedEmail, asyncHandler(async (req, res) => {
         const { rows } = await db.query(`SELECT c.* FROM native_import_continuation c
             JOIN conference_draft d ON d.id = c.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
@@ -174,7 +170,7 @@ function createImportContinuationRouter({ verifiedEmail, requireCreatorMfa, with
         res.json(rows.map(row => project(row)));
     }));
 
-    router.post(`${authorPath}/:id/claim`, requireEmail, asyncHandler(async (req, res) => {
+    router.post(`${authorPath}/:id/claim`, requireVerifiedEmail, asyncHandler(async (req, res) => {
         validateId(req.params.id);
         const { submissionId } = req.body ?? {};
         validateId(submissionId);

@@ -36,7 +36,7 @@ test.after(async () => {
 });
 
 test('responses include baseline browser security headers', async () => {
-    const response = await fetch(`${baseUrl}/api/auth/config`);
+    const response = await fetch(`${baseUrl}/api/auth/config`, { headers: { authorization: 'Bearer any' } });
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('x-frame-options'), 'DENY');
     assert.ok(response.headers.get('strict-transport-security'));
@@ -49,7 +49,7 @@ test('responses include baseline browser security headers', async () => {
     assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
 });
 
-test('conference upload rejects non-xlsx files before import', async () => {
+test('conference upload rejects files that are neither xlsx nor csv before import', async () => {
     const form = new FormData();
     form.append('excelFile', new Blob(['not a workbook'], { type: 'text/plain' }), 'conference.txt');
     form.append('conferenceName', 'Security Test');
@@ -59,7 +59,7 @@ test('conference upload rejects non-xlsx files before import', async () => {
         body: form
     });
     assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { error: 'Only .xlsx conference files are accepted' });
+    assert.deepEqual(await response.json(), { error: 'Only .xlsx and .csv conference files are accepted' });
 });
 
 test('oversized JSON bodies return a bounded public error', async () => {

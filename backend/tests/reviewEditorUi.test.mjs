@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -12,7 +13,8 @@ class Element {
     focus() {}
     close() { this.closed = true; return this.handlers.close?.(); }
 }
-const source = fs.readFileSync(new URL('../public/js/reviewerPortal.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
+const hintSource = readFileSync(new URL('../public/js/reviewHints.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
+const source = fs.readFileSync(new URL('../public/js/reviewerPortal.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ').replace(/^import .*$/m, hintSource);
 const form = { version: 1, fields: [
     { name: 'recommendation', label: 'Recommendation', type: 'score', options: [{ value: 1, label: '1' }, { value: 2, label: '2' }] },
     { name: 'comments_to_authors', label: 'Comments', type: 'text', maxLength: 100, required: true }
@@ -20,10 +22,10 @@ const form = { version: 1, fields: [
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 
 // Opens one paper with a small in-memory review server. Autosave timers are held until flushed.
-async function openReview() {
+async function openReview(rules) {
     const elements = new Map();
     const timers = new Map();
-    const server = { draft: null, draft_version: 0, history: [], offline: false, limited: false, loseNextSubmit: false };
+    const server = { rules, draft: null, draft_version: 0, history: [], offline: false, limited: false, loseNextSubmit: false };
     const reply = (data, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(data) });
     const fetch = async (url, { method = 'GET', body } = {}) => {
         const sent = body && JSON.parse(body);
@@ -32,7 +34,7 @@ async function openReview() {
         if (!url.endsWith('/review')) return reply({ title: 'Paper', abstract: 'Text', version: 1 });
         if (server.offline) throw new TypeError('Failed to fetch');
         if (server.limited) return { ok: false, status: 429, json: async () => { throw new SyntaxError('Not JSON'); } };
-        if (method === 'GET') return reply({ form, submission_version: 1, deadline: null, open: true, draft: server.draft,
+        if (method === 'GET') return reply({ form, submission_version: 1, deadline: null, open: true, draft: server.draft, hint_rules: server.rules,
             draft_version: server.draft_version, draft_saved_at: '2028-01-01T00:00:00.000Z', history: server.history, awaiting_discussion: server.locked });
         const repeat = server.history.find(row => row.requestId === sent.requestId);
         if (method === 'POST' && repeat) return reply(repeat);
@@ -157,4 +159,17 @@ test('closing saves first and asks before losing unsaved text', async () => {
     dialog.handlers.cancel(event); await settle();
     assert.equal(dialog.closed, true);
     assert.equal(page.server.draft.comments_to_authors, 'Nearly lost');
+});
+
+test('hints follow the text, are repeated before submitting, and never block it', async () => {
+    const other = await openReview({ min_words: 4, strong_score_words: 0 });
+    let asked;
+    other.window.confirm = text => { asked = text; return true; };
+    other.type('Too short');
+    assert.deepEqual(other.get('reviewer-review-hints').children.map(item => item.textContent), ['The comments to authors have 2 words. This track expects at least 4.']);
+    await other.submit();
+    assert.match(asked, /^Before you submit:\nThe comments to authors have 2 words/);
+    assert.equal(other.server.history.length, 1);
+    other.type('This is long enough');
+    assert.equal(other.get('reviewer-review-hints-section').hidden, true);
 });

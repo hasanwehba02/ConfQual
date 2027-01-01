@@ -8,10 +8,10 @@ const conflictRepository = require("../../repositories/conflictRepository");
 async function importConflictsForSheet(sheet, edition, context = {}) {
     if (!sheet) return;
     const headerMap = getHeaderMap(sheet);
-    const { counts, unmatchedPaperIds } = await importPaperParticipantRows(
+    const { counts, unmatchedRows } = await importPaperParticipantRows(
         sheet, edition.id, context, row => mapConflict(row, headerMap), conflictRepository.bulkCreateConflicts, 1
     );
-    await paperRepository.markConflictsIncomplete(unmatchedPaperIds);
+    await paperRepository.markConflictsIncomplete(edition.id, sheet.name, unmatchedRows);
     console.log(`Imported conflicts: ${counts.stored}`);
     console.log(`Skipped conflict rows: ${counts.skipped}`);
     return { conflicts: counts };

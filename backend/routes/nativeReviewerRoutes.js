@@ -6,14 +6,15 @@ const { trackTemplates } = require('../services/trackPolicy');
 const { createActivationProofService } = require('../services/activationProofService');
 const { staleReviewerInvitation, staleInvitationError } = require('../services/staleInvitation');
 const {
-    uuid, conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
+    conflictSql, personalConflictSql, confirmedConflictSql, unidentifiedConflictSql, importBlockSql, importPendingSql, importWithoutAuthorsSql,
     withNativeChair, requireAssignable
 } = require('../services/nativeAccess');
 const { reviewProgress, reviewProgressJoin, canTakeMore } = require('../services/nativeReview');
 const { couldReadReviewsSql } = require('../services/nativeDecisions');
+const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
+const { emailPattern, uuid } = require('../utils/patterns');
 
 const activationProofService = createActivationProofService();
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const unavailable = 'Review assignment unavailable.';
 const revocationDenied = 'You cannot revoke reviewers on this track because you have, or may have, a conflict of interest on it. This applies to every reviewer on the track. Ask another chair who has no conflict.';
 const revocationUnidentified = 'No chair can revoke reviewers on this track yet, because an imported conflict of interest does not say who it belongs to. This applies to every reviewer on the track. To fix it, ask your operator to identify the person from the original workbook and correct the record.';
@@ -33,13 +34,9 @@ const assignedPapers = `FROM native_review_assignment a
     WHERE a.draft_id = $1 AND a.revoked_at IS NULL AND p.reviewer_id = $2 AND p.revoked_at IS NULL
         AND r.status = 'submitted' AND NOT ${conflictSql('s')} AND NOT ${personalConflictSql('s', '$2', 'i.email')}`;
 
-function createNativeReviewerRouter({ verifiedEmail, requireCreatorMfa }) {
+function createNativeReviewerRouter({ requireCreatorMfa }) {
     const router = express.Router();
-    const verifiedRoute = [(req, _res, next) => {
-        req.verifiedEmail = verifiedEmail(req);
-        if (!req.verifiedEmail) return next(new AppError('A verified email is required.', 403));
-        next();
-    }];
+    const verifiedRoute = [requireVerifiedEmail];
     const protectedRoute = [requireCreatorMfa, ...verifiedRoute];
 
     // Without this, a chair who reviews a paper could end that assignment to read the other

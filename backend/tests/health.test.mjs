@@ -50,7 +50,7 @@ test('the health page shares one database check, caches it briefly, and never wa
 test('the application answers the health page without sign-in and outside the request limit', async t => {
     const refuse = (_req, res) => res.status(401).end();
     const base = await serve(t, appModule.createApp({ authMiddleware: refuse, workspaceMiddleware: refuse }));
-    const remaining = async () => /r=(\d+)/.exec((await fetch(`${base}/api/auth/context`)).headers.get('ratelimit'))[1];
+    const remaining = async () => /r=(\d+)/.exec((await fetch(`${base}/api/auth/context`, { headers: { authorization: 'Bearer one' } })).headers.get('ratelimit'))[1];
     const before = Number(await remaining());
     for (let i = 0; i < 5; i++) assert.ok([200, 503].includes((await read(base))[0]));
     assert.equal(Number(await remaining()), before - 1);

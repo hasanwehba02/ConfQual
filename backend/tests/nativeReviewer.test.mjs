@@ -473,9 +473,16 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         const { rows } = await db.query(`SELECT external_submission_id AS number, conflicts_complete AS complete
             FROM paper WHERE edition_id = $1 ORDER BY 1`, [edition.id]);
         assert.deepEqual(rows, [{ number: 1, complete: true }, { number: 2, complete: false }, { number: 3, complete: false }, { number: 4, complete: false }]);
+        const { rows: places } = await db.query(`SELECT p.external_submission_id AS paper, x.sheet, x.row_number AS row, x.member_number AS member
+            FROM import_unmatched_row x LEFT JOIN paper p ON p.id = x.paper_id WHERE x.edition_id = $1 ORDER BY x.sheet, x.row_number`, [edition.id]);
+        assert.deepEqual(places, [{ paper: 2, sheet: 'Authors', row: 4, member: null }, { paper: 4, sheet: 'Authors', row: 6, member: '3' },
+            { paper: 3, sheet: 'Conflicts', row: 3, member: '99' }], 'each gap can be found in the workbook');
         const { rows: people } = await db.query(`SELECT p.external_person_id AS number, r.email FROM participant p
             JOIN researcher r ON r.id = p.researcher_id WHERE p.edition_id = $1 AND p.external_person_id < 3 ORDER BY 1`, [edition.id]);
         assert.deepEqual(people, [{ number: 1, email: 'sam@example.test' }, { number: 2, email: null }], 'a namesake keeps no borrowed email');
+
+        await db.withWorkspace(workspace, () => workbookReader.runWithFileContext(null, () => importConflicts(edition), workbook));
+        assert.equal((await db.query('SELECT 1 FROM import_unmatched_row WHERE edition_id = $1', [edition.id])).rowCount, 3, 'reading the same rows again adds nothing');
 
         // A row without a valid submission number could concern any paper.
         for (const [sheet, row, run] of [['Conflicts', [1, null], importConflicts], ['Conflicts', [1, '#1'], importConflicts],

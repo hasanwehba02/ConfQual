@@ -115,7 +115,8 @@ async function runImporter(filePath, meta = {}, layout, options = {}) {
                 return reconciliation;
             });
             console.log("\nImport Complete! All data committed to database.");
-            try {
+            // Inside a caller's transaction nothing is saved yet, so that caller schedules it.
+            if (!options.partOfTransaction) try {
                 const { scheduleImportedSentiment } = require('../services/sentimentJobs');
                 scheduleImportedSentiment(workspaceId, result.editionId);
             } catch (error) {

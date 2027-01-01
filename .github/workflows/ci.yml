@@ -86,6 +86,11 @@ jobs:
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/037_registration_address_index_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/040_chair_fairness_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/041_sample_workspace_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/042_ai_use_policy_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/043_import_conflict_answers_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/044_csv_import_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/045_native_analytics_up.sql
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../database/migrations/046_review_hints_up.sql
         psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF has_table_privilege('anon', 'workspace', 'SELECT') OR has_table_privilege('authenticated', 'workspace', 'SELECT') OR has_function_privilege('anon', 'public.confqual_current_workspace_id()', 'EXECUTE') OR has_function_privilege('authenticated', 'public.confqual_current_workspace_id()', 'EXECUTE') THEN RAISE EXCEPTION 'Supabase Data API roles can access workspace authorization'; END IF; END \$\$;"
       
     - name: Run Tests
