@@ -86,7 +86,7 @@ test('unapproved conference users get only identity-bound access and chair grant
     const activeSessionFactors = new Map();
     const privilegedMfaMiddleware = createPrivilegedMfaMiddleware(({ sessionId, userId }) =>
         activeSessionFactors.get(`${sessionId}:${userId}`) || null,
-    userId => userId === chairId ? pinnedFactorId : null);
+    userId => userId === unactivatedChairId ? null : pinnedFactorId);
     const actors = {
         viewer: { id: viewerId, email: 'viewer@example.test', sessionId: viewerSessionId },
         chair: { id: chairId, email: 'chair@example.test', sessionId: chairSessionId },
@@ -132,7 +132,7 @@ test('unapproved conference users get only identity-bound access and chair grant
     const base = `http://127.0.0.1:${server.address().port}/api/conference-access`;
     const request = (path, actor, extraHeaders = {}, options = {}) => fetch(`${base}${path}`, {
         method: options.method || 'GET',
-        headers: { authorization: `Bearer ${actor}`, ...extraHeaders },
+        headers: { authorization: `Bearer ${actor}`, ...(actor !== 'chair' && { 'x-test-totp': 'true', 'x-test-factor': 'pinned' }), ...extraHeaders },
         ...(options.body ? { body: JSON.stringify(options.body) } : {})
     });
 
@@ -155,7 +155,7 @@ test('unapproved conference users get only identity-bound access and chair grant
     assert.equal((await request(`/${siblingConferenceId}/editions`, 'viewer')).status, 404);
     assert.equal((await request(`/${grantedConferenceId}/editions`, 'outsider')).status, 404);
 
-    const accepted = await request(`/invitations/${chairInvitation.id}/accept`, 'chair', {}, { method: 'POST' });
+    const accepted = await request(`/invitations/${chairInvitation.id}/accept`, 'chair', { 'x-test-totp': 'true', 'x-test-factor': 'pinned' }, { method: 'POST' });
     assert.equal(accepted.status, 204);
     assert.equal((await request('/', 'chair')).status, 403);
     assert.equal((await request('/', 'chair', { 'x-test-totp': 'true', 'x-test-factor': 'other' })).status, 403);
@@ -164,7 +164,7 @@ test('unapproved conference users get only identity-bound access and chair grant
     assert.equal(pinned.status, 200);
     assert.deepEqual((await pinned.json()).map(grant => [grant.id, grant.role]), [[grantedConferenceId, 'chair']]);
 
-    assert.equal((await request(`/invitations/${unactivatedChairInvitation.id}/accept`, 'unactivatedChair', {}, { method: 'POST' })).status, 204);
+    assert.equal((await request(`/invitations/${unactivatedChairInvitation.id}/accept`, 'unactivatedChair', {}, { method: 'POST' })).status, 403, 'an invitation needs an approved authenticator');
     assert.equal((await request('/', 'unactivatedChair')).status, 403);
     assert.equal((await request('/', 'unactivatedChair', { 'x-test-totp': 'true', 'x-test-factor': 'pinned' })).status, 403);
 });

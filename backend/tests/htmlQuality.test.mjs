@@ -31,7 +31,7 @@ test('the shared sign-in document starts on the session check, so a reload never
     assert.match(index, /<main id="restore-view" class="auth-card">/);
     assert.match(index, /<main id="login-view" class="auth-card" hidden>[\s\S]*?<h1 id="login-title">Sign in<\/h1>/);
     assert.match(index, /<form id="signup-form" class="auth-form" method="post">/);
-    assert.match(index, /A chair must still invite you to a conference/);
+    assert.match(index, /You see a conference once its chair invites you/);
     assert.match(index, /<main id="mfa-view" class="auth-card" hidden>[\s\S]*?<h1>Verify sign-in<\/h1>/);
     assert.match(index, /<main id="policy-view" class="auth-card" hidden>[\s\S]*?<h1>AI-use policy<\/h1>/);
     assert.match(index, /<main id="support-view" class="auth-card" hidden>[\s\S]*?<h1>Customer-authorized support<\/h1>/);

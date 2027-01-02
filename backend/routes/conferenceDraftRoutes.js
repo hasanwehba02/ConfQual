@@ -9,6 +9,7 @@ const { staleAuthorInvitation, staleInvitationError } = require('../services/sta
 const { trackTemplates, namedResearch, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { emailPattern, uuid } = require('../utils/patterns');
+const { emailsInvitation } = require('../services/invitationEmails');
 
 const detailColumns = ['name', 'year', 'short_name', 'contact_email', 'website', 'place', 'starts_on', 'ends_on', 'demos'];
 
@@ -205,7 +206,7 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
             });
             res.json(invitations);
         }))
-        .post(requireCreatorMfa, asyncHandler(async (req, res) => {
+        .post(requireCreatorMfa, emailsInvitation('an author'), asyncHandler(async (req, res) => {
             const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
             if (email.length > 254 || !emailPattern.test(email)) {
                 throw new ValidationError('Enter a valid email address');

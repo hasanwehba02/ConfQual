@@ -7,7 +7,8 @@ const ACTIVATION_SCOPES = Object.freeze([
     'native_reviewer_invitation',
     'native_review_delegation',
     'workspace_provision',
-    'support_grant'
+    'support_grant',
+    'own_enrollment'
 ]);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

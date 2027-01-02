@@ -9,6 +9,7 @@ const { conflictSql } = require('../services/nativeAccess');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { uuid } = require('../utils/patterns');
 const { readPublication, withOwnedDraft } = require('../services/conferenceDraft');
+const { emailsInvitation } = require('../services/invitationEmails');
 
 const activationProofService = createActivationProofService();
 const unavailable = 'Submission unavailable. If a chair has a conflict, appoint an eligible chair.';
@@ -39,7 +40,7 @@ function createNativeChairRouter({ requireCreatorMfa }) {
                 return rows;
             }));
         }))
-        .post(...chairAuth, asyncHandler(async (req, res) => {
+        .post(...chairAuth, emailsInvitation('a chair'), asyncHandler(async (req, res) => {
             const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
             if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === req.verifiedEmail) {
                 throw new ValidationError('Enter a valid assisting chair email.');

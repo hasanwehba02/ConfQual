@@ -1,14 +1,8 @@
+import { invitationStatus } from './invitationStatus.js';
 import { reviewHints } from './reviewHints.js';
 import { wireReminderEmails } from './reminderEmails.js';
 
 const base = '/api/conference-access/native-chair';
-
-function invitationStatus(result) {
-    const proof = result?.activationProof;
-    if (!proof?.proof) return 'Reviewer invitation sent.';
-    const expiry = new Date(proof.expiresAt).toLocaleString();
-    return `Invitation sent. Share this one-time activation code with the reviewer through a separate trusted channel: ${proof.proof}. It expires ${expiry}. This code is shown only once.`;
-}
 
 const when = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
 const trackNames = { research: 'Research Papers', demos: 'Invited Demos' };
@@ -244,7 +238,7 @@ export function wireChairPortal() {
                 resend.addEventListener('click', () => void run(async () => {
                     const created = await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations/${encodeURIComponent(invitation.id)}/resend`, 'POST');
                     await loadReviewerInvitations();
-                    status.textContent = `${invitationStatus(created)} The earlier invitation and code no longer work.`;
+                    status.textContent = invitationStatus(created, invitation.email);
                 }));
                 item.append(revoke, resend);
             }
@@ -430,13 +424,12 @@ export function wireChairPortal() {
     reviewerForm.addEventListener('submit', event => {
         event.preventDefault();
         void run(async () => {
-            const created = await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations`, 'POST', {
-                track: reviewerForm.elements.track.value,
-                email: reviewerForm.elements.email.value.trim()
-            });
+            const email = reviewerForm.elements.email.value.trim();
+            const created = await send(`/drafts/${encodeURIComponent(conference.value)}/reviewer-invitations`, 'POST',
+                { track: reviewerForm.elements.track.value, email });
             reviewerForm.reset();
             await loadReviewerInvitations();
-            status.textContent = invitationStatus(created);
+            status.textContent = invitationStatus(created, email);
         });
     });
     toggleBidding.addEventListener('click', () => void run(async () => {

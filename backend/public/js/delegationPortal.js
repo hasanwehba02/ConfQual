@@ -1,3 +1,4 @@
+import { invitationStatus } from './invitationStatus.js';
 import { el, prose } from './decisionDom.js';
 import { actionButton, createPortalDialog } from './portalDialog.js';
 
@@ -134,9 +135,9 @@ function wireChairSide() {
                     : 'Has no access now: this person has a conflict with the paper or another role on it.'));
             } else if (row.status === 'proposed' && !row.mine) {
                 item.append(rowButton('Approve', about, () => void run(async () => {
-                    const { activationProof } = await send(`${url}/approve`, 'POST');
+                    const result = await send(`${url}/approve`, 'POST');
                     await load();
-                    status.textContent = `Approved. ConfQual does not send an email. Tell ${row.email} to sign in and open My reviews, then Help with a review. Share this one-time activation code with them through a separate trusted channel: ${activationProof.proof}. It expires ${when(activationProof.expiresAt)}.`;
+                    status.textContent = `Approved. ${invitationStatus(result, row.email)} It waits under My reviews, Help with a review.`;
                 })));
             } else if (row.status === 'proposed') {
                 item.append(el('p', 'Another chair must decide on your own request.'));

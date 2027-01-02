@@ -1,3 +1,5 @@
+import { invitationStatus, submissionLink } from './invitationStatus.js';
+
 const rehearsalReasons = {
     deadline_closed: 'Submission deadline reached',
     invitation_required: 'Invitation required',
@@ -8,13 +10,6 @@ const templates = [
     { id: 'research', name: 'Research Papers', description: 'Open submissions with a title, an abstract and a PDF.' },
     { id: 'demos', name: 'Invited Demos', description: 'Invitation-only submissions with a title and short abstract.' }
 ];
-
-function invitationStatus(result) {
-    const proof = result?.activationProof;
-    if (!proof?.proof) return 'Invitation created.';
-    const expiry = new Date(proof.expiresAt).toLocaleString();
-    return `Invitation created. Send this one-time activation code to the invitee through a separate trusted channel: ${proof.proof}. It expires ${expiry}. This code is shown only once.`;
-}
 
 // "openNew" opens the New conference window, for one that is not finished if it gets its id.
 export function wireConferenceSetup({ openNew }) {
@@ -137,7 +132,9 @@ export function wireConferenceSetup({ openNew }) {
                     dialog.close();
                     void openNew(draftId);
                 });
-                tracks.prepend(opened, edit);
+                const link = document.createElement('p');
+                link.append('Submission link for authors: ', Object.assign(document.createElement('code'), { textContent: submissionLink(draftId) }));
+                tracks.prepend(opened, link, edit);
                 async function manageInvitations(kind, heading) {
                     const invitationSection = document.createElement('section');
                     invitationSection.innerHTML = '<h3></h3><p data-scope></p><form class="auth-form"><label>Email <input name="email" type="email" required maxlength="254"></label><button class="btn btn-primary"></button></form><p role="status"></p><ul></ul>';
@@ -185,10 +182,11 @@ export function wireConferenceSetup({ openNew }) {
                         const button = inviteForm.querySelector('button');
                         button.disabled = true;
                         try {
-                            const created = await send(invitationPath, signal, 'POST', { email: inviteForm.elements.email.value });
+                            const email = inviteForm.elements.email.value.trim();
+                            const created = await send(invitationPath, signal, 'POST', { email });
                             inviteForm.reset();
                             await refreshInvitations();
-                            inviteStatus.textContent = invitationStatus(created);
+                            inviteStatus.textContent = invitationStatus(created, email);
                         } catch (error) {
                             await showInvitationError(error);
                         } finally {

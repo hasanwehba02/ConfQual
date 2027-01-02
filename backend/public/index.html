@@ -34,7 +34,7 @@
         </div>
         <h1 id="login-title">Sign in</h1>
         <section id="login-panel" role="tabpanel" aria-labelledby="login-tab">
-        <p class="text-muted">Use your invited conference account.</p>
+        <p class="text-muted">Welcome back.</p>
         <form id="login-form" class="auth-form" method="post">
             <label>Email
                 <input type="email" name="email" autocomplete="email" aria-describedby="login-message" required>
@@ -48,13 +48,13 @@
         <p class="mt-4"><a href="/forgot-password.html">Forgot your password?</a></p>
         </section>
         <section id="signup-panel" role="tabpanel" aria-labelledby="signup-tab" hidden>
-        <p class="text-muted">Registration creates a sign-in identity. A chair must still invite you to a conference.</p>
+        <p class="text-muted">For authors, reviewers and chairs. You see a conference once its chair invites you or gives you its link.</p>
         <form id="signup-form" class="auth-form" method="post">
             <label>Email
                 <input type="email" name="email" autocomplete="email" required>
             </label>
-            <label>Password
-                <input type="password" name="password" autocomplete="new-password" required>
+            <label>Password, at least 12 characters
+                <input type="password" name="password" autocomplete="new-password" minlength="12" required>
             </label>
             <label>Confirm password
                 <input type="password" name="confirmPassword" autocomplete="new-password" required>
@@ -81,7 +81,7 @@
             </form>
         </section>
         <section id="mfa-enroll" hidden>
-            <p class="mt-4">Set up an authenticator app to access this workspace.</p>
+            <p class="mt-4">You need it each time you sign in. Keep your phone at hand.</p>
             <button id="mfa-enroll-btn" class="btn btn-primary mt-4" type="button">Set up authenticator</button>
         </section>
         <section id="mfa-setup" hidden>
@@ -96,7 +96,6 @@
             <button class="btn btn-primary w-full" type="submit">Verify</button>
         </form>
         <p id="mfa-message" class="auth-error mt-4" role="alert"></p>
-        <button id="mfa-skip" class="btn btn-outline mt-4" type="button" hidden>Continue without chair or reviewer access</button>
         <button id="mfa-signout" class="btn btn-outline mt-4" type="button">Sign out</button>
     </main>
 
@@ -164,6 +163,7 @@
                 <p class="text-muted auth-user">Signed in as <span id="auth-user"></span></p>
                 <div id="header-menu-overflow"></div>
                 <button id="sample-menu-btn" class="btn btn-outline" type="button" hidden>Sample conference</button>
+                <button id="access-requests-btn" class="btn btn-outline" type="button" hidden>Access requests</button>
                 <button id="logout-btn" class="btn btn-outline" type="button">Sign out</button>
                 <button id="reset-btn" class="btn btn-outline" type="button">Purge Data</button>
             </div>
@@ -651,6 +651,11 @@
             <div id="start-choices" class="start-choices" hidden>
                 <button id="start-new-btn" type="button"><strong>Create a new conference</strong><span>Start from zero: collect papers, review them and decide.</span></button>
                 <button id="start-upload-btn" type="button"><strong>Upload a conference you already have</strong><span>See its dashboard at once. Nothing has to be set up.</span></button>
+            </div>
+            <div id="no-conference" hidden>
+                <p>You have no conference yet. When a chair invites <strong id="no-conference-email"></strong>, the invitation appears here. Authors open the submission link they got from their chair.</p>
+                <p id="access-request-state" role="status"></p>
+                <button id="access-request-btn" class="btn btn-outline mt-4" type="button" hidden>I want to run a conference</button>
             </div>
             <p id="sample-offer" hidden>No data at hand? Look around a made-up conference with 40 papers and its reviews.</p>
             <button id="sample-open-btn" class="btn btn-primary mt-4" type="button" hidden>Open the sample conference</button>
@@ -1337,6 +1342,26 @@
         </template>
     </dialog>
 
+    <dialog id="access-request-dialog" aria-labelledby="access-request-title">
+        <h2 id="access-request-title">Run a conference</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="access-request-status" role="status"></p>
+        <p>Tell us who you are. We answer by email.</p>
+        <form id="access-request-form" class="auth-form">
+            <label>Your name <input name="name" required maxlength="120" autocomplete="name"></label>
+            <label>University or organisation <input name="organisation" required maxlength="160" autocomplete="organization"></label>
+            <label>About your conference (optional) <textarea name="message" maxlength="1000" rows="4"></textarea></label>
+            <button class="btn btn-primary">Send request</button>
+        </form>
+    </dialog>
+
+    <dialog id="access-requests-dialog" aria-labelledby="access-requests-title">
+        <h2 id="access-requests-title">Access requests</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <p id="access-requests-status" role="status"></p>
+        <ul id="access-requests-list"></ul>
+    </dialog>
+
     <dialog id="new-conference-dialog" aria-labelledby="new-conference-title">
         <h2 id="new-conference-title">New conference</h2>
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
@@ -1384,7 +1409,8 @@
         </section>
         <section id="new-conference-done" data-new-step="4" hidden>
             <h3>Submissions are open</h3>
-            <p>Tell your authors to sign in at <strong id="new-conference-address"></strong> and open <strong>My submissions</strong>.</p>
+            <p>Send this link to your authors. They sign in or sign up, and can submit at once:</p>
+            <p><code id="new-conference-link"></code></p>
             <p>Next, you can invite the people who help you. Both can wait.</p>
             <div class="member-actions"><button id="new-conference-reviewers" type="button" class="btn btn-primary">Invite reviewers</button><button id="new-conference-chairs" type="button" class="btn btn-outline">Invite another chair</button></div>
         </section>

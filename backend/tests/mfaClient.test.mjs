@@ -20,6 +20,7 @@ function element() {
 }
 
 function mfaPage(factors) {
+    const server = { started: false };
     const elements = new Map();
     const challenges = [];
     const context = {
@@ -34,10 +35,12 @@ function mfaPage(factors) {
                 return { error: new Error('stop after challenge') };
             }
         } } }),
-        getSession: async () => ({}), getWorkspaceAccount: async () => ({}), signOut: async () => {}
+        getSession: async () => ({}), signOut: async () => {},
+        getWorkspaceAccount: async () => ({ mfaRequired: true, selfServiceActivationPending: true, mfaSetupAuthorized: true }),
+        fetch: async () => ({ ok: server.started, json: async () => ({ error: 'This account already had an authenticator.' }) })
     };
     vm.runInNewContext(`${needsMfaSource}\n${read('mfa.js')}\nglobalThis.initializeMfa = initializeMfa;`, context);
-    return { get: id => context.document.getElementById(id), initialize: context.initializeMfa, challenges };
+    return { get: id => context.document.getElementById(id), initialize: context.initializeMfa, challenges, server };
 }
 
 const enrolledChair = {
@@ -64,27 +67,16 @@ test('a missing pinned authenticator leads to recovery and never to a new enroll
     assert.match(page.get('mfa-description').textContent, /recovery/);
 });
 
-test('an account without a bound authenticator needs an activation code', async () => {
+test('a first authenticator starts without a code, and a lost one asks for a code', async () => {
     const page = mfaPage([]);
+    page.server.started = true;
     await page.initialize({ ...enrolledChair, approvedTotpFactorId: null }, () => {});
-    assert.equal(page.get('mfa-activation').hidden, false);
-    assert.equal(page.get('mfa-form').hidden, true);
-});
+    assert.equal(page.get('mfa-enroll').hidden, false);
+    assert.notEqual(page.get('mfa-activation').hidden, false);
 
-test('only accounts without a privileged workspace role can continue with viewer access', async () => {
-    for (const [changes, offered] of [
-        [{}, true],
-        [{ role: 'admin', conferenceOnly: false }, false],
-        [{ role: 'chair', conferenceOnly: false }, false],
-        [{ supportOnly: true }, false]
-    ]) {
-        const page = mfaPage([]);
-        let skipped = 0;
-        await page.initialize({ ...enrolledChair, ...changes }, () => {}, () => { skipped += 1; });
-        assert.equal(page.get('mfa-skip').hidden, !offered, JSON.stringify(changes));
-        if (offered) {
-            page.get('mfa-skip').handlers.click();
-            assert.equal(skipped, 1);
-        }
-    }
+    const lost = mfaPage([]);
+    await lost.initialize({ ...enrolledChair, approvedTotpFactorId: null }, () => {});
+    assert.equal(lost.get('mfa-activation').hidden, false);
+    assert.equal(lost.get('mfa-form').hidden, true);
+    assert.match(lost.get('mfa-description').textContent, /already had an authenticator/);
 });

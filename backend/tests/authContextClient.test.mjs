@@ -33,17 +33,17 @@ test('conference-only context skips legacy workspace lookup', async () => {
     assert.deepEqual(requests, ['/api/auth/context']);
 });
 
-test('unapproved unavailable context fails without workspace bootstrap lookup', async () => {
+test('unapproved unavailable context opens the empty page without workspace bootstrap lookup', async () => {
     const { api, requests } = authClient(async () => response({
         accessUnavailable: true, trustedSetupApproved: false, mfaSetupAuthorized: false
     }));
-    await assert.rejects(api.getWorkspaceAccount(session), /No active conference access/);
+    assert.equal((await api.getWorkspaceAccount(session)).accessUnavailable, true);
     assert.deepEqual(requests, ['/api/auth/context']);
 });
 
 test('operator-approved unavailable context cannot create workspace access through a legacy lookup', async () => {
     const { api, requests } = authClient(async () => response({ accessUnavailable: true, trustedSetupApproved: true }));
-    await assert.rejects(api.getWorkspaceAccount(session), /No active conference access/);
+    assert.equal((await api.getWorkspaceAccount(session)).accessUnavailable, true);
     assert.deepEqual(requests, ['/api/auth/context']);
 });
 
@@ -76,7 +76,7 @@ test('users without privileged MFA requirements can enter the workspace', () => 
 
 test('conference-only workspace returns before analytics and settings initialization', () => {
     const main = fs.readFileSync(path.join(publicDir, 'main.js'), 'utf8');
-    const branch = main.slice(main.indexOf('if (account.conferenceOnly)'));
+    const branch = main.slice(main.indexOf('if (account.conferenceOnly || account.accessUnavailable)'));
     assert.ok(branch.indexOf('return;') < branch.indexOf('wireUploadView();'));
     assert.ok(branch.indexOf('return;') < branch.indexOf('wireSettingsView();'));
     assert.ok(branch.indexOf('return;') < branch.indexOf('checkExistingData();'));

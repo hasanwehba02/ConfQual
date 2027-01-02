@@ -1,3 +1,4 @@
+import { submissionLink } from './invitationStatus.js';
 import { state } from './state.js';
 
 const base = '/api/conference-access';
@@ -237,7 +238,7 @@ export function wireNewConference({ email, openSetup }) {
     get('open').addEventListener('click', () => void run(async () => {
         await send(`/drafts/${draft.id}/publication`, 'POST', { researchVersion: policies.research.version,
             ...(draft.demos && { demosVersion: policies.demos.version }) });
-        get('address').textContent = window.location.host;
+        get('link').textContent = submissionLink(draft.id);
         show(4);
     }));
     get('reviewers').addEventListener('click', () => {

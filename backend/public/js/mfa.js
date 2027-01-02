@@ -11,21 +11,13 @@ const enrollButton = document.getElementById('mfa-enroll-btn');
 let supabase;
 let factorId;
 let finishSignIn;
-let continueAsViewer;
-const skipButton = document.getElementById('mfa-skip');
-
-skipButton.addEventListener('click', () => continueAsViewer());
 
 document.getElementById('mfa-signout').addEventListener('click', signOut);
 
 const sessionIsGone = error => error.status === 401 || error.name === 'AuthSessionMissingError';
 
-export async function initializeMfa(account, onVerified, onSkip) {
+export async function initializeMfa(account, onVerified) {
     finishSignIn = onVerified;
-    continueAsViewer = onSkip;
-    // The server still requires MFA on every privileged request. This only keeps an
-    // unanswered chair or reviewer invitation from blocking someone's viewer access.
-    skipButton.hidden = !onSkip || account.role !== 'viewer' || account.supportOnly === true;
     try {
         await initialize(account);
     } catch (error) {
@@ -39,7 +31,12 @@ async function initialize(account) {
     const pinnedFactorId = account.approvedTotpFactorId;
     if (!pinnedFactorId && !account.trustedSetupApproved &&
         !account.selfServiceActivationPending && !account.mfaSetupAuthorized) {
-        description.textContent = 'A one-time activation code is required to set up your authenticator.';
+        // The first authenticator needs no code. The server refuses if there was one before.
+        const session = await getSession();
+        const response = await fetch('/api/auth/activation/start', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } });
+        if (response.ok) return initialize(await getWorkspaceAccount(session));
+        const { error } = await response.json().catch(() => ({}));
+        description.textContent = error || 'A one-time activation code is required to set up your authenticator.';
         activationSection.hidden = false;
         return;
     }
@@ -68,7 +65,7 @@ async function initialize(account) {
             description.textContent = 'No verified authenticator is available. Contact the operator to begin account recovery.';
             return;
         }
-        description.textContent = 'An authenticator app is required for this workspace role.';
+        description.textContent = 'Every account is protected with an authenticator app, such as Google Authenticator or Apple Passwords.';
         enrollSection.hidden = false;
     }
 }

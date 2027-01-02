@@ -89,7 +89,7 @@ export function wireLogin(openSession) {
                 await openSession(data.session);
                 return;
             }
-            signupMessage.textContent = 'If registration is enabled, check this email for a confirmation link. After confirming, ask your conference chair to invite this exact address before signing in.';
+            signupMessage.textContent = `We sent a link to ${email}. Open it within one hour to confirm your address, and look in your spam folder too. If you already have an account, sign in instead.`;
         } catch (error) {
             signupMessage.textContent = authMessage(error, 'Account creation failed.');
         } finally {

@@ -8,6 +8,8 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- Anyone can sign up. New accounts see nothing until a chair invites them or gives them a submission link, and can ask for permission to run conferences.
+- Invitations to chairs, reviewers, subreviewers and authors are sent by email. Nobody needs a one-time code any more.
 - Create a conference from nothing in three steps. Chairs choose whether reviewers see the authors, give the deadline in any time zone, and can stop and continue later. Invited demos are optional.
 - Chairs can email reviewers who still owe reviews, by hand or automatically some days before the deadline. They see the recipients and the text first. The email names no paper.
 - People who only want analytics start with the upload and land on the dashboard. Nothing else has to be set up.
@@ -32,6 +34,8 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- Every account is protected with an authenticator app, which people set up themselves.
+- Conferences are no longer listed for every author. Chairs give authors a link.
 - The code is no longer under the MIT license. It is public for viewing only, and all rights are reserved.
 - Uploading a conference opens in the same kind of window as creating one.
 - Signing in and creating an account are two sides of one switch.

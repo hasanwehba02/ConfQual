@@ -18,13 +18,13 @@ function element() {
         hidden: true, disabled: false, textContent: '', handlers: {}, elements: {},
         classList: { add() {}, remove() {} },
         addEventListener(name, handler) { node.handlers[name] = handler; },
-        querySelector: () => element(), reset() {}
+        querySelector: () => element(), reset() {}, click() {}
     };
     return node;
 }
 
 // Runs the real start-up code against a synthetic provider and context endpoint.
-async function load({ path = '/', session = null, context = async () => viewer, auth = {} } = {}) {
+async function load({ path = '/', kept = new Map(), session = null, context = async () => viewer, auth = {} } = {}) {
     const elements = new Map();
     const get = id => elements.get(id) ?? elements.set(id, element()).get(id);
     const seen = { mfa: 0, workspace: 0, contexts: 0, visited: [], signOuts: 0, reloads: 0 };
@@ -40,10 +40,11 @@ async function load({ path = '/', session = null, context = async () => viewer, 
         location: { get href() { return location.href; }, get pathname() { return location.pathname; }, origin: location.origin,
             replace: url => seen.visited.push(url), reload: () => { seen.reloads += 1; } },
         history: { replaceState: (_state, _title, url) => { location.href = new URL(url, location).href; } },
-        localStorage: { removeItem() {} },
-        sessionStorage: { getItem: key => saved.get(key) ?? null, removeItem: key => saved.delete(key) },
+        localStorage: { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) },
+        sessionStorage: { setItem: (key, value) => saved.set(key, value), getItem: key => saved.get(key) ?? null, removeItem: key => saved.delete(key) },
         supabase: { createClient: () => client },
-        fetch: async url => {
+        fetch: async (url, options) => {
+            if (options?.method === 'POST' && url.endsWith('/join')) { seen.visited.push(url); return { ok: true, status: 200, json: async () => ({}) }; }
             if (url === '/api/auth/config') return { ok: true, status: 200, json: async () => ({ url: 'https://synthetic.supabase.co', publishableKey: 'key' }) };
             seen.contexts += 1;
             const body = await context();
@@ -95,6 +96,21 @@ test('an account that has not accepted the current AI-use policy is asked before
     assert.deepEqual(page.visible(), ['workspace-view']);
 });
 
+test('a submission link survives signing up and is used once, after the authenticator', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const kept = new Map();
+    const before = await load({ path: `/?submit=${id}`, kept });
+    assert.deepEqual([before.visible(), kept.get('confqual-submit')], [['login-view'], id]);
+    const waiting = await load({ kept, session: { access_token: 'aal1', user: {} }, context: async () => admin });
+    assert.deepEqual([waiting.visible(), waiting.seen.visited], [['mfa-view'], []]);
+    const page = await load({ kept, session: { access_token: 'aal2', user: {} }, context: async () => viewer });
+    assert.deepEqual(page.visible(), ['workspace-view']);
+    assert.deepEqual(page.seen.visited, [`/api/conference-access/native-author/${id}/join`]);
+    assert.equal(kept.size, 0);
+    await load({ path: '/?submit=<script>', kept });
+    assert.equal(kept.size, 0, 'only a conference id is remembered');
+});
+
 test('no stored session shows sign-in without calling the context endpoint', async () => {
     const page = await load();
     assert.deepEqual(page.visible(), ['login-view']);
@@ -105,8 +121,7 @@ test('no stored session shows sign-in without calling the context endpoint', asy
 test('a revoked session, or an account that lost its access, is cleared and explained at sign-in', async () => {
     for (const [context, message] of [
         [async () => failure('Invalid or expired session', 401), /session has ended/],
-        [async () => failure('Forbidden', 403), /Forbidden/],
-        [async () => ({ accessUnavailable: true }), /No active conference access/]
+        [async () => failure('Forbidden', 403), /Forbidden/]
     ]) {
         const page = await load({ session: { access_token: 'old', user: {} }, context });
         assert.deepEqual(page.visible(), ['login-view']);

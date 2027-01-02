@@ -146,7 +146,7 @@ test('program scheduling: clashes, conflicts, publication and corrections', { sk
         const published = await post('/publication', { digest });
         assert.deepEqual([published.status, published.body.version], [201, 1], published.text);
 
-        const view = await call(`/native-program/${draft}`, { actor: 'author', headers: { 'x-mfa': 'false' } });
+        const view = await call(`/native-program/${draft}`, { actor: 'author' });
         assert.equal(view.status, 200);
         const { version, published_at: publishedAt, ...content } = view.body;
         assert.ok(version && publishedAt);

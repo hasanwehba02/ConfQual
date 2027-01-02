@@ -1,11 +1,5 @@
+import { invitationStatus } from './invitationStatus.js';
 const roleLabels = { lead_chair: 'Lead chair', chair: 'Chair', viewer: 'Viewer' };
-
-function activationStatus(result, outcome) {
-    const proof = result?.activationProof;
-    if (!proof?.proof) return outcome;
-    const expiry = new Date(proof.expiresAt).toLocaleString();
-    return `${outcome} Share this one-time activation code with the chair through a separate trusted channel: ${proof.proof}. It expires ${expiry}. This code is shown only once.`;
-}
 
 export function wireMembersView({ conferenceOnly = false } = {}) {
     const dialog = document.getElementById('members-dialog');
@@ -48,14 +42,14 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
         controls.forEach(control => { control.disabled = true; });
         status.textContent = 'Saving…';
         try {
-            const result = await send(url, role ? {
+            await send(url, role ? {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ role })
             } : { method: 'DELETE' });
             if (!signal.aborted) {
                 await loadRoster();
-                if (role === 'chair') status.textContent = activationStatus(result, 'Role updated. Chair access requires MFA.');
+                if (role === 'chair') status.textContent = 'Role updated.';
                 if (dialog.open) picker.focus();
             }
         } catch (error) {
@@ -127,7 +121,7 @@ export function wireMembersView({ conferenceOnly = false } = {}) {
             if (!signal.aborted) {
                 if (options.method === 'POST') inviteForm.reset();
                 await loadRoster();
-                if (options.method === 'POST') status.textContent = activationStatus(result, 'Invitation created. ConfQual does not email it, so ask them to sign in with this address.');
+                if (options.method === 'POST') status.textContent = invitationStatus(result, JSON.parse(options.body).email);
             }
         } catch (error) {
             // The invitation may have changed since the list loaded, so reload it too.
