@@ -13,6 +13,7 @@ const { reviewProgress, reviewProgressJoin, canTakeMore } = require('../services
 const { couldReadReviewsSql } = require('../services/nativeDecisions');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { emailPattern, uuid } = require('../utils/patterns');
+const { emailsInvitation } = require('../services/invitationEmails');
 
 const activationProofService = createActivationProofService();
 const unavailable = 'Review assignment unavailable.';
@@ -112,13 +113,13 @@ function createNativeReviewerRouter({ requireCreatorMfa }) {
             });
             res.json(rows);
         }))
-        .post(...protectedRoute, asyncHandler(async (req, res) => {
+        .post(...protectedRoute, emailsInvitation('a reviewer'), asyncHandler(async (req, res) => {
             const invitation = await withNativeChair(req, (client, draftId) => invite(client, draftId, req, req.body));
             res.set('Cache-Control', 'no-store').status(201).json(invitation);
         }));
 
     // A new invitation, so the old link and code stop working and the seven days start again.
-    router.post('/drafts/:draftId/reviewer-invitations/:invitationId/resend', ...protectedRoute, asyncHandler(async (req, res) => {
+    router.post('/drafts/:draftId/reviewer-invitations/:invitationId/resend', ...protectedRoute, emailsInvitation('a reviewer'), asyncHandler(async (req, res) => {
         if (!uuid.test(req.params.invitationId)) throw new NotFoundError('Invitation not found');
         const invitation = await withNativeChair(req, async (client, draftId) =>
             invite(client, draftId, req, await revokePending(client, draftId, req.params.invitationId)));

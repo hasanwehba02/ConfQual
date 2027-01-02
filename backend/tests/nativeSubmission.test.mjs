@@ -63,7 +63,7 @@ test('native submission revisions, receipts, private files, and verified coautho
     const base = `http://127.0.0.1:${server.address().port}/api/conference-access/native-author`;
     const path = (track = 'research', draftId = draft) => `/${draftId}/tracks/${track}/submissions`;
     const request = (suffix, { actor = 'owner', method = 'GET', body, extra = {} } = {}) => {
-        const headers = { authorization: `Bearer ${actor}`, ...extra };
+        const headers = { authorization: `Bearer ${actor}`, 'x-mfa': 'true', ...extra };
         if (body && !(body instanceof FormData)) {
             headers['Content-Type'] = 'application/json';
             body = JSON.stringify(body);
@@ -85,6 +85,8 @@ test('native submission revisions, receipts, private files, and verified coautho
         form.append('file', new Blob([bytes], { type }), name);
         return form;
     };
+    assert.deepEqual(await (await request('/tracks')).json(), [], 'nothing is shown before the submission link was opened');
+    assert.equal((await request(`/${draft}/join`, { method: 'POST' })).status, 200);
     const tracks = await (await request('/tracks')).json();
     assert.ok(tracks.filter(row => row.draft_id === draft).every(row => row.track === 'research'));
     assert.equal((await request(path(), { extra: { 'x-unapproved': 'true' } })).status, 200);
@@ -140,7 +142,8 @@ test('native submission revisions, receipts, private files, and verified coautho
     const chairRequest = (suffix, actor = 'chair', options = {}) => request(suffix, {
         ...options, actor, extra: { 'x-mfa': 'true', ...options.extra }
     });
-    assert.equal((await request(chairItem, { actor: 'chair' })).status, 403);
+    assert.equal((await request(chairItem, { actor: 'chair', extra: { 'x-mfa': 'false' } })).status, 403);
+    assert.equal((await request('/tracks', { extra: { 'x-mfa': 'false' } })).status, 403, 'authors need their authenticator too');
     assert.equal((await chairRequest(chairItem, 'outsider')).status, 404);
     const chairView = await (await chairRequest(chairItem)).json();
     assert.equal(chairView.anonymous, true);
@@ -155,7 +158,7 @@ test('native submission revisions, receipts, private files, and verified coautho
     assert.ok(chairInvite.id);
     const acceptPath = `/native-chair/invitations/${chairInvite.id}/accept`;
     assert.equal((await chairRequest(acceptPath, 'owner', { method: 'POST' })).status, 404);
-    assert.equal((await request(acceptPath, { actor: 'outsider', method: 'POST' })).status, 403);
+    assert.equal((await request(acceptPath, { actor: 'outsider', method: 'POST', extra: { 'x-mfa': 'false' } })).status, 403);
     assert.equal((await chairRequest(acceptPath, 'outsider', { method: 'POST' })).status, 204);
     assert.equal((await chairRequest(chairItem, 'outsider')).status, 200);
     assert.equal((await chairRequest(`${chairItem}/conflict`, 'chair', { method: 'POST' })).status, 204);

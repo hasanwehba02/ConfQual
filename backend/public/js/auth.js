@@ -78,9 +78,6 @@ export async function getWorkspaceAccount(session) {
     if (!response.ok) {
         throw Object.assign(new Error(account.error || 'Unable to verify workspace access'), { status: response.status });
     }
-    if (account.accessUnavailable) {
-        throw Object.assign(new Error('No active conference access. Ask your chair or administrator to set up your access.'), { status: 403 });
-    }
     return account;
 }
 

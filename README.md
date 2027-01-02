@@ -72,10 +72,9 @@ out clears it. Closing the tab normally does too, although a browser that
 reopens closed tabs may restore it. Password reset sessions and support grant
 tokens stay in memory only.
 
-Invited viewers need no MFA. Chairs, workspace admins, and support operators
-use a short-lived, single-use activation code issued by a live invitation,
-explicit workspace provisioning, or a customer-authorized support grant to
-enroll TOTP without routine operator approval. Support access remains
+Every account needs MFA. People set up their first authenticator themselves
+after confirming their email. An account that ever had one cannot do that again:
+an operator restores it after verifying the person. Support access remains
 time-limited, read-only, and scoped by its grant. Lost-factor recovery stays a
 restricted operator operation with independent identity verification.
 

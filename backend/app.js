@@ -9,6 +9,7 @@ const analyticsRoutes = require('./routes/analyticsRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
 const authRoutes = require('./routes/authRoutes');
 const supportRoutes = require('./routes/supportRoutes');
+const { createAccessRequestRouter } = require('./routes/accessRequestRoutes');
 const { createActivationRouter } = require('./routes/activationRoutes');
 const { createConferenceAccessRouter } = require('./routes/conferenceAccessRoutes');
 const { createPageRouter } = require('./routes/pageRoutes');
@@ -127,7 +128,9 @@ function createApp({
     app.get('/api/auth/context', authMiddleware, authRoutes.getAuthContext);
     app.get('/api/auth/me', authMiddleware, workspaceMiddleware, authRoutes.getCurrentUser);
     app.use('/api/auth/activation', authMiddleware, createActivationRouter());
-    app.use('/api/conference-access', authMiddleware,
+    const withFactor = [authMiddleware, (req, _res, next) => { req.workspaceRole = 'viewer'; next(); }, privilegedMfaMiddleware];
+    app.use('/api/access-requests', withFactor, createAccessRequestRouter());
+    app.use('/api/conference-access', withFactor,
         createConferenceAccessRouter(privilegedMfaMiddleware));
     app.use('/api/support', authMiddleware, workspaceMiddleware, privilegedMfaMiddleware, supportRoutes);
     const supportWorkspace = createSupportWorkspaceMiddleware(workspaceMiddleware);

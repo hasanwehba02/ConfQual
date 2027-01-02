@@ -107,7 +107,7 @@ test('subreviewer delegation', {
     const chairPath = (draft, id) => `/native-chair/${draft}/delegations/${id}`;
     const approve = (draft, id, actor = 'lead') => call(actor, 'POST', `${chairPath(draft, id)}/approve`);
     const mine = '/native-subreviewers/delegations';
-    const accept = (id, actor = 'helper') => call(actor, 'POST', `${mine}/${id}/accept`, undefined, { mfa: false });
+    const accept = (id, actor = 'helper') => call(actor, 'POST', `${mine}/${id}/accept`);
     const readPaper = (id, actor = 'helper') => call(actor, 'GET', `${mine}/${id}/paper`);
     const chairRow = async (draft, id, actor = 'lead') => (await ok(actor, 'GET', `/native-chair/${draft}/delegations`)).delegations.find(row => row.id === id);
     const reviewerRow = async (draft, paper, id) => (await ok('reviewer', 'GET', own(draft, paper))).delegations.find(row => row.id === id);
@@ -169,7 +169,7 @@ test('subreviewer delegation', {
         assert.deepEqual(await ok('helper', 'GET', mine), []);
         assert.equal((await accept(id)).status, 404);
         await shut(id, 'proposed');
-        assert.equal((await ok('helper', 'GET', '/context', undefined, { base: '/api/auth', mfa: false })).mfaRequired, false);
+        assert.equal((await ok('helper', 'GET', '/context', undefined, { base: '/api/auth', mfa: false })).mfaRequired, true);
         assert.equal((await approve(draft, id, 'reviewer')).status, 404, 'a reviewer cannot approve');
         assert.equal((await approve(draft, id, 'helper')).status, 404);
 
@@ -178,7 +178,7 @@ test('subreviewer delegation', {
         assert.ok(!JSON.stringify(await ok('reviewer', 'GET', own(draft, paper))).includes(approved.activationProof.proof));
         const context = await ok('helper', 'GET', '/context', undefined, { base: '/api/auth', mfa: false });
         assert.deepEqual([context.conferenceOnly, context.mfaRequired], [true, true]);
-        const [invitation] = await ok('helper', 'GET', mine, undefined, { mfa: false });
+        const [invitation] = await ok('helper', 'GET', mine);
         assert.deepEqual(Object.keys(invitation).sort(), ['contributed_at', 'expires_at', 'id', 'name', 'status', 'track', 'year']);
         assert.equal(invitation.status, 'pending');
         assert.equal((await readPaper(id)).status, 404, 'pending is not access');

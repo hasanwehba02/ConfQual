@@ -118,6 +118,9 @@ async function liveScope(client, scope, email, subjectUserId) {
                 FOR SHARE OF g, issuer`;
             params = [scope.scope_id, subjectUserId, scope.issuer_user_id];
             break;
+        case 'own_enrollment':
+            // Started by the person, or issued by an operator after a lost authenticator.
+            return scope.scope_id === subjectUserId ? { issuer_user_id: scope.issuer_user_id } : null;
         default:
             return null;
     }
@@ -126,12 +129,45 @@ async function liveScope(client, scope, email, subjectUserId) {
     return live;
 }
 
+// An account that ever had an authenticator gets a new one only from an operator, who checks the person.
+// Approvals from before codes existed are kept in the account's metadata, also after a recovery.
+async function refuseReplacement(client, req) {
+    const { rowCount } = await client.query('SELECT 1 FROM public.trusted_user_factor WHERE user_id = $1 LIMIT 1', [req.user.sub]);
+    const { confqual_access_approved: approved, confqual_approved_totp_factor_id: factorId } = req.authUser.app_metadata ?? {};
+    // "false" and null are what a recovery leaves behind.
+    if (rowCount || approved === false || factorId === null) {
+        throw new AppError('This account already had an authenticator. Ask your operator to restore your access.', 409);
+    }
+}
+
+// Only these codes come from an operator. All others are made by people inside the application.
+const operatorScopes = ['workspace_provision', 'own_enrollment'];
+
 function createActivationRouter({
     database = db,
     activationService = createActivationProofService({ database }),
     getSessionFactorId = (sessionId, userId) => database.getSessionFactorId(sessionId, userId)
 } = {}) {
     const router = express.Router();
+
+    // Everyone sets up an authenticator, and the first one needs no code: a confirmed address and a live
+    // session are enough. An account that ever had one needs a code from an operator, so that whoever
+    // takes over a mailbox cannot replace it.
+    router.post('/start', asyncHandler(async (req, res) => {
+        const email = verifiedEmail(req);
+        const subjectUserId = req.user?.sub;
+        if (!email || typeof subjectUserId !== 'string' || !uuid.test(subjectUserId)) throw new AppError('A verified identity is required.', 403);
+        await database.withTransaction(async client => {
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`own-enrollment:${subjectUserId}`]);
+            await refuseReplacement(client, req);
+            if (req.authUser.app_metadata?.confqual_access_approved) throw new AppError('This account already has an authenticator.', 409);
+            const scope = { scopeKind: 'own_enrollment', scopeId: subjectUserId, email };
+            const { proof } = await activationService.issue({ ...scope, issuerUserId: subjectUserId, expiresAt: new Date(Date.now() + 5 * 60 * 1000) }, client);
+            const { claimed } = await activationService.claim({ ...scope, subjectUserId, sessionId: req.user.session_id, proof }, client);
+            if (!claimed) throw invalidActivation();
+        });
+        res.json({ started: true });
+    }));
 
     router.post('/claim', asyncHandler(async (req, res) => {
         const email = verifiedEmail(req);
@@ -151,6 +187,7 @@ function createActivationRouter({
                 WHERE recipient_email = $1 AND proof_digest = $2 AND revoked_at IS NULL`, [email, digest]);
             if (!scope) throw invalidActivation();
             if (!await liveScope(client, scope, email, subjectUserId)) throw invalidActivation();
+            if (!operatorScopes.includes(scope.scope_kind)) await refuseReplacement(client, req);
             const claimed = await activationService.claim({
                 scopeKind: scope.scope_kind,
                 scopeId: scope.scope_id,

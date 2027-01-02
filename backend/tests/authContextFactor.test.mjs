@@ -122,7 +122,7 @@ test('a workspace viewer with a live support grant must verify MFA and is offere
         };
         assert.deepEqual(await read(), { supportAccess: true, supportOnly: false, mfaRequired: true });
         granted = false;
-        assert.deepEqual(await read(), { supportAccess: false, supportOnly: false, mfaRequired: false });
+        assert.deepEqual(await read(), { supportAccess: false, supportOnly: false, mfaRequired: true });
     } finally {
         db.query = originalQuery;
     }

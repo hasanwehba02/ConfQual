@@ -141,6 +141,19 @@ function createNativeSubmissionRouter() {
     const router = express.Router();
     router.use(requireVerifiedEmail);
 
+    // The submission link of a conference. The chair gives it to authors, and nobody else sees the conference.
+    router.post('/:draftId/join', asyncHandler(async (req, res) => {
+        const { draftId } = req.params;
+        if (!uuid.test(draftId)) throw new NotFoundError('This submission link is not valid.');
+        const { rows: [conference] } = await db.query(`SELECT p.draft_id, p.name, p.year FROM conference_publication p
+            JOIN conference_draft d ON d.id = p.draft_id
+            JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
+            WHERE p.draft_id = $1 AND NOT EXISTS (SELECT 1 FROM native_conference_archive a WHERE a.draft_id = p.draft_id AND a.reopened_at IS NULL)`, [draftId]);
+        if (!conference) throw new NotFoundError('This submission link is not valid.');
+        await db.query('INSERT INTO native_conference_author (draft_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [draftId, req.user.sub]);
+        res.json(conference);
+    }));
+
     router.get('/tracks', asyncHandler(async (req, res) => {
         const { rows } = await db.query(`SELECT p.draft_id, p.name, p.year, d.website, d.place, d.contact_email,
             d.starts_on::text, d.ends_on::text, t.track, t.version,
@@ -150,7 +163,8 @@ function createNativeSubmissionRouter() {
             FROM conference_publication p JOIN conference_draft d ON d.id = p.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'
             JOIN native_published_track t ON t.draft_id = p.draft_id
-            WHERE t.template->>'admission' = 'open' OR EXISTS (SELECT 1 FROM native_author_invitation i
+            WHERE (t.template->>'admission' = 'open' AND EXISTS (SELECT 1 FROM native_conference_author j
+                    WHERE j.draft_id = p.draft_id AND j.account_id = $1)) OR EXISTS (SELECT 1 FROM native_author_invitation i
                 WHERE i.draft_id = p.draft_id AND i.accepted_by = $1 AND i.status = 'accepted') OR
                 EXISTS (SELECT 1 FROM native_submission s WHERE s.draft_id = p.draft_id AND s.track = t.track
                     AND (s.author_id = $1 OR EXISTS (SELECT 1 FROM native_submission_coauthor c

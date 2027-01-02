@@ -103,7 +103,7 @@ Route modules in `backend/routes/` call controllers, services, repositories and 
 Review text, identities and submissions are confidential.
 
 1. **No external analytics or AI services.** The browser and the backend contact the configured Supabase Auth service for sign-in, session checks, MFA and password reset. That service may be hosted externally. Conference data is stored in the PostgreSQL database named in `DATABASE_URL`.
-2. **Review reminders are the only conference email.** They are off until an operator sets `BREVO_API_KEY`, `EMAIL_FROM` and `APP_URL`. Brevo, in the EU, then receives the reviewer's address, the conference name and year, how many reviews are due and when. The email names no paper and is plain text. ConfQual does not email invitations or decisions: chairs tell people to sign in, and decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
+2. **Reminders, invitations and access answers are the only emails.** They are off until an operator sets `BREVO_API_KEY`, `EMAIL_FROM` and `APP_URL`. Brevo, in the EU, then receives the person's address, the conference name and year, their role, and for reminders how many reviews are due and when. No email names a paper, and all are plain text. ConfQual does not email decisions: chairs tell authors to sign in, and decision notices are queued in the database but not delivered. Sign-in and recovery email comes from Supabase Auth.
 3. **Anonymization setting.** When a workspace turns it on, analytics responses replace reviewer and sub-reviewer names and email addresses before they reach the browser, and custom submission fields are omitted. If the setting cannot be read, the application anonymizes.
 4. **Local sentiment model.** Review text is scored in the application process with the bundled quantized `philschmid/MiniLM-L6-H384-uncased-sst2` model on ONNX Runtime. Loading remote models is disabled. `SENTIMENT_ANALYSIS_MODE=rules` replaces the model with a word list, which is also the fallback if the model fails.
 
@@ -156,11 +156,13 @@ Chairs cannot see a paper they have a conflict with, whatever their role.
 
 ### 4.3 Sign-in, MFA and Activation
 
-Anyone can create a sign-in identity; that grants no role. Every account accepts the **AI-use policy** once: at registration, or at the next sign-in if it is older. The text and its version are in `backend/services/aiUsePolicy.js`, acceptances in `ai_use_policy_acceptance`. Raising the version asks everyone again. The page asks before it opens anything; the API itself does not refuse an account that has not accepted. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
+Anyone can create an account; that grants no role, shows no conference and cannot create one. Someone who wants to run conferences sends an access request (`routes/accessRequestRoutes.js`). The operators named in `CONFQUAL_OPERATORS` approve it, which creates an empty workspace. Authors open the **submission link** of a conference, which their chair gives them; before that the conference is not listed for them (`native_conference_author`). Every account accepts the **AI-use policy** once: at registration, or at the next sign-in if it is older. The text and its version are in `backend/services/aiUsePolicy.js`, acceptances in `ai_use_policy_acceptance`. Raising the version asks everyone again. The page asks before it opens anything; the API itself does not refuse an account that has not accepted. Invitations are matched to the account's **verified** email address. Invitations expire after seven days (author invitations no later than the track deadline) and can be revoked.
 
-A second factor (TOTP) is required for workspace administrators and chairs, conference chairs, reviewers and subreviewers working on papers, and support operators. Authors, attendees and viewers do not need it. The server checks that the current session was verified with the exact factor approved for the account.
+A second factor (TOTP) is required for **every account**. Apart from accepting the policy and setting up the authenticator, no signed-in route answers without it. The server checks that the current session was verified with the exact factor approved for the account.
 
-A new chair, reviewer, subreviewer or support operator enrolls with a single-use **activation code** that lasts one hour, issued with the invitation or grant and passed on by the person who issued it. Operators can also approve and recover factors with `./operator` or `backend/scripts/manageTrustedAuth.js`. The browser keeps a session in the tab's `sessionStorage`.
+People set up their first authenticator themselves: a confirmed address and the current session are enough (`POST /api/auth/activation/start`). An account that ever had an authenticator cannot do that again, so that somebody who takes over a mailbox cannot replace it; an operator has to restore it. A customer's support grant comes with a single-use **activation code**, which also works for a first authenticator, and every use of the grant needs its secret token.
+
+**Invitations** are emailed when the email service is set up (`services/invitationEmails.js`). The email holds no secret, because only an account with that confirmed address can accept. The chair sees whether the email was sent, and an invitation never fails because of email. Operators can also approve and recover factors with `./operator` or `backend/scripts/manageTrustedAuth.js`. The browser keeps a session in the tab's `sessionStorage`.
 
 ---
 
@@ -285,6 +287,7 @@ Uploaded PDFs are stored in the database.
 | 046 | AI tools reported with a review; limits for review hints |
 | 047 | Review reminder emails and the days before the deadline on which they are sent |
 | 048 | Details of a conference, papers whose reviewers see the authors, and demos as a choice |
+| 049 | Own authenticator setup, submission links of authors, and access requests |
 
 Numbers 025, 031, 038 and 039 are not used.
 

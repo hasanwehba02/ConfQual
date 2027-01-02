@@ -40,6 +40,7 @@ import { checkExistingData } from './dashboardView.js';
 import { forgetSession, getSession, getSupabase, getWorkspaceAccount, hasStoredSession, installAuthenticatedFetch, isTransient, needsMfa, signOut } from './auth.js';
 import { consumeAuthCallback, wireLogin } from './login.js';
 import { initializeMfa } from './mfa.js';
+import { wireAccessRequests } from './accessRequests.js';
 import { wireSupportPortal } from './supportPortal.js';
 import { wireDialogs } from './dialogs.js';
 import { wireHeaderMenu } from './headerMenu.js';
@@ -103,6 +104,28 @@ async function sessionFailed(error) {
     showLogin(error.status === 403 ? error.message : sessionOver);
 }
 
+// An author's link survives signing up, the confirmation email and the authenticator.
+const LINK = 'confqual-submit';
+function rememberSubmissionLink(url) {
+    const id = url.searchParams.get('submit');
+    if (/^[0-9a-f-]{36}$/i.test(id ?? '')) window.localStorage.setItem(LINK, id);
+}
+
+async function openSubmissionLink() {
+    const id = window.localStorage.getItem(LINK);
+    if (!id) return false;
+    const response = await fetch(`/api/conference-access/native-author/${id}/join`, { method: 'POST' }).catch(() => null);
+    // After a passing error the link is tried again at the next sign-in.
+    if (response?.ok || response?.status === 404) window.localStorage.removeItem(LINK);
+    if (!response?.ok) {
+        window.alert(response?.status === 404 ? 'This submission link does not work. Ask the chair of the conference for a new one.'
+            : 'The conference could not be opened just now. Reload the page to try again.');
+        return false;
+    }
+    window.sessionStorage.setItem('confqual-open-conference', id);
+    return true;
+}
+
 // Every way in ends here, so the server's current answer always decides what opens.
 async function openSession(session) {
     let account;
@@ -120,17 +143,21 @@ async function openSession(session) {
     }
     const awaitingApproval = account.mfaSetupAuthorized && !account.approvedFactorVerified;
     if (!needsMfa(account) && !awaitingApproval) {
+        const joined = await openSubmissionLink();
+        if (joined) account = await getWorkspaceAccount(session).catch(() => account);
         showWorkspace(session, account);
+        if (joined) document.getElementById('author-portal-btn').click();
         return;
     }
     showOnly(mfaView);
     window.history.replaceState(null, '', '/mfa.html');
     document.title = 'Verify sign-in | ConfQual';
-    await initializeMfa(account, openSession, () => showWorkspace(session, account));
+    await initializeMfa(account, openSession);
 }
 
 async function start() {
     const url = new URL(window.location.href);
+    rememberSubmissionLink(url);
     // The provider falls back to its site address when the reset page is not an allowed redirect.
     if (new URLSearchParams(url.hash.slice(1)).get('type') === 'recovery') {
         window.location.replace(`/reset-password.html${url.hash}`);
@@ -194,7 +221,8 @@ function showWorkspace(session, account) {
     document.getElementById('logout-btn')?.addEventListener('click', signOut);
 
     wireDialogs();
-    wireHeaderMenu({ analyticsOnly: account.analyticsOnly });
+    wireHeaderMenu({ analyticsOnly: account.analyticsOnly || account.accessUnavailable });
+    void wireAccessRequests({ email: session.user.email, noConference: account.accessUnavailable });
     wireAuthorPortal();
     wireChairPortal();
     wireReviewerPortal();
@@ -207,14 +235,15 @@ function showWorkspace(session, account) {
     wireOperationsView();
     wireSuggestionsView();
     wireSharedConferences();
-    if (account.conferenceOnly) {
+    if (account.conferenceOnly || account.accessUnavailable) {
         wireMembersView({ conferenceOnly: true });
         wireUploadView({ sharedOnly: true });
         for (const id of ['conference-setup-btn', 'settings-btn', 'reset-btn', 'upload-btn']) {
             document.getElementById(id).hidden = true;
         }
         document.getElementById('members-btn').textContent = 'Invitations & members';
-        document.getElementById('empty-state').textContent = 'Choose My submissions, My reviews, Chair submissions, or Shared conferences to continue.';
+        document.getElementById('start-text').textContent = account.accessUnavailable ? ''
+            : 'Choose My submissions, My reviews, Chair submissions, or Shared conferences to continue.';
         return;
     }
 

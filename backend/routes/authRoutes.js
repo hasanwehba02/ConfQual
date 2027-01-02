@@ -21,7 +21,7 @@ async function getAuthContext(req, res, next) {
         const context = await workspaceService.resolveAuthContext(req.user, req.authUser);
         const supportAccess = context.supportOnly === true ||
             await workspaceService.hasActiveSupportGrant(req.user, req.authUser);
-        const mfaRequired = context.mfaRequired || supportAccess;
+        const mfaRequired = true;
         const trustedSetupApproved = req.authUser?.app_metadata?.confqual_access_approved === true;
         const metadataFactorId = trustedSetupApproved
             ? req.authUser?.app_metadata?.confqual_approved_totp_factor_id

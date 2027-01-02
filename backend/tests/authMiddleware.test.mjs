@@ -150,7 +150,7 @@ test('requireRole permits matching role and rejects other roles', () => {
     assert.deepEqual(res.body, { error: 'Forbidden' });
 });
 
-test('privileged workspace roles and support access require a trusted pinned verified factor', async () => {
+test('every role and support access require a trusted pinned verified factor', async () => {
     const cases = [
         { role: 'admin', aal: 'aal1', allowed: false },
         { role: 'chair', aal: undefined, allowed: false },
@@ -161,7 +161,8 @@ test('privileged workspace roles and support access require a trusted pinned ver
         { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', trusted: false, allowed: false },
         { role: 'admin', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', dbFactorId: 'other-factor', allowed: false },
         { role: 'admin', aal: 'aal2', amr: [{ method: 'phone' }], factorId: 'factor-1', allowed: false },
-        { role: 'viewer', aal: 'aal1', allowed: true },
+        { role: 'viewer', aal: 'aal1', allowed: false },
+        { role: 'viewer', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', allowed: true },
         { role: undefined, aal: 'aal2', allowed: false },
         { role: 'viewer', aal: 'aal1', supportAccess: { grantId: 'grant' }, allowed: false },
         { role: 'viewer', aal: 'aal2', amr: [{ method: 'totp' }], factorId: 'factor-1', supportAccess: { grantId: 'grant' }, allowed: true },

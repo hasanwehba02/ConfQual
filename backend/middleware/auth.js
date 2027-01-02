@@ -133,8 +133,8 @@ function createPrivilegedMfaMiddleware(
         if (!['admin', 'chair', 'viewer'].includes(req.workspaceRole)) {
             return res.status(403).json({ error: 'Workspace access required' });
         }
-        const privileged = ['admin', 'chair'].includes(req.workspaceRole) || req.supportAccess;
-        if (!privileged) return next();
+        // Every account needs its authenticator. One check is enough for each request.
+        if (req.factorVerified) return next();
 
         if (req.user?.aal !== 'aal2' || !hasVerifiedTotp(req.user)) {
             return res.status(403).json({ error: 'Multi-factor authentication required', code: 'mfa_required' });
@@ -158,6 +158,7 @@ function createPrivilegedMfaMiddleware(
             if (sessionFactorId !== approvedFactorId) {
                 return res.status(403).json({ error: 'Multi-factor authentication required', code: 'mfa_required' });
             }
+            req.factorVerified = true;
             return next();
         } catch (error) {
             return next(error);

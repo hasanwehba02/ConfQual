@@ -137,14 +137,14 @@ test('native reviewer invitation, assignment, conflict denial, and assigned-only
         assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'alternate', method: 'POST' })).status, 404);
         assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'alternate', method: 'POST',
             extra: { 'x-email': emails.reviewer } })).status, 404);
-        assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/decline`, { actor: 'reviewer', method: 'POST', mfa: false })).status, 204);
-        assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'reviewer', method: 'POST', mfa: false })).status, 404);
+        assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/decline`, { actor: 'reviewer', method: 'POST' })).status, 204);
+        assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'reviewer', method: 'POST' })).status, 404);
         const secondInvite = await request(`/drafts/${draft}/reviewer-invitations`, {
             method: 'POST', body: { track: 'research', email: emails.reviewer }
         });
         assert.equal(secondInvite.status, 201);
         invitation = await secondInvite.json();
-        assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'reviewer', method: 'POST', mfa: false })).status, 204);
+        assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'reviewer', method: 'POST' })).status, 204);
         assert.equal((await request(`/native-reviewers/invitations/${invitation.id}/accept`, { actor: 'reviewer', method: 'POST' })).status, 404);
         const accepted = await (await request('/native-reviewers/invitations', { actor: 'reviewer' })).json();
         appointmentId = accepted[0].appointment_id;

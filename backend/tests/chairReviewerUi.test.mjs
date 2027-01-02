@@ -20,7 +20,8 @@ class Element {
 const hintSource = readFileSync(new URL('../public/js/reviewHints.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
 const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/js/chairPortal.js'), 'utf8')
     .replaceAll('export function ', 'function ').replace(/^import .*$/m, hintSource)
-    .replace(/^import .*$/m, 'const wireReminderEmails = () => ({ refresh() {} });');
+    .replace(/^import .*$/m, 'const wireReminderEmails = () => ({ refresh() {} });')
+    .replace(/^import .*$/m, readFileSync(new URL('../public/js/invitationStatus.js', import.meta.url), 'utf8').replaceAll('export const ', 'const '));
 
 test('chair reviewer invitation posts current conference, track, and email; renders server error inline', async () => {
     const elements = new Map();
@@ -29,7 +30,7 @@ test('chair reviewer invitation posts current conference, track, and email; rend
         getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
         createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; }
     };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
@@ -54,13 +55,13 @@ test('chair reviewer invitation posts current conference, track, and email; rend
     assert.equal(elements.get('chair-portal-status').textContent, 'Invitation already active.');
 });
 
-test('chair reviewer invitation displays a one-time activation code for secure handoff', async () => {
+test('chair reviewer invitation says that it was emailed and shows no code', async () => {
     const elements = new Map();
     const document = {
         getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
         createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; }
     };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; } }, addEventListener() {} };
     const proof = 'a'.repeat(43);
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
@@ -68,7 +69,7 @@ test('chair reviewer invitation displays a one-time activation code for secure h
         if (url.endsWith('/submissions?page=1')) return { ok: true, json: async () => [] };
         if (url.endsWith('/reviewer-invitations') && init.method !== 'POST') return { ok: true, json: async () => [] };
         return { ok: true, status: 201, json: async () => ({
-            id: 'invite-1', activationProof: { proof, expiresAt: '2027-01-01T00:00:00.000Z' }
+            id: 'invite-1', emailed: true, activationProof: { proof, expiresAt: '2027-01-01T00:00:00.000Z' }
         }) };
     } };
     vm.runInNewContext(`${source}\nglobalThis.wireChairPortal = wireChairPortal;`, context);
@@ -78,16 +79,15 @@ test('chair reviewer invitation displays a one-time activation code for secure h
     elements.get('chair-reviewer-invite-form').handlers.submit({ preventDefault() {} });
     await new Promise(resolve => setImmediate(resolve));
 
-    assert.match(elements.get('chair-portal-status').textContent, new RegExp(proof));
-    assert.match(elements.get('chair-portal-status').textContent, /separate trusted channel/);
-    assert.match(elements.get('chair-portal-status').textContent, /shown only once/);
+    assert.match(elements.get('chair-portal-status').textContent, /^Invitation emailed to /);
+    assert.ok(!elements.get('chair-portal-status').textContent.includes(proof));
 });
 
 test('chair assigns selected paper to matching appointment and revokes it after refresh', async () => {
     const elements = new Map();
     const requests = [];
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
@@ -120,7 +120,7 @@ test('chair assigns selected paper to matching appointment and revokes it after 
 test('chair revokes a pending reviewer invitation and refreshes the list', async () => {
     const elements = new Map(); const requests = []; let pending = true;
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
@@ -141,10 +141,10 @@ test('chair revokes a pending reviewer invitation and refreshes the list', async
     assert.equal(requests.filter(request => request.url.endsWith('/reviewer-invitations') && request.init.method === 'GET').length, 2);
 });
 
-test('chair resends a pending invitation and sees the new code', async () => {
+test('chair resends a pending invitation', async () => {
     const elements = new Map(); const requests = []; let current = 'invite-1';
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
@@ -168,13 +168,13 @@ test('chair resends a pending invitation and sees the new code', async () => {
     const posts = requests.filter(request => request.init.method === 'POST');
     assert.deepEqual(posts.map(request => request.url), ['/api/conference-access/drafts/draft-1/reviewer-invitations/invite-1/resend']);
     assert.equal(requests.filter(request => request.url.endsWith('/reviewer-invitations')).length, 2);
-    assert.match(elements.get('chair-portal-status').textContent, /NEW-CODE.*earlier invitation and code no longer work/);
+    assert.match(elements.get('chair-portal-status').textContent, /no email was sent/);
 });
 
 test('chair confirms before revoking reviewer access, and sees why a revocation was refused', async () => {
     const elements = new Map(); const requests = []; const prompts = []; let active = true; let confirmed = false; let refuse = true; let denied = null;
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { confirm(text) { prompts.push(text); return confirmed; },
+    const window = { location: { host: 'confqual.example.test' }, confirm(text) { prompts.push(text); return confirmed; },
         Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
@@ -220,7 +220,7 @@ test('chair confirms before revoking reviewer access, and sees why a revocation 
 test('closing and reopening during a paper response cannot render stale data', async () => {
     const elements = new Map(); let itemCalls = 0;
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async url => {
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
         if (url.endsWith('/conferences')) return { ok: true, json: async () => [{ draft_id: 'draft-1', name: 'Conf', year: 2028, role: 'lead_chair' }] };
@@ -246,7 +246,7 @@ test('chair invitations name the conference and role, and reload after an accept
     let rows = [{ id: 'invite-2', draft_id: 'draft-2', name: 'Second', year: 2027, status: 'pending', expires_at: '2027-01-01T00:00:00.000Z' }];
     const conferences = [{ draft_id: 'draft-1', name: 'First', year: 2027, role: 'lead_chair' }];
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => rows };
         if (url.endsWith('/conferences')) return { ok: true, json: async () => conferences };
@@ -284,7 +284,7 @@ test('chair invitations name the conference and role, and reload after an accept
 test('a chair extends the submission deadline from the chair page', async () => {
     const elements = new Map(); const requests = [];
     const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
-    const window = { confirm: () => true, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
+    const window = { location: { host: 'confqual.example.test' }, confirm: () => true, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
         if (url.endsWith('/conferences')) return { ok: true, json: async () => [{ draft_id: 'draft-1', name: 'Conf', year: 2028, role: 'chair' }] };

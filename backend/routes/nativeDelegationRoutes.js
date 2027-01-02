@@ -11,6 +11,7 @@ const {
 } = require('../services/nativeDelegation');
 const { requireVerifiedEmail } = require('../middleware/verifiedEmail');
 const { emailPattern, uuid } = require('../utils/patterns');
+const { emailsInvitation } = require('../services/invitationEmails');
 
 const activationProofService = createActivationProofService();
 const scopeKind = 'native_review_delegation';
@@ -162,7 +163,7 @@ function createNativeDelegationRouter({ requireCreatorMfa }) {
         return row;
     }
 
-    router.post('/native-chair/:draftId/delegations/:delegationId/approve', ...protectedRoute, asyncHandler(async (req, res) => {
+    router.post('/native-chair/:draftId/delegations/:delegationId/approve', ...protectedRoute, emailsInvitation('a helper for a review'), asyncHandler(async (req, res) => {
         // "assigning" makes withNativeChair take its locks in the order holdForNewReader needs.
         const approved = await withNativeChair(req, async (client, draftId) => {
             const { rows: [found] } = await client.query(`SELECT a.submission_id FROM native_review_delegation dg

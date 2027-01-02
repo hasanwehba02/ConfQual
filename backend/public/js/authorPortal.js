@@ -155,6 +155,9 @@ export function wireAuthorPortal() {
         tracks = await send('/tracks');
         trackSelect.replaceChildren(...tracks.map((entry, index) =>
             new window.Option(`${entry.name} (${entry.year}) · ${trackName(entry.track)}`, String(index))));
+        const opened = tracks.findIndex(entry => entry.draft_id === window.sessionStorage.getItem('confqual-open-conference'));
+        if (opened >= 0) trackSelect.value = String(opened);
+        window.sessionStorage.removeItem('confqual-open-conference');
         await loadSubmissions();
     }
 

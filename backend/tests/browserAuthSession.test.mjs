@@ -132,6 +132,4 @@ test('only outages and rate limits count as transient', async () => {
     const { api } = browser();
     for (const status of [undefined, 0, 429, 500, 503]) assert.equal(api.isTransient({ status }), true, String(status));
     for (const status of [400, 401, 403]) assert.equal(api.isTransient({ status }), false, String(status));
-    const unavailable = browser({ respond: async () => ({ ok: true, status: 200, json: async () => ({ accessUnavailable: true }) }) });
-    await assert.rejects(unavailable.api.getWorkspaceAccount({ access_token: 'a' }), error => !unavailable.api.isTransient(error));
 });

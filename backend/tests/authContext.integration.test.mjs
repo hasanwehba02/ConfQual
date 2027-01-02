@@ -139,6 +139,8 @@ test('auth context reads only active identity-bound grants without creating work
         email,
         email_confirmed_at: verified ? '2026-12-01T00:00:00Z' : null
     });
+    await db.query('INSERT INTO native_conference_author (draft_id, account_id) VALUES ($1, $2), ($1, $3), ($1, $4), ($1, $5), ($1, $6)',
+        [draftId, identities.openTrackAuthor, identities.expired, identities.revoked, identities.wrongEmail, identities.unverified]);
     const contexts = await db.withTransaction(async client => {
         await client.query('SET TRANSACTION READ ONLY');
         return {
@@ -236,6 +238,6 @@ test('auth context reads only active identity-bound grants without creating work
     const invitations = await fetch(`${base}/api/conference-access/invitations`, {
         headers: { authorization: 'Bearer chair' }
     });
-    assert.equal(invitations.status, 200);
-    assert.deepEqual((await invitations.json()).map(({ id, role }) => ({ id, role })), [pendingChairInvite]);
+    assert.equal(pendingChairInvite.role, 'chair');
+    assert.deepEqual([invitations.status, (await invitations.json()).code], [403, 'mfa_required'], 'invitations wait until the authenticator is set up');
 });

@@ -7,6 +7,7 @@ const { staleConferenceInvitation, staleInvitationError } = require('../services
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { emailPattern, uuid } = require('../utils/patterns');
 const readId = require('../utils/readId');
+const { emailsInvitation } = require('../services/invitationEmails');
 
 const activationProofService = createActivationProofService();
 
@@ -163,7 +164,7 @@ function createConferenceMemberRouter({ requirePrivilegedMfa }) {
                 ORDER BY i.expires_at, i.id`, [readId(req.params.conferenceId), req.user.sub]);
             res.json(rows);
         }))
-        .post(requireLeadChair, requirePrivilegedMfa, asyncHandler(async (req, res) => {
+        .post(requireLeadChair, requirePrivilegedMfa, emailsInvitation('a member'), asyncHandler(async (req, res) => {
             const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
             const role = req.body?.role;
             if (email.length > 254 || !emailPattern.test(email)) {
@@ -197,11 +198,7 @@ function createConferenceMemberRouter({ requirePrivilegedMfa }) {
                     }, client);
                 }
             });
-            if (activationProof) {
-                res.set('Cache-Control', 'no-store').status(201).json({ id: invitationId, role, activationProof });
-            } else {
-                res.status(204).end();
-            }
+            res.set('Cache-Control', 'no-store').status(201).json({ id: invitationId, role, ...(activationProof && { activationProof }) });
         }));
 
     router.delete('/:conferenceId/invitations/:invitationId', requireLeadChair, requirePrivilegedMfa,

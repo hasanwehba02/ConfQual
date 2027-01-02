@@ -171,7 +171,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     const accessUrl = `${origin}/api/conference-access`;
     const headers = (actor, options = {}) => ({
         authorization: `Bearer ${actor}`,
-        ...(options.aal2 ? { 'x-test-aal': 'aal2' } : {}),
+        ...(options.aal2 ?? actor === 'viewer' ? { 'x-test-aal': 'aal2' } : {}),
         ...(options.approved === false ? { 'x-test-approved': 'false' } : {})
     });
     const editionPath = record =>
@@ -399,10 +399,9 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.equal((await admission(duplicate, 'research')).status, 404);
     assert.equal((await admission(draft.id, 'research', { ...authorHeaders, 'x-test-unconfirmed': 'true' })).status, 403);
     const unapprovedAdmission = await admission(draft.id, 'research', headers('viewer', { approved: false }));
-    assert.equal(unapprovedAdmission.status, 200);
-    assert.deepEqual(await unapprovedAdmission.json(), { version: 2, allowed: true });
+    assert.deepEqual([unapprovedAdmission.status, (await unapprovedAdmission.json()).code], [403, 'mfa_required'], 'authors need an approved authenticator as well');
     assert.equal((await admission(draft.id, 'research', {})).status, 401);
-    assert.equal((await inviteAuthor(draft.id, 'viewer@example.test', authorHeaders)).status, 403);
+    assert.equal((await inviteAuthor(draft.id, 'viewer@example.test', headers('viewer', { aal2: false }))).status, 403);
     assert.equal((await inviteAuthor(draft.id, 'viewer@example.test', headers('viewer', approvedMfa))).status, 404);
     assert.equal((await inviteAuthor(draft.id, 'invalid')).status, 400);
     assert.equal((await inviteAuthor(duplicate, 'viewer@example.test')).status, 404);
@@ -412,9 +411,9 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.equal(invitedAuthor.email, 'viewer@example.test');
     assert.equal((await inviteAuthor(draft.id, invitedAuthor.email)).status, 409);
     assert.equal((await invitations({ ...authorHeaders, 'x-test-unconfirmed': 'true' })).status, 403);
-    assert.deepEqual(await (await invitations(headers('chair'))).json(), []);
+    assert.deepEqual(await (await invitations(headers('chair', approvedMfa))).json(), []);
     assert.deepEqual((await (await invitations()).json()).map(item => [item.id, item.status]), [[invitedAuthor.id, 'pending']]);
-    assert.equal((await acceptAuthor(invitedAuthor.id, headers('chair'))).status, 404);
+    assert.equal((await acceptAuthor(invitedAuthor.id, headers('chair', approvedMfa))).status, 404);
     assert.equal((await acceptAuthor(invitedAuthor.id, { ...authorHeaders, 'x-test-unconfirmed': 'true' })).status, 404);
     assert.equal((await admission(draft.id, 'demos')).status, 200);
     assert.equal((await (await admission(draft.id, 'demos')).json()).allowed, false);
@@ -534,9 +533,8 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.equal(actionHistory.status, 200);
     assert.deepEqual((await actionHistory.json()).events.map(event => event.type), ['assigned', 'resolved', 'reopened']);
 
-    const viewerLookupsBefore = factorLookups.length;
     for (const [actor, record] of [['chair', sibling], ['viewer', other]]) {
-        const response = await fetch(editionPath(record), { headers: headers(actor) });
+        const response = await fetch(editionPath(record), { headers: headers(actor, approvedMfa) });
         assert.equal(response.status, 200);
         assert.deepEqual(await response.json(), {
             id: record.editionId,
@@ -546,9 +544,10 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
             author_warning
         });
     }
-    assert.equal(factorLookups.length, viewerLookupsBefore, 'viewer access at aal1 must not query MFA state');
+    const withoutFactor = await fetch(editionPath(other), { headers: headers('viewer', { aal2: false }) });
+    assert.equal(withoutFactor.status, 403, 'viewers need their authenticator as well');
 
-    const viewerList = await fetch(accessUrl, { headers: headers('viewer') });
+    const viewerList = await fetch(accessUrl, { headers: headers('viewer', { aal2: false }) });
     assert.equal(viewerList.status, 403, 'an account with a chair grant needs MFA to list grants');
 
     for (const url of [
@@ -585,9 +584,9 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     const afterRevoke = await fetch(accessUrl, { headers: headers('chair', { aal2: true }) });
     assert.equal(afterRevoke.status, 200);
     assert.deepEqual((await afterRevoke.json()).map(row => row.id), [primary.conferenceId]);
-    const revokedDirect = await fetch(editionPath(sibling), { headers: headers('chair') });
+    const revokedDirect = await fetch(editionPath(sibling), { headers: headers('chair', { aal2: true }) });
     assert.equal(revokedDirect.status, 404);
-    assert.equal((await fetch(editionsPath(sibling), { headers: headers('chair') })).status, 404);
+    assert.equal((await fetch(editionsPath(sibling), { headers: headers('chair', { aal2: true }) })).status, 404);
 
     const edit = (conference, target, method, role, actor = 'chair', aal2 = true) => fetch(
         `${rosterPath(conference.conferenceId)}/${target}`, {
@@ -629,7 +628,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     const listIncoming = () => fetch(incoming, { headers: headers('viewer') }).then(r => r.json());
     assert.equal((await createInvite(headers('chair'))).status, 403);
     assert.equal((await createInvite(leadHeaders, 'lead_chair')).status, 400);
-    assert.equal((await createInvite(leadHeaders)).status, 204);
+    assert.equal((await createInvite(leadHeaders)).status, 201);
     assert.equal((await createInvite(leadHeaders)).status, 409);
     const [expired] = await listIncoming();
     assert.equal(expired.conference_name, primary.name);
@@ -638,7 +637,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     await db.query("UPDATE conference_invitation SET expires_at = now() - interval '1 minute' WHERE id = $1", [expired.id]);
     assert.deepEqual(await listIncoming(), []);
     assert.equal((await accept(expired.id)).status, 404);
-    assert.equal((await createInvite(leadHeaders)).status, 204);
+    assert.equal((await createInvite(leadHeaders)).status, 201);
     const [revoked] = await listIncoming();
     assert.notEqual(revoked.id, expired.id);
     const pendingResponse = await fetch(outgoing, { headers: leadHeaders });
@@ -646,7 +645,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.deepEqual((await pendingResponse.json()).map(row => row.id), [revoked.id]);
     assert.equal((await fetch(`${outgoing}/${revoked.id}`, { method: 'DELETE', headers: leadHeaders })).status, 204);
     assert.equal((await accept(revoked.id)).status, 404);
-    assert.equal((await createInvite(leadHeaders)).status, 204);
+    assert.equal((await createInvite(leadHeaders)).status, 201);
     const [current] = await listIncoming();
     const attempts = await Promise.all([accept(current.id), accept(current.id)]);
     assert.deepEqual(attempts.map(r => r.status).sort(), [204, 404]);
@@ -690,7 +689,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
         WHERE workspace_id = $1 AND conference_id = $2 AND member_user_id = $3 ORDER BY changed_at DESC LIMIT 1`,
     [sharedWorkspaceId, primary.conferenceId, viewerUserId]);
     assert.deepEqual(upgrade, { actor_user_id: chairUserId, previous_role: 'viewer', new_role: 'chair' });
-    assert.equal((await createInvite(leadHeaders, 'viewer')).status, 204);
+    assert.equal((await createInvite(leadHeaders, 'viewer')).status, 201);
     const [downgrade] = await listIncoming();
     assert.equal((await accept(downgrade.id)).status, 409);
     assert.equal(await memberRole(), 'chair');
@@ -706,7 +705,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
         assert.equal((await accept(stale.id)).status, 404, `stale invitation after ${method}`);
         assert.equal((await claimCode(stale.activationProof.proof)).status, 404);
     }
-    assert.equal((await createInvite(leadHeaders)).status, 204);
+    assert.equal((await createInvite(leadHeaders)).status, 201);
     const [rejoin] = await listIncoming();
     assert.equal((await accept(rejoin.id)).status, 204);
 

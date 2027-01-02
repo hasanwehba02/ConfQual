@@ -36,7 +36,8 @@ class Element {
 const source = fs.readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/js/membersView.js'),
     'utf8'
-).replaceAll('export function ', 'function ');
+).replaceAll('export function ', 'function ')
+    .replace(/^import .*$/m, fs.readFileSync(new URL('../public/js/invitationStatus.js', import.meta.url), 'utf8').replaceAll('export const ', 'const '));
 
 function setup(fetch) {
     const elements = new Map();
@@ -51,7 +52,7 @@ function setup(fetch) {
         },
         createElement() { return new Element(); }
     };
-    const context = { document, window: { confirm: () => true, addEventListener() {} }, AbortController, fetch };
+    const context = { document, window: { location: { host: 'confqual.example.test' }, confirm: () => true, addEventListener() {} }, AbortController, fetch };
     vm.runInNewContext(`${source}\nglobalThis.wireMembersView = wireMembersView;`, context);
     context.wireMembersView({ conferenceOnly: true });
     return elements;
@@ -93,7 +94,7 @@ test('conference-only members still accept incoming invitations without legacy b
     assert.equal(elements.get('members-incoming-status').textContent, 'Invitation accepted. Chair access requires MFA.');
 });
 
-test('chair invitation displays its one-time activation code for secure handoff', async () => {
+test('a chair is told whether the invitation was emailed, and sees no code', async () => {
     const code = 'b'.repeat(43);
     const elements = setup(async (url, options = {}) => {
         if (url === '/api/conference-access') return response([
@@ -114,12 +115,11 @@ test('chair invitation displays its one-time activation code for secure handoff'
     await form.handlers.submit({ preventDefault() {} });
     await flush();
 
-    assert.match(elements.get('members-status').textContent, new RegExp(code));
-    assert.match(elements.get('members-status').textContent, /separate trusted channel/);
-    assert.match(elements.get('members-status').textContent, /shown only once/);
+    assert.match(elements.get('members-status').textContent, /no email was sent/);
+    assert.ok(!elements.get('members-status').textContent.includes(code));
 });
 
-test('promoting a member to chair displays the activation code they need', async () => {
+test('promoting a member to chair needs no code', async () => {
     const code = 'c'.repeat(43);
     const requests = [];
     const elements = setup(async (url, options = {}) => {
@@ -142,8 +142,7 @@ test('promoting a member to chair displays the activation code they need', async
 
     assert.equal(requests.length, 1);
     assert.deepEqual(requests[0].body, { role: 'chair' });
-    assert.match(elements.get('members-status').textContent, new RegExp(code));
-    assert.match(elements.get('members-status').textContent, /separate trusted channel/);
+    assert.equal(elements.get('members-status').textContent, 'Role updated.');
 });
 
 test('reopening Members keeps the chosen conference and names it on each invitation', async () => {

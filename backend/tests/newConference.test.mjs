@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { skip, startConference } from './nativeOperationsFixture.mjs';
 
-const source = readFileSync(new URL('../public/js/newConference.js', import.meta.url), 'utf8').replace(/^import .*$/m, '');
+const source = readFileSync(new URL('../public/js/newConference.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
 const { toInstant, toLocal } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 test('a deadline is the moment the chosen zone shows it, also around clock changes', () => {
@@ -41,6 +41,7 @@ test('a conference is created from nothing, changed, opened with one track, and 
     assert.equal((await put({ place: 'Berlin' }, 'assistant')).status, 404);
     assert.equal((await put({ name: 'Better Name', place: 'Berlin' })).body.place, 'Berlin');
 
+    const unopened = (await post({ name: 'Not opened' })).body.id;
     const publish = value => call(`/drafts/${id}/publication`, { method: 'POST', body: value });
     const saveTrack = value => call(`/drafts/${id}/tracks/research`, { method: 'PUT', body: { timeZone: 'Etc/GMT+12', ...value } });
     assert.equal((await publish({ researchVersion: 1 })).status, 409, 'no deadline yet');
@@ -61,6 +62,9 @@ test('a conference is created from nothing, changed, opened with one track, and 
     const current = (await call(`/drafts/${id}/deadlines`)).body[0].deadline;
     const moved = await call(`/drafts/${id}/tracks/research/deadline-extension`, { method: 'POST', body: { currentDeadline: current, deadline: later(60) } });
     assert.equal(moved.status, 200, moved.text);
+    assert.deepEqual((await call('/native-author/tracks', { actor: 'author' })).body.filter(row => row.draft_id === id), [], 'only people with the link see it');
+    assert.equal((await call(`/native-author/${unopened}/join`, { actor: 'author', method: 'POST' })).status, 404);
+    assert.equal((await call(`/native-author/${id}/join`, { actor: 'author', method: 'POST' })).body.name, 'Better Name');
     const open = (await call('/native-author/tracks', { actor: 'author' })).body.filter(row => row.draft_id === id);
     assert.deepEqual(open.map(row => [row.track, row.allowed, row.place, row.starts_on, row.contact_email]), [['research', true, 'Online', '2031-05-01', 'chair@example.test']]);
     assert.equal((await call('/native-chair/conferences')).body.find(row => row.draft_id === id).demos, false);

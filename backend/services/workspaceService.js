@@ -143,10 +143,11 @@ async function resolveAuthContext(user, authUser) {
              JOIN draft_track_policy t ON t.draft_id = p.draft_id AND
                ((t.track = 'research' AND t.version = p.research_version) OR
                 (t.track = 'demos' AND t.version = p.demos_version))
+             JOIN native_conference_author j ON j.draft_id = p.draft_id AND j.account_id = $2
              WHERE $1::text IS NOT NULL AND t.template->>'admission' = 'open'
                AND t.deadline > clock_timestamp()
              LIMIT 1`,
-            [email]
+            [email, user.sub]
         ],
         [
             `SELECT 1 FROM native_submission s
