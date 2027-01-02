@@ -32,6 +32,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- The code is no longer under the MIT license. It is public for viewing only, and all rights are reserved.
 - Uploading a conference opens in the same kind of window as creating one.
 - Signing in and creating an account are two sides of one switch.
 - Pages open faster: the dashboard waits for far fewer database round trips, and page files are kept by the browser until the next release.

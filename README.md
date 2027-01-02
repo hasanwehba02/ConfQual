@@ -288,7 +288,7 @@ conference-quality-poc/
 ├── IMPORT_FORMATS.md
 ├── Dockerfile
 ├── operator                     # Starts the local operator console (macOS)
-├── LICENSE                      # MIT License
+├── LICENSE                      # Copyright, all rights reserved
 └── README.md
 ```
 
@@ -296,4 +296,4 @@ conference-quality-poc/
 
 ## License
 
-MIT
+Copyright (c) 2026-2027 Hasan Wehba. All rights reserved. The code is public for viewing only. It may not be used, copied, hosted or sold without written permission. See [LICENSE](LICENSE).
