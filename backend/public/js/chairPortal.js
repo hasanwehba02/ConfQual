@@ -44,6 +44,7 @@ export function wireChairPortal() {
     const assignReviewer = document.getElementById('chair-assign-reviewer');
     const reviewerAssignments = document.getElementById('chair-reviewer-assignments');
     const deadlineForm = document.getElementById('chair-review-deadline-form');
+    let withDemos = new Set();
     const hintForm = document.getElementById('chair-review-hint-form');
     const deadlines = document.getElementById('chair-review-deadlines');
     const submissionDeadlineForm = document.getElementById('chair-submission-deadline-form');
@@ -135,11 +136,20 @@ export function wireChairPortal() {
         document.getElementById('chair-invitations-section').open = rows.some(row => row.status === 'pending');
     }
 
+    // Without demos there is nothing to choose, here and in the dialogs opened from here.
+    function showTracks() {
+        const one = !withDemos.has(conference.value);
+        document.body.toggleAttribute('data-one-track', one);
+        if (one) for (const select of document.querySelectorAll('.track-choice select')) select.value = 'research';
+    }
+
     async function loadConferences(wanted) {
         const rows = await send('/conferences');
         conference.replaceChildren(...rows.map(row =>
             new window.Option(`${row.name} (${row.year}) · ${row.role === 'lead_chair' ? 'Lead chair' : 'Assisting chair'}`, row.draft_id)));
         if (rows.some(row => row.draft_id === wanted)) conference.value = wanted;
+        withDemos = new Set(rows.filter(row => row.demos !== false).map(row => row.draft_id));
+        showTracks();
         page = 1;
         await loadSubmissions();
     }
@@ -413,7 +423,7 @@ export function wireChairPortal() {
     dialog.addEventListener('close', () => session?.abort());
     // Suggestions are confirmed in a dialog above this one, which then shows the new assignments.
     window.addEventListener('reviewers-assigned', () => { if (dialog.open) void run(loadReviewerAssignments); });
-    conference.addEventListener('change', () => void run(async () => { page = 1; await loadSubmissions(); }));
+    conference.addEventListener('change', () => void run(async () => { showTracks(); page = 1; await loadSubmissions(); }));
     previous.addEventListener('click', () => void run(async () => { page -= 1; await loadSubmissions(); }));
     next.addEventListener('click', () => void run(async () => { page += 1; await loadSubmissions(); }));
     submission.addEventListener('change', () => void run(showSubmission));

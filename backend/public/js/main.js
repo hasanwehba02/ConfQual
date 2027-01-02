@@ -30,6 +30,7 @@ import { wireRecordsView } from './recordsView.js';
 import { wireImportConflictsView } from './importConflictsView.js';
 import { wireOperationsView, wireSuggestionsView } from './operationsView.js';
 import { wireConferenceSetup } from './conferenceSetup.js';
+import { wireNewConference } from './newConference.js';
 import { wireMembersView } from './membersView.js';
 import { wireSharedConferences } from './sharedConferences.js';
 import { wireProjectorModalClose } from './projector.js';
@@ -219,11 +220,14 @@ function showWorkspace(session, account) {
 
     const canCreate = ['admin', 'chair'].includes(account.role);
     wireSampleConference({ canCreate, offer: canCreate && !account.analyticsOnly });
-    if (account.analyticsOnly) {
-        document.getElementById('start-text').textContent = 'Upload the export of a conference you already have. The dashboard opens as soon as it is read. Nothing else has to be set up.';
-        const upload = document.getElementById('start-upload-btn');
-        upload.hidden = false;
-        upload.addEventListener('click', () => document.getElementById('upload-btn').click());
+    let openSetup;
+    let openNew;
+    if (canCreate) {
+        document.getElementById('start-text').textContent = 'What would you like to do?';
+        document.getElementById('start-choices').hidden = false;
+        document.getElementById('start-new-btn').hidden = account.role !== 'admin';
+        document.getElementById('start-new-btn').addEventListener('click', () => void openNew());
+        document.getElementById('start-upload-btn').addEventListener('click', () => document.getElementById('upload-btn').click());
     }
     wireEvents();
 
@@ -233,7 +237,8 @@ function showWorkspace(session, account) {
     wireUploadView();
     wireSettingsView();
     wireMembersView();
-    wireConferenceSetup();
+    openNew = wireNewConference({ email: session.user.email, openSetup: id => openSetup(id) });
+    openSetup = wireConferenceSetup({ openNew });
     wireDetailDrawerClose();
     wireSavePresetPopover();
     wireEditConferenceDrawer();

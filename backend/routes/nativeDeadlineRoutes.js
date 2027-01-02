@@ -17,7 +17,8 @@ function createNativeDeadlineRouter({ requireCreatorMfa }) {
                     'deadline', e.deadline, 'extended_by', e.extended_by, 'extended_at', e.extended_at, 'despite_conflict', e.despite_conflict)
                 FROM native_deadline_extension e WHERE (e.draft_id, e.track) = (t.draft_id, t.track)
                 ORDER BY e.version) AS extensions
-            FROM native_published_track t WHERE t.draft_id = $1 ORDER BY t.track`, [draftId]);
+            FROM native_published_track t WHERE t.draft_id = $1
+                AND (t.track <> 'demos' OR (SELECT d.demos FROM conference_draft d WHERE d.id = t.draft_id)) ORDER BY t.track`, [draftId]);
         if (!rows.length) throw new NotFoundError('Published conference not found');
         return rows;
     }
@@ -41,6 +42,7 @@ function createNativeDeadlineRouter({ requireCreatorMfa }) {
             const despiteConflict = await refuseTrackConflict(client, req, draftId, track, 'extend its submission deadline', { leadIfAlone: true });
             const tracks = await readTracks(client, draftId);
             const current = tracks.find(row => row.track === track);
+            if (!current) throw new NotFoundError('Published track not found');
             if (current.deadline.toISOString() !== currentDeadline) {
                 const last = current.extensions.at(-1);
                 const retried = last?.extended_by === req.user.sub && current.deadline.toISOString() === deadline &&
@@ -53,7 +55,7 @@ function createNativeDeadlineRouter({ requireCreatorMfa }) {
                 throw new ValidationError('A published deadline can only move later, to a time in the future.');
             }
             const { errors } = validatePublicationPolicies(tracks.map(row =>
-                row === current ? { ...row, deadline: instant } : row));
+                row === current ? { ...row, deadline: instant } : row), { demos: tracks.some(row => row.track === 'demos') });
             if (errors.length) throw new AppError(`${errors.join(' ')} Extend Invited Demos first.`, 409);
             // Reopening submissions would let authors who read their reviews, or their decision, replace the
             // paper.

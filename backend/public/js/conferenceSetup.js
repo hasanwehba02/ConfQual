@@ -1,5 +1,3 @@
-import { state } from './state.js';
-
 const rehearsalReasons = {
     deadline_closed: 'Submission deadline reached',
     invitation_required: 'Invitation required',
@@ -7,7 +5,7 @@ const rehearsalReasons = {
 };
 
 const templates = [
-    { id: 'research', name: 'Research Papers', description: 'Open submissions with a title, abstract, and blind PDF.' },
+    { id: 'research', name: 'Research Papers', description: 'Open submissions with a title, an abstract and a PDF.' },
     { id: 'demos', name: 'Invited Demos', description: 'Invitation-only submissions with a title and short abstract.' }
 ];
 
@@ -18,12 +16,11 @@ function invitationStatus(result) {
     return `Invitation created. Send this one-time activation code to the invitee through a separate trusted channel: ${proof.proof}. It expires ${expiry}. This code is shown only once.`;
 }
 
-export function wireConferenceSetup() {
+// "openNew" opens the New conference window, for one that is not finished if it gets its id.
+export function wireConferenceSetup({ openNew }) {
     const dialog = document.getElementById('conference-setup-dialog');
     const status = document.getElementById('conference-setup-status');
-    const createForm = document.getElementById('conference-draft-form');
-    const createCard = document.getElementById('conference-create');
-    const workspace = createForm.elements.workspaceId;
+    const createNew = document.getElementById('conference-new-btn');
     const draftLabel = document.getElementById('conference-draft-label');
     const draftSelect = document.getElementById('conference-draft-select');
     const tracks = document.getElementById('conference-track-policies');
@@ -57,27 +54,10 @@ export function wireConferenceSetup() {
             const publicationPath = `/drafts/${draftId}/publication`;
             const [saved, publication] = await Promise.all([send(path, signal), send(publicationPath, signal)]);
             const policies = publication ? await send(`/drafts/${draftId}/deadlines`, signal) : saved;
-            const validate = document.createElement('button');
-            validate.type = 'button';
-            validate.className = 'btn';
-            validate.textContent = 'Validate saved policies for publication';
-            const publish = document.createElement('button');
-            publish.type = 'button';
-            publish.className = 'btn btn-primary';
-            publish.textContent = 'Publish conference setup';
-            publish.dataset.discards = 'conference-track-policies';
-            publish.disabled = true;
-            const validationStatus = document.createElement('p');
-            validationStatus.setAttribute('role', 'status');
-            let validationSequence = 0;
-            let validatedVersions;
-            function resetValidation() {
-                validationSequence += 1;
-                validatedVersions = null;
-                publish.disabled = true;
-                validationStatus.textContent = '';
-            }
-            for (const track of templates) {
+            const opened = document.createElement('p');
+            const usesDemos = policies.some(entry => entry.track === 'demos');
+            // Before submissions open, the deadlines are set in the New conference window.
+            for (const track of publication ? templates.filter(entry => policies.some(({ track: used }) => used === entry.id)) : []) {
                 let policy = policies.find(entry => entry.track === track.id);
                 const form = template.content.firstElementChild.cloneNode(true);
                 const fieldset = form.querySelector('fieldset');
@@ -105,43 +85,22 @@ export function wireConferenceSetup() {
                     }
                 }
                 showPolicy();
-                if (publication) {
-                    timeZone.readOnly = true;
-                    save.textContent = 'Extend deadline';
-                }
+                timeZone.readOnly = true;
+                save.textContent = 'Extend deadline';
                 for (const button of [save, rehearse]) button.ariaLabel = `${button.textContent}: ${track.name}`;
                 form.addEventListener('submit', async event => {
                     event.preventDefault();
-                    if (publication) {
-                        if (!window.confirm(`Extend the ${track.name} deadline to ${deadline.value.replace('T', ' ')} UTC? Authors see it immediately. A closed track reopens for submissions, edits and withdrawals. You cannot move a deadline earlier.`)) return;
-                        fieldset.disabled = true;
-                        try {
-                            policy = await send(`${path}/${track.id}/deadline-extension`, signal, 'POST', {
-                                currentDeadline: policy.deadline, deadline: new Date(`${deadline.value}Z`).toISOString()
-                            });
-                            showPolicy();
-                            delete form.dataset.dirty;
-                        } catch (error) {
-                            if (!signal.aborted) feedback.textContent = error.message;
-                        } finally {
-                            fieldset.disabled = false;
-                        }
-                        return;
-                    }
+                    if (!window.confirm(`Extend the ${track.name} deadline to ${deadline.value.replace('T', ' ')} UTC? Authors see it immediately. A closed track reopens for submissions, edits and withdrawals. You cannot move a deadline earlier.`)) return;
                     fieldset.disabled = true;
-                    resetValidation();
                     try {
-                        policy = await send(`${path}/${track.id}`, signal, 'PUT', {
-                            version: policy?.version ?? 0,
-                            deadline: new Date(`${deadline.value}Z`).toISOString(),
-                            timeZone: timeZone.value.trim()
+                        policy = await send(`${path}/${track.id}/deadline-extension`, signal, 'POST', {
+                            currentDeadline: policy.deadline, deadline: new Date(`${deadline.value}Z`).toISOString()
                         });
                         showPolicy();
                         delete form.dataset.dirty;
                     } catch (error) {
                         if (!signal.aborted) feedback.textContent = error.message;
                     } finally {
-                        resetValidation();
                         fieldset.disabled = false;
                     }
                 });
@@ -168,51 +127,17 @@ export function wireConferenceSetup() {
                 });
                 tracks.append(form);
             }
-            validate.addEventListener('click', async () => {
-                validate.disabled = true;
-                resetValidation();
-                const sequence = validationSequence;
-                validationStatus.textContent = 'Validating saved policies…';
-                try {
-                    const result = await send(`/drafts/${draftId}/publication-validation`, signal);
-                    if (sequence !== validationSequence) return;
-                    const revisions = result.revisions.map(({ track, version }) =>
-                        `${templates.find(template => template.id === track).name} (version ${version})`);
-                    const outcome = result.ready ? 'Saved policies pass publication validation.' : result.errors.join(' ');
-                    validationStatus.textContent = [outcome, revisions.length ? `Checked ${revisions.join(' and ')}.` : ''].join(' ').trim();
-                    if (result.ready) {
-                        validatedVersions = {
-                            researchVersion: result.revisions.find(item => item.track === 'research').version,
-                            demosVersion: result.revisions.find(item => item.track === 'demos').version
-                        };
-                        publish.disabled = false;
-                        validationStatus.textContent += ' Publication locks these revisions. After that you can only extend a deadline and manage invitations.';
-                    }
-                } catch (error) {
-                    if (!signal.aborted && sequence === validationSequence) validationStatus.textContent = error.message;
-                } finally {
-                    validate.disabled = false;
-                }
-            });
-            publish.addEventListener('click', async () => {
-                if (!validatedVersions) return;
-                publish.disabled = true;
-                validate.disabled = true;
-                try {
-                    await send(publicationPath, signal, 'POST', validatedVersions);
-                    await loadTracks();
-                } catch (error) {
-                    if (!signal.aborted) {
-                        resetValidation();
-                        validationStatus.textContent = error.message;
-                    }
-                } finally {
-                    validate.disabled = false;
-                }
-            });
             if (publication) {
-                validationStatus.textContent = `Conference setup published: Research Papers version ${publication.research_version}, Invited Demos version ${publication.demos_version}. You can extend a deadline and manage invitations.`;
-                tracks.append(validationStatus);
+                opened.textContent = `Submissions were opened on ${new Date(publication.published_at).toLocaleDateString(undefined, { dateStyle: 'long' })}. You can move a deadline later and manage invitations.`;
+                const edit = document.createElement('button');
+                edit.type = 'button';
+                edit.className = 'btn';
+                edit.textContent = 'Edit website, place, dates and contact';
+                edit.addEventListener('click', () => {
+                    dialog.close();
+                    void openNew(draftId);
+                });
+                tracks.prepend(opened, edit);
                 async function manageInvitations(kind, heading) {
                     const invitationSection = document.createElement('section');
                     invitationSection.innerHTML = '<h3></h3><p data-scope></p><form class="auth-form"><label>Email <input name="email" type="email" required maxlength="254"></label><button class="btn btn-primary"></button></form><p role="status"></p><ul></ul>';
@@ -277,13 +202,19 @@ export function wireConferenceSetup() {
                         if (!signal.aborted) inviteStatus.textContent = error.message;
                     }
                 }
-                await manageInvitations('author', 'Invited Demos author invitations');
+                if (usesDemos) await manageInvitations('author', 'Invited Demos author invitations');
                 await manageInvitations('chair', 'Assisting chair invitations');
             } else {
-                const actions = document.createElement('div');
-                actions.className = 'member-actions';
-                actions.append(validate, publish);
-                tracks.append(actions, validationStatus);
+                const resume = document.createElement('button');
+                resume.type = 'button';
+                resume.className = 'btn btn-primary';
+                resume.textContent = 'Continue setting up';
+                resume.addEventListener('click', () => {
+                    dialog.close();
+                    void openNew(draftId);
+                });
+                opened.textContent = 'This conference is not open for submissions yet.';
+                tracks.append(opened, resume);
             }
             const readiness = document.createElement('section');
             readiness.innerHTML = '<h3>Imported submission readiness</h3><label>Imported edition <select></select></label><p role="status"></p><p class="import-preview-warning" role="status"></p><ul></ul>';
@@ -299,6 +230,7 @@ export function wireConferenceSetup() {
             const continuationPath = `/drafts/${draftId}/import-continuations`;
             const sourcePaper = continuationForm.elements.paperId;
             const nominate = continuationForm.querySelector('button');
+            if (!usesDemos) continuationForm.elements.track.options[1].remove();
             const nominateAll = continuationForm.querySelector('[data-nominate-all]');
             nominate.disabled = nominateAll.disabled = true;
             let continued = new Map();
@@ -458,11 +390,11 @@ export function wireConferenceSetup() {
         }
     }
 
-    document.getElementById('conference-setup-btn').addEventListener('click', async () => {
+    async function open(wanted) {
         session?.abort();
         session = new AbortController();
         const { signal } = session;
-        createForm.hidden = createCard.hidden = true;
+        createNew.hidden = true;
         draftLabel.hidden = true;
         tracks.hidden = true;
         status.textContent = 'Loading conference setup…';
@@ -471,54 +403,27 @@ export function wireConferenceSetup() {
             const [workspaces, drafts] = await Promise.all([
                 send('/draft-workspaces', signal), send('/drafts', signal)
             ]);
-            workspace.replaceChildren(...workspaces.map(item => new window.Option(item.name, item.id)));
-            const previous = draftSelect.value;
+            const previous = wanted ?? draftSelect.value;
             draftSelect.replaceChildren(...drafts.map(item => new window.Option(`${item.name} (${item.year})`, item.id)));
             if (drafts.some(item => item.id === previous)) draftSelect.value = previous;
-            createForm.hidden = createCard.hidden = !workspaces.length;
-            const source = state.loadedConferences?.find(item => item.id == state.activeConferenceId);
-            const isNew = source?.year && !drafts.some(item => item.year === Number(source.year) && item.name.toLowerCase() === source.conference_name.toLowerCase());
-            if (!createForm.dataset.dirty) {
-                createForm.elements.name.value = isNew ? source.conference_name : '';
-                createForm.elements.year.value = isNew ? source.year : '';
-            }
-            document.getElementById('conference-draft-source').hidden = !isNew;
-            createCard.open = !drafts.length;
+            createNew.hidden = !workspaces.length;
             draftLabel.hidden = !drafts.length;
             status.textContent = workspaces.length ? '' : 'Workspace administrator access is required.';
             if (drafts.length) await loadTracks();
         } catch (error) {
             if (!signal.aborted) status.textContent = error.message;
         }
-    });
+    }
 
-    createForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        const { signal } = session;
-        const submit = createForm.querySelector('button');
-        submit.disabled = true;
-        try {
-            const draft = await send('/drafts', signal, 'POST', {
-                workspaceId: workspace.value,
-                name: createForm.elements.name.value,
-                year: Number(createForm.elements.year.value)
-            });
-            createForm.elements.name.value = '';
-            delete createForm.dataset.dirty;
-            draftSelect.prepend(new window.Option(`${draft.name} (${draft.year})`, draft.id, true, true));
-            draftLabel.hidden = false;
-            createCard.open = false;
-            await loadTracks();
-        } catch (error) {
-            if (!signal.aborted) status.textContent = error.message;
-        } finally {
-            submit.disabled = false;
-        }
+    document.getElementById('conference-setup-btn').addEventListener('click', () => void open());
+    createNew.addEventListener('click', () => {
+        dialog.close();
+        void openNew();
     });
-
     draftSelect.addEventListener('change', loadTracks);
     dialog.addEventListener('close', () => {
         session?.abort();
         trackRequest?.abort();
     });
+    return open;
 }

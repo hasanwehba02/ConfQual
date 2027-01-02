@@ -141,7 +141,7 @@ function createNativeChairRouter({ requireCreatorMfa }) {
     }));
 
     router.get('/native-chair/conferences', ...chairAuth, asyncHandler(async (req, res) => {
-        const { rows } = await db.query(`SELECT p.draft_id, p.name, p.year,
+        const { rows } = await db.query(`SELECT p.draft_id, p.name, p.year, d.demos,
             CASE WHEN d.lead_user_id = $1 THEN 'lead_chair' ELSE 'chair' END AS role
             FROM conference_publication p JOIN conference_draft d ON d.id = p.draft_id
             JOIN workspace_member m ON m.workspace_id = d.workspace_id AND m.user_id = d.lead_user_id AND m.role = 'admin'

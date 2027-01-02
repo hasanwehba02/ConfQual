@@ -126,12 +126,12 @@ The extractor takes the evaluation section of a review where it can find one. Th
 
 - A **workspace** isolates one organisation's imported data, notes and settings.
 - A **conference series** groups annual **editions**. Imported data belongs to an edition. A conference run in the application gets an edition when its lead chair shows it in the analytics (section 7.1).
-- A **conference setup** (a draft) is how a workspace administrator creates a conference in the application. Publishing it fixes two **tracks**:
+- A **conference setup** (a draft) is how a workspace administrator creates a conference in the application, in three saved steps (`newConference.js`): name, short name, year and contact, with website, place and dates optional; the submission deadline in a chosen time zone and the kind of review; and a check before submissions open. Opening fixes the name, the year and up to two **tracks**; the other details can still change:
 
 | Track | Admission | What is submitted | Reviewers see authors |
 | :--- | :--- | :--- | :--- |
-| Research Papers | open | title, abstract, coauthors and a PDF | no |
-| Invited Demos | by invitation | title, abstract and coauthors | yes |
+| Research Papers | open | title, abstract, coauthors and a PDF | no, unless the chair chose single-blind |
+| Invited Demos (off unless chosen) | by invitation | title, abstract and coauthors | yes |
 
 Each track has a deadline in a named time zone. The demo deadline must be later than the research deadline. Published policies do not change; a chair can only move a deadline later, and every extension is kept. It is refused once decisions on the track are released or while author responses are open.
 
@@ -284,6 +284,7 @@ Uploaded PDFs are stored in the database.
 | 045 | Editions made from conferences run in the application, and the rule that hides them |
 | 046 | AI tools reported with a review; limits for review hints |
 | 047 | Review reminder emails and the days before the deadline on which they are sent |
+| 048 | Details of a conference, papers whose reviewers see the authors, and demos as a choice |
 
 Numbers 025, 031, 038 and 039 are not used.
 
@@ -311,9 +312,9 @@ Each application process handles one workbook at a time. Temporary files are kep
 
 ### 6.2 Continuing an Imported Edition
 
-Analytics need no conference setup: importing an export opens the dashboard directly. While a workspace has no conference setup and its administrator or chair has no chair or reviewer role elsewhere, the page starts with the upload alone, and the buttons for running a conference are under **More**. This only changes the page (`analyticsOnly` in the sign-in context), not what the person may do.
+Analytics need no conference setup: importing an export opens the dashboard directly. While a workspace has no conference setup and its administrator or chair has no chair or reviewer role elsewhere, the page starts with two choices, a new conference or an upload, and the buttons for running a conference are under **More**. This only changes the page (`analyticsOnly` in the sign-in context), not what the person may do.
 
-The same import can become a conference later, without importing again. **Conference setup** is filled in with the name and year of the open edition. A conference may take the name of an imported one only if that one has an edition of the same year, which it then continues; otherwise publication is refused.
+The same import can become a conference later, without importing again. **Create a new conference** is filled in with the name and year of the open edition. A conference may take the name of an imported one only if that one has an edition of the same year, which it then continues; otherwise publication is refused.
 
 An export holds no abstracts or PDFs, and an imported email address is not proof of an account. A lead chair continues an edition in a published conference of the same workspace:
 
