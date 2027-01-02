@@ -230,7 +230,7 @@ export function renderReviewersTable(reviewers) {
                 : '0');
         const missedCount = parseInt(r.missed_reviews) || 0;
         const missedCell = isSub
-            ? '<span class="text-muted" data-tip="EasyChair does not record sub-reviewer assignments, so missed reviews cannot be tracked for sub-reviewers">-</span>'
+            ? '<span class="text-muted" data-tip="Imports do not record sub-reviewer assignments, so missed reviews cannot be tracked for sub-reviewers">-</span>'
             : (missedCount > 0
                 ? `<strong style="color: var(--danger, #dc2626);" data-tip="${missedCount} assigned paper${missedCount === 1 ? '' : 's'} without a delivered review">${missedCount}</strong>`
                 : '0');

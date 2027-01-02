@@ -2,7 +2,7 @@
 
 ConfQual is a private web application for academic conference chairs, reviewers and authors. It does two related jobs:
 
-- **Analytics** on peer-review data, imported from EasyChair workbooks or written in the application: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
+- **Analytics** on peer-review data, imported from workbooks or written in the application: reviewer calibration, score spread, conflicts, topic expertise, discussion activity and comparison across editions.
 - **Running a conference** in the application: tracks, submissions, reviewing, decisions, the program, camera-ready files, registration, archive and export.
 
 It has been tested only with synthetic and anonymized data. It is not yet in production use.
@@ -13,7 +13,7 @@ Related documents: [changelog](../CHANGELOG.md), [import format](../IMPORT_FORMA
 
 ## 1. System Overview & Problem Context
 
-Peer-review systems such as EasyChair manage submissions, assignments and reviews, but chairs usually have to export spreadsheets to answer questions such as:
+Peer-review systems manage submissions, assignments and reviews, but chairs usually have to export spreadsheets to answer questions such as:
 
 - Are some reviewers consistently harsher or more lenient than their peers?
 - Did papers with very different scores receive any discussion?
@@ -37,11 +37,11 @@ C4Context
     Person(chair, "Chair", "Imports review data, runs a conference, inspects analytics.")
     Person(member, "Reviewer, author, attendee", "Submits, reviews, reads decisions and the program.")
     System(confqual, "ConfQual", "Private web application for conference management and quality analytics.")
-    System_Ext(easychair, "EasyChair", "Exports multi-sheet .xlsx review data.")
+    System_Ext(previous, "Previous system", "Exports multi-sheet .xlsx review data.")
     System_Ext(postgres, "PostgreSQL", "Stores conference data, files, notes and audit records.")
     System_Ext(auth, "Supabase Auth", "Stores identities, sessions and MFA factors.")
 
-    Rel(chair, easychair, "Downloads an export", "HTTPS")
+    Rel(chair, previous, "Downloads an export", "HTTPS")
     Rel(chair, confqual, "Uploads workbooks and manages conferences", "HTTPS")
     Rel(member, confqual, "Uses conference pages", "HTTPS")
     Rel(chair, auth, "Signs in and verifies MFA", "HTTPS")
@@ -301,7 +301,7 @@ The [import format](../IMPORT_FORMATS.md) is the full contract.
 4. Sentiment scoring starts after the commit.
 
 - **CSV files.** `middleware/workbookUpload.js` combines the CSV files of one upload into a single temporary file, one named sheet per CSV, in a fixed order. `importer/csvWorkbook.js` turns it into an in-memory workbook under the same limits, so mapping, importers, repeat detection and the report are shared with `.xlsx`. Text that is not UTF-8, unknown file names and dates with an unclear day and month are refused. The import run records the format as `csv`.
-- **Member numbers.** `Program committee` has two number columns. EasyChair's `Member #` in other sheets means the committee's `#` column, and `Person #` means the `Person #` column. They can hold the same values for different people.
+- **Member numbers.** `Program committee` has two number columns. `Member #` in other sheets means the committee's `#` column, and `Person #` means the `Person #` column. They can hold the same values for different people.
 - **Deleted papers** are recognised by the optional `Deleted` column and reported separately from current data.
 - **Skipped rows.** The report shows stored totals and, for every sheet, the populated rows that were not imported and repeated rows that were ignored. Author rows are counted by skip reason. Rows naming a member whose name does not match the committee sheet are counted for checking.
 - **No author data.** When imported papers have no authors, the import warns that author conflicts could not be checked.

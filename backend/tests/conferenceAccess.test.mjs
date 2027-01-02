@@ -11,7 +11,7 @@ const { createPrivilegedMfaMiddleware } = auth;
 
 // These editions hold one paper and no authors.
 const author_warning = 'This import has no author list, so author conflicts could not be checked for 1 paper. ' +
-    'Export again from EasyChair with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
+    'Export your conference again with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
 
 test('conference access is grant-scoped across workspaces, MFA, and revocation', {
     skip: process.env.CONFQUAL_RUN_DESTRUCTIVE_DB_TESTS !== 'true' &&

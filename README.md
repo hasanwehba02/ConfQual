@@ -2,7 +2,7 @@
 
 ConfQual helps the chairs of academic conferences do two things:
 
-- **Check the quality of peer review.** Import an EasyChair export and see harsh or lenient reviewers, disagreements, conflicts of interest, missing reviews and changes between editions.
+- **Check the quality of peer review.** Import a conference and see harsh or lenient reviewers, disagreements, conflicts of interest, missing reviews and changes between editions.
 - **Run a conference.** Take submissions, invite reviewers, assign papers, collect reviews, discuss, decide, and publish the program.
 
 > The [system architecture guide](docs/ARCHITECTURE.md) describes the components, roles, access rules, data model and API, and the [changelog](CHANGELOG.md) lists what changed. ConfQual has been tested only with synthetic and anonymized data and is not yet in production use.
@@ -16,7 +16,7 @@ ConfQual helps the chairs of academic conferences do two things:
 - **Multi-Edition Tracking & Scoped Notes**: Groups annual editions under a parent conference series, and tracks returning researchers. Conference notes appear in every edition, edition notes only in their own. Only chairs can read notes.
 - **Configurable Alert Thresholds**: Evaluates under-reviewed submissions, high score spreads, missing discussions, and unassigned submissions. Limits, such as the number of reviews expected per paper, are set for each edition. Chairs get a follow-up queue.
 - **Sample Conference**: Opens a made-up conference in seconds, separate from real data, to try the analytics without an export.
-- **Guided EasyChair Import**: Previews a workbook before saving, reuses column mappings, and reports what was imported and skipped. See the [import format](IMPORT_FORMATS.md).
+- **Guided Import**: Previews a workbook before saving, reuses column mappings, and reports what was imported and skipped. See the [import format](IMPORT_FORMATS.md).
 - **Conference Management**: Research and invited demo tracks, submissions, reviewer invitations, bidding, assignment suggestions, reviews, subreviewers, discussion, author responses, decisions and release, program, camera-ready files, registration, archive and export.
 - **Access Control**: Workspaces, per-conference roles, conflict-of-interest rules and MFA for chairs and reviewers.
 - **Reviewer Dossier Export**: Compiles reviewer performance metrics, and calibration stats into downloadable PDF reports. Private notes are included for chairs only.

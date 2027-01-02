@@ -18,7 +18,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 - Conferences run in ConfQual can be shown in the analytics, with the same charts as imported ones. Only their chairs can see them.
 - An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
 - Import from CSV files, one for each sheet, with the same preview and report as an Excel workbook.
-- An empty Excel template for conferences without an EasyChair export.
+- An empty Excel template for conferences without an export.
 - A sample conference with made-up data, to try ConfQual without an export. It is separate from real data and can be reset.
 - A warning when imported papers have no author data, because author conflicts cannot then be checked.
 - Running a published conference: review forms and deadlines, reviewer capacity, expertise and bidding, and assignment suggestions that show bid and expertise.
@@ -94,7 +94,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
-- Guided EasyChair import with preview and reusable column mappings.
+- Guided import with preview and reusable column mappings.
 - Password recovery and MFA for privileged users.
 - Scoped, temporary, read-only support access.
 
@@ -144,7 +144,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
-- EasyChair import of submissions, committee, authors, assignments, bids, conflicts, reviews, comments, meta-reviews and topics.
+- Import of submissions, committee, authors, assignments, bids, conflicts, reviews, comments, meta-reviews and topics.
 - Quality dashboard, anonymization and sentiment analysis.
 - Several conferences side by side, with editing and deletion.
 

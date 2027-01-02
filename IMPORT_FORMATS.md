@@ -1,6 +1,6 @@
 # Import formats
 
-ConfQual reads the EasyChair XLSX layout described here, and the same sheets as [CSV files](#csv-files). Verification covers generated fixtures, a mock workbook, and an anonymized EasyChair export. Compatibility is recorded by layout, not by EasyChair release.
+ConfQual reads the XLSX layout described here, and the same sheets as [CSV files](#csv-files). Verification covers generated fixtures, a mock workbook, and an anonymized export of a real conference. Compatibility is recorded by layout.
 
 ## Upload constraints and processing
 
@@ -14,7 +14,7 @@ ConfQual reads the EasyChair XLSX layout described here, and the same sheets as 
 - **Chairs and admins** is the default visibility. **Workspace members** also includes viewers. Paper Explorer displays the permitted fields as columns and offers a **Contains** filter. Its CSV exports the displayed rows and permitted columns. Anonymized workspaces and support sessions omit custom fields. Reimporting a field with the same name replaces its values for that edition.
 - Workbook writes run in one PostgreSQL transaction. A failed import rolls them back. An existing paper in the same edition is matched by submission ID, and the import updates its decision category. An existing paper–author link is counted as a duplicate and left as stored.
 
-## Without an EasyChair export
+## Without an export in this layout
 
 Download the empty template from the upload panel (`/import-template.xlsx`), fill it in and import it like an export. Only `Submissions` with a number and a title for each paper is required; leave the sheets you do not need empty. Use the same member number for a person in every sheet. Scores are numbers, and a conflict is one row with a member number and a submission number.
 
@@ -37,7 +37,7 @@ Exports that other systems document:
 | [HotCRP](https://help.hotcrp.com/help/search) | Text files of the selected papers from the search page, including authors, conflicts and review scores |
 | [OpenReview](https://docs.openreview.net/how-to-guides/data-retrieval-and-modification/how-to-export-all-reviews-into-a-csv) | A guide to writing all reviews to a CSV file with its Python client |
 
-These files have their own columns. Copy the data into the template columns before importing. Which exports an EasyChair account offers has not been checked here. ConfQual has not been tested with files from these systems.
+These files have their own columns. Copy the data into the template columns before importing. ConfQual has not been tested with files from these systems.
 
 ## Repeat, failure, and cancellation policy
 
@@ -125,7 +125,7 @@ Reviews store the score fields from the workbook. The import does not infer a sc
 
 ## Verified fixtures
 
-The [submission and author tests](backend/tests/easyChairImport.test.mjs), [member number tests](backend/tests/easyChairMemberNumbers.test.mjs), and [related sheet tests](backend/tests/easyChairRelatedSheets.test.mjs) generate XLSX files in a temporary directory and import them into PostgreSQL.
+Automated tests for submissions, authors, member numbers and related sheets generate XLSX files in a temporary directory and import them into PostgreSQL.
 
 | Workbook | Expected result |
 | --- | --- |
@@ -138,8 +138,8 @@ The [submission and author tests](backend/tests/easyChairImport.test.mjs), [memb
 
 ## Limitations
 
-The importer skips optional unrecognized sheets, including workbook form definitions, submission file metadata, and keyphrases. If the submission sheet has another name, rename it to `Submissions` before uploading. Use the preview to select the submission ID and title columns when they differ from the recognized layout. Other fields follow the tables above. ConfQual checks workbook layouts and does not detect EasyChair release versions.
+The importer skips optional unrecognized sheets, including workbook form definitions, submission file metadata, and keyphrases. If the submission sheet has another name, rename it to `Submissions` before uploading. Use the preview to select the submission ID and title columns when they differ from the recognized layout. Other fields follow the tables above. ConfQual checks workbook layouts only.
 
-The anonymized EasyChair export had an empty Authors sheet, so author rows are verified with the mock workbook and generated fixtures only. Without author rows, papers have no authors, and reviewers who are also authors cannot be recognised. The preview, the import report, the dashboard, Shared conferences and import readiness then warn that author conflicts could not be checked, with the number of papers, for as long as authors are missing.
+The anonymized export had an empty Authors sheet, so author rows are verified with the mock workbook and generated fixtures only. Without author rows, papers have no authors, and reviewers who are also authors cannot be recognised. The preview, the import report, the dashboard, Shared conferences and import readiness then warn that author conflicts could not be checked, with the number of papers, for as long as authors are missing.
 
 Editions imported before `Member #` was matched to the committee's `#` can hold related rows under the wrong person. Uploading the same workbook again returns the earlier report. To correct such an edition, delete it and import the workbook again. Deleting an edition also deletes the work stored with it.

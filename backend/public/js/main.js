@@ -220,7 +220,7 @@ function showWorkspace(session, account) {
     const canCreate = ['admin', 'chair'].includes(account.role);
     wireSampleConference({ canCreate, offer: canCreate && !account.analyticsOnly });
     if (account.analyticsOnly) {
-        document.getElementById('start-text').textContent = 'Upload the export of a conference you already have, for example from EasyChair. The dashboard opens as soon as it is read. Nothing else has to be set up.';
+        document.getElementById('start-text').textContent = 'Upload the export of a conference you already have. The dashboard opens as soon as it is read. Nothing else has to be set up.';
         const upload = document.getElementById('start-upload-btn');
         upload.hidden = false;
         upload.addEventListener('click', () => document.getElementById('upload-btn').click());
