@@ -158,7 +158,7 @@
             <button id="members-btn" class="btn btn-outline">Members</button>
             <button id="settings-btn" class="btn btn-outline">Settings</button>
             <button id="support-access-btn" class="btn btn-outline" type="button" hidden>Support access</button>
-            <button id="upload-btn" class="btn btn-primary">Upload Dataset</button>
+            <button id="upload-btn" class="btn btn-primary">Upload a conference</button>
             <button id="header-menu-btn" class="btn btn-outline" type="button" popovertarget="header-menu">More <i class="ph ph-caret-down" aria-hidden="true"></i></button>
             <div id="header-menu" class="header-menu" popover>
                 <p class="text-muted auth-user">Signed in as <span id="auth-user"></span></p>
@@ -657,14 +657,11 @@
         </main>
     </div>
 
-    <!-- Context Drawer: Upload -->
-    <aside id="upload-drawer" class="context-drawer closed" role="dialog" aria-labelledby="upload-drawer-title">
-        <div class="drawer-header">
-            <h2 id="upload-drawer-title">Upload Dataset</h2>
-            <button id="close-upload-drawer" class="btn-icon drawer-close-button" type="button" aria-label="Close upload drawer">&times;</button>
-        </div>
-        <div class="drawer-body">
-            <form id="upload-form" novalidate>
+    <dialog id="upload-dialog" aria-labelledby="upload-title">
+        <h2 id="upload-title">Upload a conference</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <div class="upload-body">
+            <form id="upload-form" novalidate data-saves-itself>
                 <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">Import formats</a> · <a href="/import-template.xlsx" download>Empty template to fill in</a></p>
                 <div class="drop-zone" id="drop-zone">
                     <p id="drop-zone-file" role="status">DRAG & DROP .XLSX OR .CSV FILES HERE</p>
@@ -672,20 +669,11 @@
                     <button type="button" class="btn btn-outline mt-4" id="browse-btn" aria-label="Browse for an .xlsx workbook or .csv files" aria-describedby="drop-zone-file">BROWSE</button>
                 </div>
 
-                <div style="margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
-                    <div>
-                        <label for="conf-name" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Conference Name <span style="color:var(--danger)">*</span></label>
-                        <input type="text" id="conf-name" class="form-select" style="width:100%;padding:7px 10px;" placeholder="e.g. CAiSE 2025" required>
-                    </div>
-                    <div style="display:flex; gap: 0.75rem;">
-                        <div style="flex:1">
-                            <label for="conf-short-name" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Short Name</label>
-                            <input type="text" id="conf-short-name" class="form-select" style="width:100%;padding:7px 10px;" placeholder="e.g. CAiSE">
-                        </div>
-                        <div style="width:90px;">
-                            <label for="conf-year" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Year</label>
-                            <input type="number" id="conf-year" class="form-select" style="width:100%;padding:7px 10px;" placeholder="2025" min="2000" max="2099">
-                        </div>
+                <div class="auth-form">
+                    <label>Conference name <input type="text" id="conf-name" autocomplete="off" placeholder="International Conference on Example Systems" required></label>
+                    <div class="form-pair">
+                        <label>Short name (optional) <input type="text" id="conf-short-name" autocomplete="off" placeholder="ICES"></label>
+                        <label>Year <input type="number" id="conf-year" placeholder="2025" min="2000" max="2099"></label>
                     </div>
                 </div>
 
@@ -734,7 +722,7 @@
                 <div id="import-history" class="text-muted" aria-live="polite">No imports recorded yet.</div>
             </section>
         </div>
-    </aside>
+    </dialog>
 
     <!-- Context Drawer: Edit Conference -->
     <aside id="edit-conference-drawer" class="context-drawer closed" role="dialog" aria-labelledby="edit-conference-drawer-title">

@@ -1339,3 +1339,5 @@ dialog { scroll-padding-block: 8rem 1rem; }
 .form-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1rem; }
 .auth-form input[type="radio"] { width: auto; }
 body[data-one-track] .track-choice { display: none; }
+
+.upload-body { padding-top: 1rem; }

@@ -32,6 +32,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- Uploading a conference opens in the same kind of window as creating one.
 - Signing in and creating an account are two sides of one switch.
 - Pages open faster: the dashboard waits for far fewer database round trips, and page files are kept by the browser until the next release.
 - Uploads, PDF reports and reminder emails have limits, so one account or conference cannot slow down the others.

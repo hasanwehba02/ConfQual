@@ -21,7 +21,8 @@ function uploadData(files) {
 }
 
 export function wireUploadView({ sharedOnly = false } = {}) {
-    const uploadDrawer = document.getElementById('upload-drawer');
+    const uploadDialog = document.getElementById('upload-dialog');
+    const openUpload = () => { if (!uploadDialog.open) uploadDialog.showModal(); };
     const uploadForm = document.getElementById('upload-form');
     const fileInput = document.getElementById('excelFile');
     const dropZone = document.getElementById('drop-zone');
@@ -64,9 +65,9 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         previewError.classList.toggle('hidden', !message);
     };
 
-    // The open drawer covers the dashboard, which conference-only accounts never see, so show results in it.
+    // The open window covers the dashboard, which conference-only accounts never see, so show results in it.
     const placeUploadResult = () => {
-        if (uploadDrawer.classList.contains('closed')) document.getElementById('dashboard-content').prepend(uploadResult);
+        if (!uploadDialog.open) document.getElementById('dashboard-content').prepend(uploadResult);
         else {
             uploadForm.before(uploadResult);
             uploadResult.scrollIntoView({ block: 'nearest' });
@@ -337,11 +338,9 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             updateDropZoneText();
             requestGeneration += 1;
             clearPreview();
-            // Open the upload drawer so the user can name the conference
+            // Opens the window so the user can name the conference
             setTimeout(() => {
-                console.log("Opening upload drawer from drop event...");
-                uploadDrawer.classList.remove('closed');
-                uploadDrawer.classList.add('open');
+                openUpload();
             }, 50);
         }
     });
@@ -509,8 +508,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
                 await loadImportHistory();
                 return;
             }
-            uploadDrawer.classList.remove('open');
-            uploadDrawer.classList.add('closed');
+            uploadDialog.close();
             document.getElementById('empty-state').classList.add('hidden');
             document.getElementById('dashboard-content').classList.remove('hidden');
             document.getElementById('dashboard-content').prepend(uploadResult);
@@ -532,7 +530,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
         } finally {
             activeImportId = null;
             setImportBusy(false);
-            if (uploadDrawer.classList.contains('closed')) {
+            if (!uploadDialog.open) {
                 uploadForm.reset();
                 updateDropZoneText();
                 clearPreview();
@@ -567,18 +565,10 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             return;
         }
         document.getElementById('shared-conferences-dialog').close();
-        uploadDrawer.classList.remove('closed');
-        uploadDrawer.classList.add('open');
+        openUpload();
         fileInput.focus();
         document.getElementById('browse-btn')?.focus();
     });
-
-    if (sharedOnly) {
-        document.getElementById('close-upload-drawer')?.addEventListener('click', () => {
-            uploadDrawer.classList.remove('open');
-            uploadDrawer.classList.add('closed');
-        });
-    }
 
     if (!sharedOnly) void (async () => {
         try {
@@ -586,8 +576,7 @@ export function wireUploadView({ sharedOnly = false } = {}) {
             const active = runs.find(run => ['queued', 'running', 'cancel_requested'].includes(run.status));
             if (!active) return;
             activeImportId = active.id;
-            uploadDrawer.classList.remove('closed');
-            uploadDrawer.classList.add('open');
+            openUpload();
             setImportBusy(true, active.stage);
             placeUploadResult();
             try {
