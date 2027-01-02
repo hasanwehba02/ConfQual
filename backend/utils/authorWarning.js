@@ -12,7 +12,7 @@ function authorWarning({ papers, total, sheet }) {
     return (papers < total
         ? `${papers} of ${total} papers in this import ${papers === 1 ? 'has' : 'have'} no authors listed, so author conflicts could not be checked for ${papers === 1 ? 'it' : 'them'}.`
         : `This import has no author list${cause}, so author conflicts could not be checked for ${count}.`) +
-        ' Export again from EasyChair with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
+        ' Export your conference again with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
 }
 
 module.exports = { authorSheetState, authorWarning };

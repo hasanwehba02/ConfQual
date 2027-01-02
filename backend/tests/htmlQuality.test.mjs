@@ -51,7 +51,7 @@ test('static image elements always have alt text', () => {
 test('drawer close controls have visible text and accessible names', () => {
     const index = pages.find(({ name }) => name === 'index.html').html;
     const buttons = index.match(/<button[^>]*class="[^"]*drawer-close-button[^"]*"[^>]*>[^<]+<\/button>/g) || [];
-    assert.equal(buttons.length, 4);
+    assert.equal(buttons.length, 3);
     for (const button of buttons) {
         assert.match(button, /aria-label="Close [^"]+"/);
         assert.match(button, /&times;/);
@@ -136,7 +136,7 @@ test('icon glyphs are hidden from screen readers or named', () => {
 
 test('drawers are named dialogs, and a closed one cannot take focus', () => {
     const drawers = read('index.html').match(/<aside id="[^"]+" class="context-drawer[^>]*>/g);
-    assert.equal(drawers.length, 4);
+    assert.equal(drawers.length, 3);
     for (const drawer of drawers) assert.match(drawer, /role="dialog" aria-labelledby="/);
     assert.match(read('style.css'), /\.context-drawer \{[^}]*visibility: hidden/);
     assert.match(read('style.css'), /\.context-drawer\.open \{[^}]*visibility: visible/);

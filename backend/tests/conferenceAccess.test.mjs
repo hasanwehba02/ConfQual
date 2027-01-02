@@ -11,7 +11,7 @@ const { createPrivilegedMfaMiddleware } = auth;
 
 // These editions hold one paper and no authors.
 const author_warning = 'This import has no author list, so author conflicts could not be checked for 1 paper. ' +
-    'Export again from EasyChair with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
+    'Export your conference again with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
 
 test('conference access is grant-scoped across workspaces, MFA, and revocation', {
     skip: process.env.CONFQUAL_RUN_DESTRUCTIVE_DB_TESTS !== 'true' &&
@@ -194,7 +194,7 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.equal(draft.year, 2028);
     const ownDrafts = await fetch(draftUrl, { headers: headers('chair', approvedMfa) });
     assert.equal(ownDrafts.status, 200);
-    assert.deepEqual(await ownDrafts.json(), [draft]);
+    assert.deepEqual(await ownDrafts.json(), [{ ...draft, published: false }]);
 
     const trackUrl = `${draftUrl}/${draft.id}/tracks`;
     const creatorHeaders = headers('chair', approvedMfa);
@@ -432,9 +432,9 @@ test('conference access is grant-scoped across workspaces, MFA, and revocation',
     assert.equal((await acceptAuthor(expiring.id)).status, 404);
     assert.deepEqual(await (await invitations()).json(), []);
     assert.equal((await inviteAuthor(draft.id, invitedAuthor.email)).status, 201);
-    const closed = await readyDraft('Closed native', { ...policy, deadline: '2000-04-02T17:00:00.000Z' },
-        { ...demo, deadline: '2000-04-09T17:00:00.000Z' });
+    const closed = await readyDraft('Closed native', policy, demo);
     assert.equal((await publish(closed, initialVersions)).status, 201);
+    await db.query("UPDATE draft_track_policy SET deadline = deadline - INTERVAL '28 years' WHERE draft_id = $1", [closed]);
     assert.deepEqual(await (await admission(closed, 'research', authorHeaders, '?at=1999-01-01T00:00:00Z')).json(), {
         version: 1, allowed: false, reason: 'deadline_closed'
     });

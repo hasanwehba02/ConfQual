@@ -142,7 +142,8 @@ function createNativeSubmissionRouter() {
     router.use(requireVerifiedEmail);
 
     router.get('/tracks', asyncHandler(async (req, res) => {
-        const { rows } = await db.query(`SELECT p.draft_id, p.name, p.year, t.track, t.version,
+        const { rows } = await db.query(`SELECT p.draft_id, p.name, p.year, d.website, d.place, d.contact_email,
+            d.starts_on::text, d.ends_on::text, t.track, t.version,
             t.deadline, t.time_zone, t.template, clock_timestamp() AS at,
             EXISTS (SELECT 1 FROM native_author_invitation i WHERE i.draft_id = p.draft_id
                 AND i.accepted_by = $1 AND i.status = 'accepted') AS invited
@@ -212,7 +213,7 @@ function createNativeSubmissionRouter() {
             if (!decision.allowed) throw new AppError(decision.reason === 'invitation_required'
                 ? 'An accepted author invitation is required.' : 'The submission deadline has passed.', 409);
             let fileId = current?.file_id ?? null;
-            if (policy.template.form === 'blind_pdf' && !fileId && !request.file) {
+            if (policy.template.form !== 'short_abstract' && !fileId && !request.file) {
                 throw new ValidationError('A PDF is required for Research Papers.');
             }
             if (request.file) {

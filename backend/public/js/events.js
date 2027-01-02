@@ -10,8 +10,6 @@ export function wireEvents() {
     wireFilterMenu('submission-filter', () => window.fetchSubmissions());
     const tabBtns = document.querySelectorAll('.tab-btn');
     const uploadBtn = document.getElementById('upload-btn');
-    const uploadDrawer = document.getElementById('upload-drawer');
-    const closeUploadDrawer = document.getElementById('close-upload-drawer');
     const resetBtn = document.getElementById('reset-btn');
 
     tabBtns.forEach(btn => {
@@ -29,15 +27,7 @@ export function wireEvents() {
         });
     });
 
-    uploadBtn.addEventListener('click', () => {
-        uploadDrawer.classList.add('open');
-        uploadDrawer.classList.remove('closed');
-    });
-
-    closeUploadDrawer.addEventListener('click', () => {
-        uploadDrawer.classList.remove('open');
-        uploadDrawer.classList.add('closed');
-    });
+    uploadBtn.addEventListener('click', () => document.getElementById('upload-dialog').showModal());
 
     if (resetBtn) {
         resetBtn.addEventListener('click', async () => {

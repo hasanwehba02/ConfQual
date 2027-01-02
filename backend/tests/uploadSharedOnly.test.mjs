@@ -27,7 +27,8 @@ class Element {
     querySelectorAll() { return []; }
     reset() {}
     focus() { this.focused = true; }
-    close() { this.closed = true; }
+    showModal() { this.open = true; }
+    close() { this.closed = true; this.open = false; }
     click() { return this.handlers.click?.(); }
     setAttribute() {}
     add() {}
@@ -60,7 +61,7 @@ function setup(fetch, { sharedOnly = true } = {}) {
 const response = data => ({ ok: true, status: 200, json: async () => data });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('shared-only upload waits for a conference target and closes its drawer', async () => {
+test('shared-only upload waits for a conference target and opens its window', async () => {
     const requests = [];
     const { elements, window } = setup(async url => {
         requests.push(url);
@@ -72,12 +73,9 @@ test('shared-only upload waits for a conference target and closes its drawer', a
     window['open-conference-upload']({ detail: { id: 'conference-7', name: 'Selected conference' } });
     await flush();
     assert.deepEqual(requests, ['/api/conference-access/conference-7/import-status']);
-    assert.ok(elements.get('upload-drawer').classList.contains('open'));
+    assert.ok(elements.get('upload-dialog').open);
     assert.equal(elements.get('conf-name').value, 'Selected conference');
     assert.equal(elements.get('excelFile').focused, true);
-
-    await elements.get('close-upload-drawer').click();
-    assert.ok(elements.get('upload-drawer').classList.contains('closed'));
 });
 
 test('default upload still loads legacy import history on initialization', async () => {

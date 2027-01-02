@@ -27,7 +27,7 @@ test('chair reviewer invitation posts current conference, track, and email; rend
     const requests = [];
     const document = {
         getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
-        createElement() { return new Element(); }
+        createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; }
     };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
@@ -58,7 +58,7 @@ test('chair reviewer invitation displays a one-time activation code for secure h
     const elements = new Map();
     const document = {
         getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
-        createElement() { return new Element(); }
+        createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; }
     };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; } }, addEventListener() {} };
     const proof = 'a'.repeat(43);
@@ -86,7 +86,7 @@ test('chair reviewer invitation displays a one-time activation code for secure h
 test('chair assigns selected paper to matching appointment and revokes it after refresh', async () => {
     const elements = new Map();
     const requests = [];
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
@@ -119,7 +119,7 @@ test('chair assigns selected paper to matching appointment and revokes it after 
 
 test('chair revokes a pending reviewer invitation and refreshes the list', async () => {
     const elements = new Map(); const requests = []; let pending = true;
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
@@ -143,7 +143,7 @@ test('chair revokes a pending reviewer invitation and refreshes the list', async
 
 test('chair resends a pending invitation and sees the new code', async () => {
     const elements = new Map(); const requests = []; let current = 'invite-1';
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });
@@ -173,7 +173,7 @@ test('chair resends a pending invitation and sees the new code', async () => {
 
 test('chair confirms before revoking reviewer access, and sees why a revocation was refused', async () => {
     const elements = new Map(); const requests = []; const prompts = []; let active = true; let confirmed = false; let refuse = true; let denied = null;
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { confirm(text) { prompts.push(text); return confirmed; },
         Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
@@ -219,7 +219,7 @@ test('chair confirms before revoking reviewer access, and sees why a revocation 
 
 test('closing and reopening during a paper response cannot render stale data', async () => {
     const elements = new Map(); let itemCalls = 0;
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async url => {
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => [] };
@@ -245,7 +245,7 @@ test('chair invitations name the conference and role, and reload after an accept
     const elements = new Map(); let refuse = true;
     let rows = [{ id: 'invite-2', draft_id: 'draft-2', name: 'Second', year: 2027, status: 'pending', expires_at: '2027-01-01T00:00:00.000Z' }];
     const conferences = [{ draft_id: 'draft-1', name: 'First', year: 2027, role: 'lead_chair' }];
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         if (url.endsWith('/native-chair/invitations')) return { ok: true, json: async () => rows };
@@ -283,7 +283,7 @@ test('chair invitations name the conference and role, and reload after an accept
 
 test('a chair extends the submission deadline from the chair page', async () => {
     const elements = new Map(); const requests = [];
-    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } };
+    const document = { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); }, body: { toggleAttribute() {} }, querySelectorAll() { return []; } };
     const window = { confirm: () => true, Option: class { constructor(text, value) { this.textContent = text; this.value = value; this.dataset = {}; } }, addEventListener() {} };
     const context = { document, window, AbortController, encodeURIComponent, fetch: async (url, init = {}) => {
         requests.push({ url, init });

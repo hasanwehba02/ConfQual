@@ -17,7 +17,8 @@
   },
   "keywords": [],
   "author": "",
-  "license": "MIT",
+  "license": "UNLICENSED",
+  "private": true,
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "@phosphor-icons/web": "2.1.2",

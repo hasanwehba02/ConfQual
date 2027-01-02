@@ -246,9 +246,9 @@ test('every chair route needs an authenticator code, and a verified email where 
         if (status !== 403 || !text.includes('verified email')) unverified.push(route);
     }
     // Setup by the lead chair, checked by account: these return no paper, review or decision.
-    assert.deepEqual(unverified.sort(), ['DELETE /drafts/:draftId/author-invitations/:invitationId', 'GET /drafts',
+    assert.deepEqual(unverified.sort(), ['DELETE /drafts/:draftId', 'DELETE /drafts/:draftId/author-invitations/:invitationId', 'GET /drafts',
         'GET /drafts/:draftId/author-invitations', 'GET /drafts/:draftId/publication',
         'GET /drafts/:draftId/publication-validation', 'GET /drafts/:draftId/tracks', 'GET /drafts/:draftId/tracks/:track/rehearsal',
         'POST /drafts', 'POST /drafts/:draftId/author-invitations', 'POST /drafts/:draftId/publication',
-        'PUT /drafts/:draftId/tracks/:track']);
+        'PUT /drafts/:draftId', 'PUT /drafts/:draftId/tracks/:track']);
 });

@@ -14,7 +14,7 @@ import { startImportedConference } from './importedConflictFixture.mjs';
 
 const { authorSheetState, authorWarning } = warnings;
 const skip = process.env.CONFQUAL_RUN_DESTRUCTIVE_DB_TESTS !== 'true' && 'Requires a disposable migrated PostgreSQL database';
-const advice = ' Export again from EasyChair with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
+const advice = ' Export your conference again with the Authors sheet and import that file, after deleting this edition if it is already imported, or check conflicts yourself before assigning reviewers.';
 const text = {
     missing: `This import has no author list, because the workbook had no Authors sheet, so author conflicts could not be checked for 4 papers.${advice}`,
     empty: `This import has no author list, because the Authors sheet was empty, so author conflicts could not be checked for 4 papers.${advice}`,

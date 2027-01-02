@@ -8,6 +8,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
+- Create a conference from nothing in three steps. Chairs choose whether reviewers see the authors, give the deadline in any time zone, and can stop and continue later. Invited demos are optional.
 - Chairs can email reviewers who still owe reviews, by hand or automatically some days before the deadline. They see the recipients and the text first. The email names no paper.
 - People who only want analytics start with the upload and land on the dashboard. Nothing else has to be set up.
 - An imported conference can later be set up in ConfQual under its own name, without importing again, and all its authors can be nominated at once.
@@ -18,7 +19,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 - Conferences run in ConfQual can be shown in the analytics, with the same charts as imported ones. Only their chairs can see them.
 - An AI-use policy that everyone accepts once, when creating an account. It is asked again only if the text changes.
 - Import from CSV files, one for each sheet, with the same preview and report as an Excel workbook.
-- An empty Excel template for conferences without an EasyChair export.
+- An empty Excel template for conferences without an export.
 - A sample conference with made-up data, to try ConfQual without an export. It is separate from real data and can be reset.
 - A warning when imported papers have no author data, because author conflicts cannot then be checked.
 - Running a published conference: review forms and deadlines, reviewer capacity, expertise and bidding, and assignment suggestions that show bid and expertise.
@@ -31,6 +32,8 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Changed
 
+- The code is no longer under the MIT license. It is public for viewing only, and all rights are reserved.
+- Uploading a conference opens in the same kind of window as creating one.
 - Signing in and creating an account are two sides of one switch.
 - Pages open faster: the dashboard waits for far fewer database round trips, and page files are kept by the browser until the next release.
 - Uploads, PDF reports and reminder emails have limits, so one account or conference cannot slow down the others.
@@ -94,7 +97,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
-- Guided EasyChair import with preview and reusable column mappings.
+- Guided import with preview and reusable column mappings.
 - Password recovery and MFA for privileged users.
 - Scoped, temporary, read-only support access.
 
@@ -144,7 +147,7 @@ Changes that matter to users of ConfQual, newest first, in the style of [Keep a 
 
 ### Added
 
-- EasyChair import of submissions, committee, authors, assignments, bids, conflicts, reviews, comments, meta-reviews and topics.
+- Import of submissions, committee, authors, assignments, bids, conflicts, reviews, comments, meta-reviews and topics.
 - Quality dashboard, anonymization and sentiment analysis.
 - Several conferences side by side, with editing and deletion.
 

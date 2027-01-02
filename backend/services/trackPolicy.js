@@ -3,6 +3,9 @@ const trackTemplates = Object.freeze({
     demos: Object.freeze({ admission: 'invited', form: 'short_abstract', anonymous: false })
 });
 
+// The same papers, with the authors shown to the reviewers.
+const namedResearch = Object.freeze({ admission: 'open', form: 'pdf', anonymous: false });
+
 function isUtcInstant(value) {
     const instant = typeof value === 'string' ? new Date(value) : new Date(NaN);
     return Number.isFinite(instant.getTime()) && instant.toISOString() === value && /^[1-9]\d{3}-/.test(value);
@@ -46,13 +49,13 @@ function rehearseTrackPolicy(policy) {
     };
 }
 
-function validatePublicationPolicies(policies) {
+function validatePublicationPolicies(policies, { demos: usesDemos = true } = {}) {
     const research = policies.find(policy => policy.track === 'research');
     const demos = policies.find(policy => policy.track === 'demos');
     const errors = [];
     if (!research) errors.push('Save the Research Papers policy.');
-    if (!demos) errors.push('Save the Invited Demos policy.');
-    if (research && demos && !(new Date(demos.deadline) > new Date(research.deadline))) {
+    if (usesDemos && !demos) errors.push('Save the Invited Demos policy.');
+    if (usesDemos && research && demos && !(new Date(demos.deadline) > new Date(research.deadline))) {
         errors.push('The Invited Demos deadline must be later than the Research Papers deadline.');
     }
     return {
@@ -62,4 +65,4 @@ function validatePublicationPolicies(policies) {
     };
 }
 
-module.exports = { trackTemplates, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies };
+module.exports = { trackTemplates, namedResearch, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies };

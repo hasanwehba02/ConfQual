@@ -176,7 +176,9 @@ export function wireAuthorPortal() {
         const closed = active.reason === 'invitation_required'
             ? 'You need an accepted author invitation to submit or make changes.'
             : 'The deadline has passed. Submissions can no longer be created, changed or withdrawn here. Contact the conference chair if you need to withdraw.';
-        policy.textContent = `Submission deadline: ${deadline} (${active.time_zone}). ${active.allowed ? '' : closed}`;
+        const about = [active.place, active.starts_on && [active.starts_on, active.ends_on !== active.starts_on && active.ends_on].filter(Boolean).join(' to '),
+            active.website, active.contact_email && `Questions: ${active.contact_email}`].filter(Boolean).join(' · ');
+        policy.textContent = `Submission deadline: ${deadline} (${active.time_zone}). ${active.allowed ? '' : closed} ${about}`.trim();
         const submissions = await send(path());
         submissionSelect.replaceChildren(new window.Option('New submission', ''),
             ...submissions.map(item => new window.Option(item.title, item.id)));
@@ -191,7 +193,7 @@ export function wireAuthorPortal() {
         requestId = window.crypto.randomUUID();
         receipts.replaceChildren();
         fileLabel.hidden = track().track !== 'research';
-        fileGuidance.hidden = fileLabel.hidden;
+        fileGuidance.hidden = fileLabel.hidden || track().template?.anonymous === false;
         form.elements.file.required = !fileLabel.hidden && !selected;
         if (selected) {
             if (selected.access === 'coauthor') status.textContent = 'Coauthor access is read-only.';

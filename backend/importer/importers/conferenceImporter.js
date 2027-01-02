@@ -7,7 +7,7 @@ async function importConference(meta = {}) {
     const workbook = await readWorkbook();
     const sheet = workbook.getWorksheet("Submissions");
 
-    let conferenceName = meta.name || "EasyChair Import";
+    let conferenceName = meta.name || "Imported conference";
     let shortName = meta.shortName || null;
     let year = meta.year || null;
 

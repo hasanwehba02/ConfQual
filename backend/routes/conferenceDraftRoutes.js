@@ -6,17 +6,49 @@ const { verifiedEmail } = require('../middleware/verifiedEmail');
 const { readPublication, readPublishedTrack, withOwnedDraft } = require('../services/conferenceDraft');
 const { recordChairAddress } = require('../services/nativeAccess');
 const { staleAuthorInvitation, staleInvitationError } = require('../services/staleInvitation');
-const { trackTemplates, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
+const { trackTemplates, namedResearch, isUtcInstant, evaluateTrackPolicy, rehearseTrackPolicy, validatePublicationPolicies } = require('../services/trackPolicy');
 const { AppError, NotFoundError, ValidationError } = require('../utils/appError');
 const { emailPattern, uuid } = require('../utils/patterns');
+
+const detailColumns = ['name', 'year', 'short_name', 'contact_email', 'website', 'place', 'starts_on', 'ends_on', 'demos'];
+
+// The values of detailColumns, in that order. Everything but name and year may be left out.
+function readDetails(body) {
+    const { year, demos = true } = body ?? {};
+    const text = (value, label, limit) => {
+        const trimmed = typeof value === 'string' ? value.trim() : '';
+        if ((value != null && typeof value !== 'string') || trimmed.length > limit) throw new ValidationError(`${label} can have at most ${limit} characters.`);
+        return trimmed || null;
+    };
+    const day = (value, label) => {
+        const given = text(value, label, 10);
+        if (given && (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(given) || new Date(`${given}T00:00:00Z`).toJSON()?.slice(0, 10) !== given)) throw new ValidationError(`${label} is not a valid date.`);
+        return given;
+    };
+    const name = text(body?.name, 'The conference name', 160);
+    if (!name || !Number.isInteger(year) || year < 1900 || year > 9999) {
+        throw new ValidationError('Enter a conference name of up to 160 characters and a valid year.');
+    }
+    const contact = text(body.contactEmail, 'The contact email', 254)?.toLowerCase() ?? null;
+    if (contact && !emailPattern.test(contact)) throw new ValidationError('Enter a valid contact email.');
+    const website = text(body.website, 'The website', 300);
+    if (website && !(URL.canParse(website) && /^https?:\/\//.test(website))) throw new ValidationError('Enter the full address of the website, starting with https://');
+    const [starts, ends] = [day(body.startsOn, 'The first day'), day(body.endsOn, 'The last day')];
+    if (ends && (!starts || ends < starts)) throw new ValidationError('The last day cannot be before the first day.');
+    if (typeof demos !== 'boolean') throw new ValidationError('Choose whether the conference has invited demos.');
+    return [name, year, text(body.shortName, 'The short name', 40), contact, website, text(body.place, 'The place', 120), starts, ends, demos];
+}
 
 // Setting up a conference: drafts, track policies, publication and the invitations of authors.
 function createConferenceDraftRouter({ requireCreatorMfa }) {
     const router = express.Router();
 
+    const draftColumns = `d.id, d.workspace_id, d.name, d.year, d.short_name, d.contact_email, d.website, d.place,
+        d.starts_on::text, d.ends_on::text, d.demos, d.created_at`;
+
     router.get('/drafts', requireCreatorMfa, asyncHandler(async (req, res) => {
         const { rows } = await db.query(`
-            SELECT d.id, d.workspace_id, d.name, d.year, d.created_at
+            SELECT ${draftColumns}, EXISTS (SELECT 1 FROM conference_publication p WHERE p.draft_id = d.id) AS published
             FROM conference_draft d
             JOIN workspace_member admin ON admin.workspace_id = d.workspace_id
                 AND admin.user_id = d.lead_user_id AND admin.role = 'admin'
@@ -26,22 +58,43 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
     }));
 
     router.post('/drafts', requireCreatorMfa, asyncHandler(async (req, res) => {
-        const { workspaceId, name, year } = req.body ?? {};
-        const title = typeof name === 'string' ? name.trim() : '';
-        if (typeof workspaceId !== 'string' || !uuid.test(workspaceId) || !title || title.length > 160 ||
-            !Number.isInteger(year) || year < 1900 || year > 9999) {
-            throw new ValidationError('Enter a workspace, a conference name of up to 160 characters, and a valid year');
-        }
+        const { workspaceId } = req.body ?? {};
+        if (typeof workspaceId !== 'string' || !uuid.test(workspaceId)) throw new ValidationError('Enter a workspace');
         const { rows: [draft] } = await db.query(`
-            INSERT INTO conference_draft (id, workspace_id, lead_user_id, name, year)
-            SELECT $1, admin.workspace_id, admin.user_id, $4, $5
+            INSERT INTO conference_draft AS d (id, workspace_id, lead_user_id, ${detailColumns.join(', ')})
+            SELECT $1, admin.workspace_id, admin.user_id, $4, $5, $6, $7, $8, $9, $10::date, $11::date, $12
             FROM workspace_member admin
             WHERE admin.workspace_id = $2 AND admin.user_id = $3 AND admin.role = 'admin'
             FOR SHARE OF admin
-            RETURNING id, workspace_id, name, year, created_at`,
-        [randomUUID(), workspaceId, req.user.sub, title, year]);
+            RETURNING ${draftColumns}`,
+        [randomUUID(), workspaceId, req.user.sub, ...readDetails(req.body)]);
         if (!draft) throw new AppError('Workspace administrator access is required to create a conference', 403);
         res.status(201).json(draft);
+    }));
+
+    // Everything can change until submissions open. Name, year and tracks are fixed after that.
+    router.put('/drafts/:draftId', requireCreatorMfa, asyncHandler(async (req, res) => {
+        const details = readDetails(req.body);
+        res.json(await withOwnedDraft(req, async (client, draftId) => {
+            const { rows: [current] } = await client.query('SELECT name, year, demos FROM conference_draft WHERE id = $1', [draftId]);
+            const [name, year] = details;
+            const demos = details.at(-1);
+            if ((current.name !== name || current.year !== year || current.demos !== demos) && await readPublication(client, draftId)) {
+                throw new AppError('The name, year and tracks are fixed once submissions are open.', 409);
+            }
+            const { rows: [draft] } = await client.query(`UPDATE conference_draft d
+                SET (${detailColumns.join(', ')}) = ($2, $3, $4, $5, $6, $7, $8::date, $9::date, $10)
+                WHERE d.id = $1 RETURNING ${draftColumns}`, [draftId, ...details]);
+            return draft;
+        }));
+    }));
+
+    router.delete('/drafts/:draftId', requireCreatorMfa, asyncHandler(async (req, res) => {
+        await withOwnedDraft(req, async (client, draftId) => {
+            if (await readPublication(client, draftId)) throw new AppError('A conference that is open for submissions cannot be deleted here.', 409);
+            await client.query('DELETE FROM conference_draft WHERE id = $1', [draftId]);
+        });
+        res.status(204).end();
     }));
 
     router.get('/draft-workspaces', requireCreatorMfa, asyncHandler(async (req, res) => {
@@ -52,6 +105,22 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
             ORDER BY w.name, w.id`, [req.user.sub]);
         res.json(rows);
     }));
+
+    async function usesDemos(client, draftId) {
+        return (await client.query('SELECT demos FROM conference_draft WHERE id = $1', [draftId])).rows[0].demos;
+    }
+
+    // Every publication names both tracks. Without demos the second one is open to invited authors
+    // only, and nobody can be invited.
+    async function closeDemos(client, draftId) {
+        const { rows: [{ version }] } = await client.query(`
+            INSERT INTO draft_track_policy (draft_id, track, version, deadline, time_zone, template)
+            SELECT r.draft_id, 'demos', 1 + COALESCE((SELECT max(version) FROM draft_track_policy WHERE draft_id = $1 AND track = 'demos'), 0),
+                r.deadline + INTERVAL '1 day', r.time_zone, $2
+            FROM draft_track_policy r WHERE r.draft_id = $1 AND r.track = 'research' ORDER BY r.version DESC LIMIT 1
+            RETURNING version`, [draftId, trackTemplates.demos]);
+        return version;
+    }
 
     async function latestDraftTrackPolicies(client, draftId) {
         const { rows } = await client.query(`
@@ -67,7 +136,7 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
 
     router.get('/drafts/:draftId/publication-validation', requireCreatorMfa, asyncHandler(async (req, res) => {
         const validation = await withOwnedDraft(req, async (client, draftId) => {
-            return validatePublicationPolicies(await latestDraftTrackPolicies(client, draftId));
+            return validatePublicationPolicies(await latestDraftTrackPolicies(client, draftId), { demos: await usesDemos(client, draftId) });
         });
         res.json(validation);
     }));
@@ -77,26 +146,31 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
     }));
 
     router.post('/drafts/:draftId/publication', requireCreatorMfa, asyncHandler(async (req, res) => {
-        const { researchVersion, demosVersion } = req.body ?? {};
-        if (![researchVersion, demosVersion].every(version =>
+        const { researchVersion, demosVersion: givenDemos } = req.body ?? {};
+        if (![researchVersion, givenDemos ?? 1].every(version =>
             Number.isInteger(version) && version > 0 && version <= 2147483647)) {
             throw new ValidationError('Provide both validated policy revision numbers');
         }
         const result = await withOwnedDraft(req, async (client, draftId) => {
             const existing = await readPublication(client, draftId);
+            const demos = await usesDemos(client, draftId);
             if (existing) {
-                if (existing.research_version !== researchVersion || existing.demos_version !== demosVersion) {
+                if (existing.research_version !== researchVersion || (demos && existing.demos_version !== givenDemos)) {
                     throw new AppError('This draft has already been published with different revisions.', 409);
                 }
                 return { publication: existing, created: false };
             }
             const policies = await latestDraftTrackPolicies(client, draftId);
-            const validation = validatePublicationPolicies(policies);
+            const validation = validatePublicationPolicies(policies, { demos });
             if (!validation.ready) throw new AppError(validation.errors.join(' '), 409);
             if (policies.find(policy => policy.track === 'research').version !== researchVersion ||
-                policies.find(policy => policy.track === 'demos').version !== demosVersion) {
+                (demos && policies.find(policy => policy.track === 'demos').version !== givenDemos)) {
                 throw new AppError('Track policies changed. Validate the saved revisions again.', 409);
             }
+            if (new Date(policies.find(policy => policy.track === 'research').deadline) <= new Date()) {
+                throw new AppError('The submission deadline has already passed. Choose a later one.', 409);
+            }
+            const demosVersion = demos ? givenDemos : await closeDemos(client, draftId);
             // An imported edition of the same year is the one this conference continues.
             const { rows: [publication] } = await client.query(`
                 INSERT INTO conference_publication (draft_id, workspace_id, name, year, research_version, demos_version)
@@ -137,6 +211,7 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
                 throw new ValidationError('Enter a valid email address');
             }
             const invitation = await withOwnedDraft(req, async (client, draftId) => {
+                if (!await usesDemos(client, draftId)) throw new AppError('This conference has no Invited Demos.', 409);
                 const policy = await readPublishedTrack(client, draftId, 'demos');
                 if (policy.template.admission !== 'invited') throw new AppError('This track uses open admission.', 409);
                 if (!evaluateTrackPolicy(policy, { actor: 'author', at: policy.at, invited: true }).allowed) {
@@ -246,8 +321,8 @@ function createConferenceDraftRouter({ requireCreatorMfa }) {
     router.put('/drafts/:draftId/tracks/:track', requireCreatorMfa, asyncHandler(async (req, res) => {
         const { track } = req.params;
         if (!Object.hasOwn(trackTemplates, track)) throw new NotFoundError('Track template not found');
-        const template = trackTemplates[track];
-        const { version, deadline, timeZone } = req.body ?? {};
+        const { version, deadline, timeZone, anonymous = true } = req.body ?? {};
+        const template = track === 'research' && anonymous === false ? namedResearch : trackTemplates[track];
         if (!Number.isInteger(version) || version < 0 || version >= 2147483647 ||
             !isUtcInstant(deadline) || typeof timeZone !== 'string' ||
             !/^[A-Za-z_]+(?:[\w+/-]*)$/.test(timeZone) || timeZone.length > 100) {

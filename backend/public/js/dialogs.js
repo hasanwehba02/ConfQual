@@ -35,7 +35,7 @@ function addTitleRow(dialog) {
     header.className = 'dialog-header';
     const close = dialog.querySelector('form[method="dialog"]');
     // The status stays in view here, however far down the button that changed it is.
-    header.append(...[dialog.querySelector('h2'), close, dialog.querySelector('[role="status"]')].filter(Boolean));
+    header.append(...[dialog.querySelector('h2'), close, dialog.querySelector(':scope > [role="status"]')].filter(Boolean));
     dialog.prepend(header);
 }
 

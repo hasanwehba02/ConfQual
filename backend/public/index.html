@@ -158,7 +158,7 @@
             <button id="members-btn" class="btn btn-outline">Members</button>
             <button id="settings-btn" class="btn btn-outline">Settings</button>
             <button id="support-access-btn" class="btn btn-outline" type="button" hidden>Support access</button>
-            <button id="upload-btn" class="btn btn-primary">Upload Dataset</button>
+            <button id="upload-btn" class="btn btn-primary">Upload a conference</button>
             <button id="header-menu-btn" class="btn btn-outline" type="button" popovertarget="header-menu">More <i class="ph ph-caret-down" aria-hidden="true"></i></button>
             <div id="header-menu" class="header-menu" popover>
                 <p class="text-muted auth-user">Signed in as <span id="auth-user"></span></p>
@@ -648,20 +648,20 @@
         <main class="empty-state" id="empty-state">
             <h2 style="font-family: 'Roboto Mono', monospace;">Get started</h2>
             <p id="start-text">Open your submissions or reviews above, or import a conference dataset.</p>
-            <button id="start-upload-btn" class="btn btn-primary mt-4" type="button" hidden>Upload your conference</button>
+            <div id="start-choices" class="start-choices" hidden>
+                <button id="start-new-btn" type="button"><strong>Create a new conference</strong><span>Start from zero: collect papers, review them and decide.</span></button>
+                <button id="start-upload-btn" type="button"><strong>Upload a conference you already have</strong><span>See its dashboard at once. Nothing has to be set up.</span></button>
+            </div>
             <p id="sample-offer" hidden>No data at hand? Look around a made-up conference with 40 papers and its reviews.</p>
             <button id="sample-open-btn" class="btn btn-primary mt-4" type="button" hidden>Open the sample conference</button>
         </main>
     </div>
 
-    <!-- Context Drawer: Upload -->
-    <aside id="upload-drawer" class="context-drawer closed" role="dialog" aria-labelledby="upload-drawer-title">
-        <div class="drawer-header">
-            <h2 id="upload-drawer-title">Upload Dataset</h2>
-            <button id="close-upload-drawer" class="btn-icon drawer-close-button" type="button" aria-label="Close upload drawer">&times;</button>
-        </div>
-        <div class="drawer-body">
-            <form id="upload-form" novalidate>
+    <dialog id="upload-dialog" aria-labelledby="upload-title">
+        <h2 id="upload-title">Upload a conference</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <div class="upload-body">
+            <form id="upload-form" novalidate data-saves-itself>
                 <p class="mb-4"><a href="/import-formats" target="_blank" rel="noopener">Import formats</a> · <a href="/import-template.xlsx" download>Empty template to fill in</a></p>
                 <div class="drop-zone" id="drop-zone">
                     <p id="drop-zone-file" role="status">DRAG & DROP .XLSX OR .CSV FILES HERE</p>
@@ -669,20 +669,11 @@
                     <button type="button" class="btn btn-outline mt-4" id="browse-btn" aria-label="Browse for an .xlsx workbook or .csv files" aria-describedby="drop-zone-file">BROWSE</button>
                 </div>
 
-                <div style="margin-top: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
-                    <div>
-                        <label for="conf-name" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Conference Name <span style="color:var(--danger)">*</span></label>
-                        <input type="text" id="conf-name" class="form-select" style="width:100%;padding:7px 10px;" placeholder="e.g. CAiSE 2025" required>
-                    </div>
-                    <div style="display:flex; gap: 0.75rem;">
-                        <div style="flex:1">
-                            <label for="conf-short-name" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Short Name</label>
-                            <input type="text" id="conf-short-name" class="form-select" style="width:100%;padding:7px 10px;" placeholder="e.g. CAiSE">
-                        </div>
-                        <div style="width:90px;">
-                            <label for="conf-year" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); display:block; margin-bottom:4px;">Year</label>
-                            <input type="number" id="conf-year" class="form-select" style="width:100%;padding:7px 10px;" placeholder="2025" min="2000" max="2099">
-                        </div>
+                <div class="auth-form">
+                    <label>Conference name <input type="text" id="conf-name" autocomplete="off" placeholder="International Conference on Example Systems" required></label>
+                    <div class="form-pair">
+                        <label>Short name (optional) <input type="text" id="conf-short-name" autocomplete="off" placeholder="ICES"></label>
+                        <label>Year <input type="number" id="conf-year" placeholder="2025" min="2000" max="2099"></label>
                     </div>
                 </div>
 
@@ -731,7 +722,7 @@
                 <div id="import-history" class="text-muted" aria-live="polite">No imports recorded yet.</div>
             </section>
         </div>
-    </aside>
+    </dialog>
 
     <!-- Context Drawer: Edit Conference -->
     <aside id="edit-conference-drawer" class="context-drawer closed" role="dialog" aria-labelledby="edit-conference-drawer-title">
@@ -812,7 +803,7 @@
                 </details>
 
                 <details id="config-section" class="settings-card">
-                    <summary class="settings-card-header" style="cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px;" data-tip="Default parameters for this Edition — review deadline, score ranges, paper types, etc. Imported from EasyChair where available, editable by the PC Chair. Reusable for future editions."><i class="ph ph-sliders" aria-hidden="true"></i> Configuration <span style="margin-left:auto; font-size:0.7rem; font-weight:400; color:var(--text-muted);">per Edition</span></summary>
+                    <summary class="settings-card-header" style="cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px;" data-tip="Default parameters for this Edition — review deadline, score ranges, paper types, etc. Taken from your import where available, editable by the PC Chair. Reusable for future editions."><i class="ph ph-sliders" aria-hidden="true"></i> Configuration <span style="margin-left:auto; font-size:0.7rem; font-weight:400; color:var(--text-muted);">per Edition</span></summary>
                     <div id="config-list" style="margin-top:12px;display:flex;flex-direction:column;gap:8px;"></div>
                     <div style="margin-top:12px;">
                         <button type="button" class="btn btn-primary w-full" id="save-config"><i class="ph ph-floppy-disk" aria-hidden="true"></i> Save configuration</button>
@@ -913,7 +904,7 @@
                 <summary class="settings-card-header">Reviewer invitations and access <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
                 <p class="text-muted">The lead chair and assisting chairs can revoke reviewers. A chair with a conflict of interest on a track cannot revoke any reviewer on it. Only the lead chair can manage chair invitations.</p>
                 <form id="chair-reviewer-invite-form" class="auth-form">
-                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
                     <label>Reviewer email <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
                     <button type="submit" class="btn btn-outline">Invite reviewer</button>
                 </form>
@@ -925,13 +916,13 @@
                 <button id="chair-toggle-bidding" class="btn btn-outline" type="button">Open bidding</button>
                 <p id="chair-review-deadlines"></p>
                 <form id="chair-review-deadline-form" class="auth-form">
-                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
                     <label>Review deadline (UTC) <input name="deadline" type="datetime-local" required></label>
                     <button type="submit" class="btn btn-outline">Set review deadline</button>
                 </form>
                 <p id="chair-submission-deadlines"></p>
                 <form id="chair-submission-deadline-form" class="auth-form">
-                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
                     <label>Later submission deadline (UTC) <input name="deadline" type="datetime-local" required></label>
                     <button type="submit" class="btn btn-outline">Extend submission deadline</button>
                 </form>
@@ -940,7 +931,7 @@
                 <summary class="settings-card-header">Reminder emails <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
                 <p class="text-muted">The email says how many reviews are due and when. It names no paper. A reviewer gets at most one from you and one automatic email for each deadline, and none once the reviews are in.</p>
                 <form id="chair-reminder-form" class="auth-form">
-                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
                     <label>Automatic email <select name="days"></select></label>
                     <button type="submit" class="btn btn-outline">Save automatic email</button>
                 </form>
@@ -953,7 +944,7 @@
                 <summary class="settings-card-header">Review hints <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
                 <p class="text-muted">Reviewers see these hints before they submit, and you see the same ones next to each review. They never block a review. Enter 0 to turn one off.</p>
                 <form id="chair-review-hint-form" class="auth-form">
-                    <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                    <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
                     <label>Fewest words in the comments to authors <input name="minWords" type="number" min="0" max="2000" step="1" required></label>
                     <label>Fewest words to explain a strong accept or strong reject <input name="strongWords" type="number" min="0" max="2000" step="1" required></label>
                     <button type="submit" class="btn btn-outline">Save review hints</button>
@@ -1019,7 +1010,7 @@
             <p class="text-muted">Off until you set dates. Reviewers see the discussion of a paper, with the other reviews, once the discussion stage has opened and their own review is submitted. A chair who reviews on the track cannot open its discussion: another chair does. They can write in it, and change a submitted review, only while it is open and before the review deadline. An open author response stage shows authors the review comments written for them, without scores. Decisions cannot be released while an author response or meta-review stage is open.</p>
             <ul id="decisions-stages"></ul>
             <form id="decisions-stage-form" class="auth-form">
-                <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+                <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
                 <label>Stage <select name="stage"><option value="discussion">Discussion</option><option value="rebuttal">Author response</option><option value="meta_review">Meta-review</option></select></label>
                 <label>Opens <input name="opens" type="datetime-local" required></label>
                 <label>Closes <input name="closes" type="datetime-local" required></label>
@@ -1277,7 +1268,7 @@
         <p id="suggestions-status" role="status"></p>
         <p class="text-muted">Suggestions respect conflicts of interest, possible conflicts a chair has not settled, and each reviewer’s availability, limit and workload. Expertise and bids do not affect the choice. They are shown beside each suggestion, so check them before you confirm. Nothing is assigned until you confirm.</p>
         <form id="suggestions-form" class="auth-form" data-saves-itself>
-            <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+            <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
             <label>Reviewers per paper <input name="reviewersPerPaper" type="number" min="1" max="100" value="3" required></label>
             <label>Most papers per reviewer <input name="maxPerReviewer" type="number" min="1" max="100" value="5" required></label>
             <button type="submit" class="btn btn-outline">Preview suggestions</button>
@@ -1312,7 +1303,7 @@
         <p id="subreviewers-status" role="status"></p>
         <p class="text-muted">A reviewer can ask for one person’s help on one assigned paper. Nobody is invited until a chair approves. The reviewer still writes the review.</p>
         <form id="subreviewers-policy-form" class="auth-form" data-saves-itself>
-            <label>Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
+            <label class="track-choice">Track <select name="track"><option value="research">Research Papers</option><option value="demos">Invited Demos</option></select></label>
             <p id="subreviewers-policy"></p>
             <label>Most subreviewers per reviewer <input name="perReviewer" type="number" min="1" max="20" required></label>
             <label>Most subreviewers per paper <input name="perPaper" type="number" min="1" max="20" required></label>
@@ -1328,16 +1319,7 @@
         <form method="dialog"><button class="btn btn-outline">Close</button></form>
         <p id="conference-setup-status" role="status"></p>
         <label id="conference-draft-label" hidden>Edition <select id="conference-draft-select" data-discards="conference-track-policies"></select></label>
-        <details id="conference-create" class="settings-card" hidden>
-        <summary class="settings-card-header">Create a draft edition <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
-        <form id="conference-draft-form" hidden>
-            <p id="conference-draft-source" class="text-muted" hidden>Filled in from the conference you imported. Keep the name and year to continue its papers without importing again.</p>
-            <label>Workspace <select name="workspaceId" required></select></label>
-            <label>Conference name <input name="name" required maxlength="160"></label>
-            <label>Edition year <input name="year" type="number" min="1900" max="9999" required></label>
-            <button class="btn btn-primary" data-discards="conference-track-policies">Create draft</button>
-        </form>
-        </details>
+        <button id="conference-new-btn" class="btn btn-primary" type="button" hidden>Create a new conference</button>
         <section id="conference-track-policies" aria-label="Track policies" hidden></section>
         <template id="conference-track-template">
             <form>
@@ -1353,6 +1335,59 @@
                 </fieldset>
             </form>
         </template>
+    </dialog>
+
+    <dialog id="new-conference-dialog" aria-labelledby="new-conference-title">
+        <h2 id="new-conference-title">New conference</h2>
+        <form method="dialog"><button class="btn btn-outline">Close</button></form>
+        <ol class="steps" aria-label="Steps"><li data-step="1">Basics</li><li data-step="2">Submissions</li><li data-step="3">Check and open</li></ol>
+        <p id="new-conference-status" role="status"></p>
+        <section id="new-conference-unfinished" class="settings-card" hidden>
+            <h3>Not finished yet</h3>
+            <ul></ul>
+        </section>
+        <form id="new-conference-basics" class="auth-form" data-new-step="1">
+            <p id="new-conference-source" class="text-muted" hidden>Filled in from the conference you imported. Keep the name and year to continue its papers without importing again.</p>
+            <label id="new-conference-workspace">Workspace <select name="workspaceId" required></select></label>
+            <label>Conference name <input name="name" required maxlength="160" autocomplete="off" placeholder="International Conference on Example Systems"></label>
+            <div class="form-pair">
+                <label>Short name <input name="shortName" required maxlength="40" autocomplete="off" placeholder="ICES"></label>
+                <label>Year <input name="year" type="number" min="1900" max="9999" required></label>
+            </div>
+            <label>Contact email for authors <input name="contactEmail" type="email" required maxlength="254" autocomplete="email"></label>
+            <p class="text-muted">You can fill in the rest now or later.</p>
+            <label>Website (optional) <input name="website" type="url" maxlength="300" placeholder="https://"></label>
+            <label>Place (optional) <input name="place" maxlength="120" autocomplete="off" placeholder="City, country, or online"></label>
+            <div class="form-pair">
+                <label>First day (optional) <input name="startsOn" type="date"></label>
+                <label>Last day (optional) <input name="endsOn" type="date"></label>
+            </div>
+            <button class="btn btn-primary">Save and continue</button>
+        </form>
+        <form id="new-conference-submissions" class="auth-form" data-new-step="2" hidden>
+            <label>Submission deadline <input name="deadline" type="datetime-local" required></label>
+            <label>Time zone of the deadline <select name="timeZone" required></select></label>
+            <p id="new-conference-local" class="text-muted" aria-live="polite"></p>
+            <fieldset><legend>Do reviewers see who wrote a paper?</legend>
+                <label class="checkbox-label"><input type="radio" name="anonymous" value="yes" checked> No, author names are hidden (double-blind)</label>
+                <label class="checkbox-label"><input type="radio" name="anonymous" value="no"> Yes, reviewers see the authors (single-blind)</label>
+            </fieldset>
+            <label class="checkbox-label"><input type="checkbox" name="demos"> Also take demos from authors you invite</label>
+            <label id="new-conference-demos" hidden>Deadline for demos, later than the one above <input name="demosDeadline" type="datetime-local"></label>
+            <p class="text-muted">Authors send a title, an abstract, the coauthors and a PDF. You can move a deadline later, never earlier.</p>
+            <div class="member-actions"><button type="button" class="btn btn-outline" data-new-back>Back</button><button class="btn btn-primary">Save and continue</button></div>
+        </form>
+        <section id="new-conference-check" data-new-step="3" hidden>
+            <dl id="new-conference-summary"></dl>
+            <p>Once submissions are open, the name, the year and the kind of review are fixed. Website, place, dates and contact can still change.</p>
+            <div class="member-actions"><button type="button" class="btn btn-outline" data-new-back>Back</button><button id="new-conference-open" type="button" class="btn btn-primary">Open submissions</button></div>
+        </section>
+        <section id="new-conference-done" data-new-step="4" hidden>
+            <h3>Submissions are open</h3>
+            <p>Tell your authors to sign in at <strong id="new-conference-address"></strong> and open <strong>My submissions</strong>.</p>
+            <p>Next, you can invite the people who help you. Both can wait.</p>
+            <div class="member-actions"><button id="new-conference-reviewers" type="button" class="btn btn-primary">Invite reviewers</button><button id="new-conference-chairs" type="button" class="btn btn-outline">Invite another chair</button></div>
+        </section>
     </dialog>
 
     <dialog id="members-dialog" aria-labelledby="members-title">
